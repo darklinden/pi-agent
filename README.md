@@ -13,6 +13,38 @@ instead of the harness.
 > text, and a determined command can still hide from them. pi's own guidance —
 > containers or a dedicated user — is what actually confines effects.
 
+## Goal
+
+**Replace the dsh-agent launch contract with a pi one.** A session started here must be as
+isolated and as reviewable as one started by `dsh-agent`, with no DeepSeek Harness in the
+loop: the endpoint declared in `.env`, one home per context, global instructions linked in,
+a deny/ask policy enforced at the tool boundary, and pi's own TUI on the terminal.
+
+"Usable" is not a feeling; it is these checks, in order of what a new clone hits first:
+
+1. **Boots from nothing but this repo** — `git submodule update --init`, `cp .env.example
+   .env` (fill the three required values), `./bin/pi-agent` opens pi's TUI. No DSH install,
+   no profile, no linked bundle, no wrapper around another agent.
+2. **The route is the declared one** — boot prints `Route: pi-agent/<model> via <protocol>
+   @ <baseUrl>`, and `pi --agent-dir pi-home/pi-agent --offline --list-models` lists
+   `pi-agent/<model>`. `--model` is passed on every boot, never inferred from settings.
+3. **The home is generated, idempotent and secret-free** — a second boot prints
+   `Config: models:unchanged settings:unchanged mcp:unchanged`, and no token value is ever
+   written into the home, only `$VAR` references.
+4. **The policy is live** — a `deny` rule blocks the call and names its `ruleId`; an `ask`
+   rule prompts (or blocks where no one can answer); removing the rule table makes
+   `bash`/`read`/`grep`/`write`/`edit`/`powershell` fail closed and print both paths.
+5. **Deletion and history stay human** — `rm` is a deny rule, `bin/trash` is the only
+   deletion path, and commits/pushes belong to the person who started the session.
+6. **The tests pass offline** — `node test/smoke.mjs` and
+   `cd third-party/pi-permission-rules && node --test` are green without network or a TTY.
+
+Not the goal: forking `dsh-agent`, keeping DSH installed as a runtime, or becoming a general
+agent framework. The remaining DSH reference is historical (the engine was renamed from
+`dsh-permission-rules`; `PROVENANCE.md` records it). The deliberate differences — no
+`wrong-cmd`, no TUI link/rebuild, no preset takeover — are under
+[Differences from dsh-agent](#differences-from-dsh-agent).
+
 ## Layout
 
 ```
