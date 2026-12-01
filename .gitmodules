@@ -1,0 +1,3 @@
+[submodule "third-party/pi-permission-rules"]
+	path = third-party/pi-permission-rules
+	url = https://github.com/darklinden/pi-permission-rules

@@ -1,0 +1,411 @@
+#!/usr/bin/env zsh
+
+# pi-agent [home-name] [pi-args...] — pi TUI launcher: endpoint declared in .env,
+# a repo-local pi home and a declarative permission rule table.
+#
+# Why this exists: dsh-agent boots the DSH TUI with its own home, endpoint
+# route, guard and rule table. This is the same launch contract for pi — the
+# `@earendil-works/pi-coding-agent` TUI — so a session started here is as
+# isolated and as reviewable as one started there, without DSH in the loop.
+#
+# What pi gives us natively (verified against pi 1.7.0's docs and bundle):
+#   --agent-dir <dir>     the whole agent home: settings.json, models.json,
+#                         mcp.json, auth.json, AGENTS.md, sessions/, extensions/
+#                         (PI_CODING_AGENT_DIR does the same; both are set here
+#                         so child pi processes inherit the home as well)
+#   <home>/models.json    custom providers: baseUrl + api + apiKey + models
+#   <home>/settings.json  defaultProvider / defaultModel / defaultProjectTrust
+#   <home>/mcp.json       MCP servers, values interpolate ${ENV}
+#   --extension <path>    the file that registers pi.on("tool_call", …)
+#   --tui-mode            regular (terminal scrollback) vs fullscreen (alt screen)
+# pi has no per-tool approval prompt of its own ("it does not ask for approval
+# before every tool call", docs/security.md), so the permission layer is an
+# extension and the policy itself is a tracked JSON table.
+#
+# What is deliberately NOT here, compared to dsh-agent:
+#   - no TUI bundle link/rebuild: pi's TUI ships inside pi, there is no profile
+#     that could link a local checkout.
+#   - no wrong-cmd PATH guard: deletion is expressed as a deny rule at the tool
+#     boundary, and AGENTS.md A2 names bin/trash as the only deletion path.
+#   - no preset takeover: pi has no DSH "agent preset"; the equivalent knob is
+#     --model / --thinking, which the caller passes through.
+#   - no version check at boot: the pi version moves in install/upgrade, not
+#     here (README states the requirement).
+#
+# Home selection: the first bare argument names a home under pi-home/ —
+# `pi-agent work` boots pi-home/work, `pi-agent` boots pi-home/pi-agent (or
+# $PIA_HOME_NAME). The selector is consumed here and never reaches pi, so
+# `pi-agent work --print "hi"` works; a leading '-' selects nothing. The home is
+# always repo-local: an inherited $PI_CODING_AGENT_DIR is overwritten, and
+# --agent-dir pins the same value for this process.
+#
+# Subcommands pass through: `pi-agent install <src>`, `list`, `config`, `auth`,
+# `mcp`, `update`, `remove` reach pi with only --agent-dir prefixed, so they
+# operate on this repo's default home. They do not require PIA_MODEL etc.
+#
+# .env variables (see .env.example):
+#   PIA_BASE_URL         required. Endpoint root, any http(s) host.
+#   PIA_AUTH_TOKEN       required. Inbound auth token. Only its NAME reaches
+#                        models.json ("$PIA_AUTH_TOKEN"); the value stays in .env.
+#   PIA_MODEL            required. Upstream model id.
+#   PIA_PROTOCOL         optional. anthropic-messages (default) |
+#                        openai-completions | openai-responses.
+#   PIA_CONTEXT_WINDOW   optional. Model context window in tokens (default
+#                        1048576). pi would otherwise assume 128000 and compact
+#                        far too early for a 1M-token route.
+#   PIA_MAX_TOKENS       optional. Output cap written into the model entry.
+#   TAVILY_API_KEY       optional. Rewritten into <home>/mcp.json as
+#                        ${TAVILY_API_KEY}; empty means no tavily row.
+#   PIA_TAVILY           optional. on (default) upserts the tavily server, off
+#                        removes the row this launcher owns.
+#   PIA_PERMISSION       optional. on (default) mounts assets/pi-permission.ts.
+#   PIA_PERMISSION_RULES optional. Rule table path (default
+#                        assets/permission-rules.json).
+#   PIA_PERMISSION_ENGINE optional. lib/rules.js path (default
+#                        third-party/pi-permission-rules/lib/rules.js).
+#   PIA_PROJECT_TRUST    optional. never (default) | ask | always — written to
+#                        settings.json as defaultProjectTrust. Saved per-project
+#                        decisions (pi's trust.json, `/trust`) still win.
+#   PIA_OFFLINE          optional. on (default) exports PI_OFFLINE=1. Never
+#                        exported as 0: pi treats a set value as "offline".
+#   PIA_SKIP_VERSION_CHECK optional. on (default) exports
+#                        PI_SKIP_VERSION_CHECK=1.
+#   PIA_TUI_MODE         optional. regular (default) | fullscreen.
+#   PIA_AGENTS_LINK      optional. on (default) links <home>/AGENTS.md to
+#                        assets/global-AGENTS.md.
+#   PIA_WORKSPACE        optional. cd here before starting pi.
+#   PIA_DRY_RUN          optional. non-empty prints the command instead of exec.
+#
+# Path convention (unchanged from dsh-agent): anthropic-messages posts
+# <base>/v1/messages, openai-* posts <base>/chat/completions or <base>/responses,
+# so one endpoint root needs no /v1 for Anthropic and a /v1 for OpenAI — the
+# base URL is normalised below.
+
+BASEDIR=$(dirname "$0")
+SCRIPT_DIR="$(realpath "${BASEDIR}")"
+ROOT="$(dirname "$SCRIPT_DIR")"
+export PI_AGENT_ROOT="$ROOT"
+
+die() { print -u2 "pi-agent: $*"; exit 1 }
+require_var() {
+    local name=$1
+    [ -n "${(P)name}" ] || die "$name is not set. Set it in $ROOT/.env."
+}
+
+print "Load environment variables ..."
+if [ -f "$ROOT/.env" ]; then
+    print "Loading environment variables from $ROOT/.env ..."
+    set -a
+    source "$ROOT/.env"
+    set +a
+fi
+
+command -v pi >/dev/null 2>&1 || die "pi is not on PATH. Install it first:
+  npm install -g @earendil-works/pi-coding-agent"
+
+# ── default home, shared by the subcommand path and the session path ────────
+PIA_HOME_ROOT="${PIA_HOME_ROOT:-$ROOT/pi-home}"
+DEFAULT_HOME_NAME="${PIA_HOME_NAME:-pi-agent}"
+# The env switch gets the same validation as the positional selector: it is a
+# name under PIA_HOME_ROOT, never a path.
+case "$DEFAULT_HOME_NAME" in
+    .*|*[!A-Za-z0-9._-]*)
+        die "invalid PIA_HOME_NAME '$DEFAULT_HOME_NAME' (letters, digits, '.', '_', '-' only; no leading dot)"
+        ;;
+esac
+DEFAULT_AGENT_DIR="$PIA_HOME_ROOT/$DEFAULT_HOME_NAME"
+
+# --agent-dir belongs to this launcher: pi's parser lets the last occurrence win,
+# so a pass-through copy would silently move the session out of the home named
+# here and break the isolation this launcher exists for.
+for pi_arg in "$@"; do
+    [ "$pi_arg" = "--agent-dir" ] && die "--agent-dir is set by this launcher (home: $DEFAULT_AGENT_DIR); use the bare home selector instead."
+done
+
+# cd before anything is written or checked: relative PIA_PERMISSION_RULES /
+# PIA_PERMISSION_ENGINE then resolve in the directory pi will run in, and a bad
+# PIA_WORKSPACE fails before a home file is touched.
+if [ -n "${PIA_WORKSPACE:-}" ]; then
+    cd "$PIA_WORKSPACE" || die "cannot enter PIA_WORKSPACE: $PIA_WORKSPACE"
+fi
+
+# ── subcommand passthrough ──────────────────────────────────────────────────
+# `pi-agent install …` must reach pi's own subcommand parser, and none of the
+# session flags may be injected ahead of it. Only the home is pinned. --help and
+# --version ride along so they work in a fresh clone with no .env yet.
+PI_PASSTHROUGH=(install remove uninstall update list config auth mcp -h --help -v --version)
+if [ $# -gt 0 ]; then
+    for pi_subcommand in $PI_PASSTHROUGH; do
+        if [ "$1" = "$pi_subcommand" ]; then
+            export PI_CODING_AGENT_DIR="$DEFAULT_AGENT_DIR"
+            mkdir -p "$DEFAULT_AGENT_DIR" 2>/dev/null
+            print "Home: $DEFAULT_AGENT_DIR"
+            if [ -n "${PIA_DRY_RUN:-}" ]; then
+                print -r -- "exec pi --agent-dir ${(q)DEFAULT_AGENT_DIR} ${(j: :)${(q)@}}"
+                exit 0
+            fi
+            exec pi --agent-dir "$DEFAULT_AGENT_DIR" "$@"
+        fi
+    done
+fi
+
+# ── session home selection ──────────────────────────────────────────────────
+HOME_SELECTOR=""
+if [ $# -gt 0 ] && [ -n "$1" ] && [ "${1#-}" = "$1" ]; then
+    case "$1" in
+        .*|*[!A-Za-z0-9._-]*)
+            die "invalid home name '$1' (letters, digits, '.', '_', '-' only; no leading dot)"
+            ;;
+    esac
+    HOME_SELECTOR="$1"
+    shift
+fi
+HOME_NAME="${HOME_SELECTOR:-$DEFAULT_HOME_NAME}"
+AGENT_DIR="$PIA_HOME_ROOT/$HOME_NAME"
+# Set after .env on purpose: neither the shared file nor an inherited value may
+# move a launch out of the repo-local home this launcher names.
+export PI_CODING_AGENT_DIR="$AGENT_DIR"
+
+# ── endpoint ────────────────────────────────────────────────────────────────
+require_var PIA_BASE_URL
+require_var PIA_AUTH_TOKEN
+require_var PIA_MODEL
+
+CONTEXT_WINDOW="${PIA_CONTEXT_WINDOW:-1048576}"
+case "$CONTEXT_WINDOW" in
+    ''|*[!0-9]*) die "PIA_CONTEXT_WINDOW must be a positive integer of tokens (got: $CONTEXT_WINDOW)." ;;
+esac
+[ "$CONTEXT_WINDOW" -gt 0 ] \
+    || die "PIA_CONTEXT_WINDOW must be greater than 0 (got: $CONTEXT_WINDOW)."
+
+MAX_TOKENS="${PIA_MAX_TOKENS:-}"
+if [ -n "$MAX_TOKENS" ]; then
+    case "$MAX_TOKENS" in
+        ''|*[!0-9]*) die "PIA_MAX_TOKENS must be a positive integer of tokens (got: $MAX_TOKENS)." ;;
+    esac
+    [ "$MAX_TOKENS" -gt 0 ] || die "PIA_MAX_TOKENS must be greater than 0 (got: $MAX_TOKENS)."
+fi
+
+PROTOCOL="${PIA_PROTOCOL:-anthropic-messages}"
+case "$PROTOCOL" in
+    anthropic-messages|openai-completions|openai-responses) ;;
+    *)
+        die "PIA_PROTOCOL must be anthropic-messages, openai-completions or openai-responses (got: $PROTOCOL)."
+        ;;
+esac
+
+BASE_URL="${PIA_BASE_URL%/}"
+if [ "$PROTOCOL" = "anthropic-messages" ]; then
+    BASE_URL="${BASE_URL%/v1}"
+else
+    case "$BASE_URL" in
+        */v1) ;;
+        *) BASE_URL="$BASE_URL/v1" ;;
+    esac
+fi
+
+TUI_MODE="${PIA_TUI_MODE:-regular}"
+case "$TUI_MODE" in
+    regular|fullscreen) ;;
+    *) die "PIA_TUI_MODE must be regular or fullscreen (got: $TUI_MODE)." ;;
+esac
+
+PROJECT_TRUST="${PIA_PROJECT_TRUST:-never}"
+case "$PROJECT_TRUST" in
+    never|ask|always) ;;
+    *) die "PIA_PROJECT_TRUST must be never, ask or always (got: $PROJECT_TRUST)." ;;
+esac
+
+MODEL_REF="pi-agent/$PIA_MODEL"
+
+# ── home files ──────────────────────────────────────────────────────────────
+# models.json is launcher-owned (one provider, whole file regenerated);
+# settings.json and mcp.json are read-modify-write around the keys this launcher
+# owns. assets/prepare-home.mjs owns that logic and prints one JSON summary.
+# A dry run writes nothing: the point of PIA_DRY_RUN is to inspect the command
+# without touching the home.
+if [ -n "${PIA_DRY_RUN:-}" ]; then
+    HOME_SUMMARY=""
+    FILES_STATE="(dry run: not written)"
+    if [ "${PIA_TAVILY:-on}" != "off" ] && [ -n "${TAVILY_API_KEY:-}" ]; then
+        TAVILY_STATE=on
+    else
+        TAVILY_STATE=off
+    fi
+elif [ ! -f "$ROOT/assets/prepare-home.mjs" ]; then
+    die "missing $ROOT/assets/prepare-home.mjs"
+else
+    HOME_SUMMARY="$(PIA_AGENT_DIR="$AGENT_DIR" \
+        PIA_BACKUP_DIR="$ROOT/backups" \
+        PIA_BASE_URL="$BASE_URL" \
+        PIA_PROTOCOL="$PROTOCOL" \
+        PIA_MODEL="$PIA_MODEL" \
+        PIA_CONTEXT_WINDOW="$CONTEXT_WINDOW" \
+        PIA_MAX_TOKENS="$MAX_TOKENS" \
+        PIA_PROJECT_TRUST="$PROJECT_TRUST" \
+        PIA_TAVILY="${PIA_TAVILY:-on}" \
+        TAVILY_API_KEY="${TAVILY_API_KEY:-}" \
+        node "$ROOT/assets/prepare-home.mjs")" || die "could not prepare the pi home at $AGENT_DIR"
+
+    FILES_STATE="$(print -r -- "$HOME_SUMMARY" | node -e '
+let raw = ""
+process.stdin.on("data", (d) => { raw += d })
+process.stdin.on("end", () => {
+    try {
+        const summary = JSON.parse(raw)
+        process.stdout.write(summary.files.map((f) => `${f.file}:${f.state}`).join(" "))
+    } catch {
+        process.exit(1)
+    }
+})')" || FILES_STATE="unknown"
+
+    TAVILY_STATE="$(print -r -- "$HOME_SUMMARY" | node -e '
+let raw = ""
+process.stdin.on("data", (d) => { raw += d })
+process.stdin.on("end", () => {
+    try {
+        process.stdout.write(JSON.parse(raw).tavily === "on" ? "on" : "off")
+    } catch {
+        process.stdout.write("unknown")
+    }
+})')" || TAVILY_STATE="unknown"
+fi
+TAVILY_STATE="${TAVILY_STATE:-off}"
+
+# ── permission rules ────────────────────────────────────────────────────────
+# The rule table is a tracked asset; the extension that enforces it is the only
+# pi-specific glue. A missing engine or table must not silently disarm the
+# policy: the extension fails closed on effectful tools, and this launcher says
+# so loudly before booting.
+PERMISSION_STATE=off
+PERMISSION_EXT="$ROOT/assets/pi-permission.ts"
+PERMISSION_RULES="${PIA_PERMISSION_RULES:-$ROOT/assets/permission-rules.json}"
+PERMISSION_ENGINE="${PIA_PERMISSION_ENGINE:-$ROOT/third-party/pi-permission-rules/lib/rules.js}"
+if [ "${PIA_PERMISSION:-on}" = "off" ]; then
+    PERMISSION_STATE=off
+    print -u2 "Permission: off (PIA_PERMISSION=off)"
+elif [ ! -f "$PERMISSION_EXT" ]; then
+    PERMISSION_STATE=unavailable
+    print -u2 "Permission: WARNING — no extension at $PERMISSION_EXT; launching unguarded."
+elif [ ! -f "$PERMISSION_RULES" ]; then
+    PERMISSION_STATE=degraded
+    print -u2 "Permission: WARNING — no rule table at $PERMISSION_RULES;"
+    print -u2 "  the extension will refuse bash, read, grep, write, edit and powershell until it is restored."
+elif [ ! -f "$PERMISSION_ENGINE" ]; then
+    PERMISSION_STATE=degraded
+    print -u2 "Permission: WARNING — no rule engine at $PERMISSION_ENGINE;"
+    print -u2 "  the extension will refuse bash, read, grep, write, edit and powershell until it is restored."
+    print -u2 "  (third-party/pi-permission-rules is a submodule; run: git submodule update --init)"
+else
+    PERMISSION_STATE=on
+fi
+PERMISSION_ARG=()
+if [ "$PERMISSION_STATE" = on ] || [ "$PERMISSION_STATE" = degraded ]; then
+    PERMISSION_ARG=(--extension "$PERMISSION_EXT")
+fi
+
+# ── offline and version check ───────────────────────────────────────────────────
+# PI_OFFLINE is never exported as 0: pi's model runtime checks whether the
+# variable is *set*, so "0" would disable catalog refreshes while looking like
+# it enabled them. Turning a switch off therefore unsets the variable, which also
+# clears a value inherited from the parent shell.
+if [ "${PIA_OFFLINE:-on}" = "on" ]; then export PI_OFFLINE=1; else unset PI_OFFLINE; fi
+if [ "${PIA_SKIP_VERSION_CHECK:-on}" = "on" ]; then
+    export PI_SKIP_VERSION_CHECK=1
+else
+    unset PI_SKIP_VERSION_CHECK
+fi
+
+# ── args ────────────────────────────────────────────────────────────────────
+# An explicit --model / --tui-mode on the command line is a per-run override and
+# wins over .env; otherwise the launcher pins both. Only the space-separated form
+# counts: pi's parser rejects `--model=…` outright, so that spelling must reach pi
+# unchanged and fail there rather than silently suppressing our flag.
+has_flag() {
+    local want=$1
+    shift
+    local arg
+    for arg in "$@"; do
+        [ "$arg" = "$want" ] && return 0
+    done
+    return 1
+}
+
+PI_ARGS=(--agent-dir "$AGENT_DIR")
+(( ${#PERMISSION_ARG[@]} )) && PI_ARGS+=("${PERMISSION_ARG[@]}")
+if has_flag --model "$@"; then
+    print "Model: from the command line (ignoring PIA_MODEL for this run)"
+else
+    PI_ARGS+=(--model "$MODEL_REF")
+fi
+if has_flag --tui-mode "$@"; then
+    print "TUI mode: from the command line"
+else
+    PI_ARGS+=(--tui-mode "$TUI_MODE")
+fi
+
+if [ -n "${PIA_WORKSPACE:-}" ]; then
+    cd "$PIA_WORKSPACE" || die "cannot enter PIA_WORKSPACE: $PIA_WORKSPACE"
+fi
+
+# ── AGENTS.md: symlinked to the tracked template ─────────────────────────────
+# <home>/AGENTS.md is the layer pi loads for every session in that home, and
+# assets/global-AGENTS.md is its only source. Enforcement is per launch: a
+# symlink keeps one file authoritative, and anything that is not a symlink to
+# the template is replaced (differing content is backed up under backups/agents
+# first). Deliberately last: every pre-flight check above has passed, so a
+# launch that fails earlier leaves nothing behind.
+if [ "${PIA_AGENTS_LINK:-on}" != "off" ] && [ -z "${PIA_DRY_RUN:-}" ]; then
+    AGENTS_TEMPLATE="$ROOT/assets/global-AGENTS.md"
+    AGENTS_DEST="$AGENT_DIR/AGENTS.md"
+    if [ ! -f "$AGENTS_TEMPLATE" ]; then
+        print -u2 "AGENTS.md: WARNING — no template at $AGENTS_TEMPLATE; nothing linked."
+    elif [ -L "$AGENTS_DEST" ] && [ "$AGENTS_DEST" -ef "$AGENTS_TEMPLATE" ]; then
+        : # already the template
+    elif [ -d "$AGENTS_DEST" ]; then
+        # Also catches a symlink that resolves to a directory: replacing it with
+        # `ln` + `mv -f` would move the temp link inside the target and then
+        # claim success.
+        print -u2 "AGENTS.md: WARNING — $AGENTS_DEST is a directory; left alone."
+    else
+        agents_backup=""
+        if [ -f "$AGENTS_DEST" ] && ! cmp -s "$AGENTS_DEST" "$AGENTS_TEMPLATE"; then
+            agents_backup_dir="$ROOT/backups/agents"
+            agents_backup="$agents_backup_dir/$(basename "$AGENT_DIR")-AGENTS.md.$(date +%Y%m%dT%H%M%S).$$"
+            if ! { mkdir -p "$agents_backup_dir" && cp "$AGENTS_DEST" "$agents_backup" }; then
+                agents_backup=""
+                print -u2 "AGENTS.md: WARNING — could not back up $AGENTS_DEST"
+            fi
+        fi
+        agents_tmp="$AGENT_DIR/.AGENTS.md.pi-link.$$.${RANDOM}"
+        if ln -s "$AGENTS_TEMPLATE" "$agents_tmp" 2>/dev/null \
+           && mv -f "$agents_tmp" "$AGENTS_DEST"; then
+            print "AGENTS.md: symlink -> $AGENTS_TEMPLATE${agents_backup:+ (previous content backed up to $agents_backup)}"
+        else
+            print -u2 "AGENTS.md: WARNING — could not replace $AGENTS_DEST; left as it was."
+        fi
+    fi
+fi
+
+# ── status ──────────────────────────────────────────────────────────────────
+print "Home: $AGENT_DIR"
+print "Config: $FILES_STATE"
+print "Route: $MODEL_REF via $PROTOCOL @ $BASE_URL (context $CONTEXT_WINDOW)"
+print "Project trust: $PROJECT_TRUST (saved /trust decisions still win)"
+if [ "$PERMISSION_STATE" = "on" ]; then
+    print "Permission: on ($PERMISSION_RULES)"
+elif [ "$PERMISSION_STATE" = "degraded" ]; then
+    print "Permission: degraded — rules unavailable; bash/read/grep/write/edit/powershell refused"
+else
+    print "Permission: $PERMISSION_STATE"
+fi
+print "MCP: tavily $TAVILY_STATE"
+print "TUI: pi built-in, mode $TUI_MODE"
+print "Offline: ${PIA_OFFLINE:-on} · Version check: ${PIA_SKIP_VERSION_CHECK:-on}"
+
+if [ -n "${PIA_DRY_RUN:-}" ]; then
+    print -r -- "exec pi ${(j: :)${(q)PI_ARGS[@]}} ${(j: :)${(q)@}}"
+    exit 0
+fi
+
+exec pi "${PI_ARGS[@]}" "$@"

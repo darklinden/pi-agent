@@ -1,0 +1,75 @@
+{
+  "_comment": [
+    "pi-agent permission rules — the declarative deny/ask table loaded by assets/pi-permission.ts.",
+    "Semantics are those of third-party/pi-permission-rules/lib/rules.js (submodule, MIT):",
+    "  deny wins over ask regardless of order; the first matching ask is returned; a matched",
+    "  surface larger than maxSurfaceBytes denies instead of being truncated.",
+    "  tool: a name, a list, or a whole-name glob (* is the only wildcard).",
+    "  match: command | path | url | args | any — one narrow surface per rule.",
+    "  scope: subcommand splits a &&/;/| line into simple commands and normalises quotes,",
+    "         leading VAR=value, safe wrappers (sudo, timeout, nice, nohup, env, xargs…) and",
+    "         redirections away; bash -c and eval are expanded and their inner command analysed.",
+    "         Only what it cannot model ($(…), backticks, heredocs) is matched as a whole line,",
+    "         so an unparseable command is never assumed harmless.",
+    "  pattern: a JavaScript regular expression, search semantics; flags: i only (g/y are rejected).",
+    "Prose that does not fit in JSON lives in README.md.",
+    "This is a policy aid, not the isolation boundary: a determined command can still hide",
+    "from a pattern. It mirrors AGENTS.md A2 (no rm, use trash) and A4 (never read secrets)."
+  ],
+  "maxSurfaceBytes": 65536,
+  "rules": [
+    {
+      "id": "no-rm",
+      "tool": ["bash", "powershell"],
+      "match": "command",
+      "scope": "subcommand",
+      "pattern": "^(?:\\S*/)?rm(?:\\s|$)",
+      "action": "deny",
+      "reason": "deletion is not allowed: move the target to the OS trash instead"
+    },
+    {
+      "id": "no-powershell-delete",
+      "tool": "powershell",
+      "match": "command",
+      "scope": "subcommand",
+      "pattern": "^(remove-item|erase|rmdir|del|ri|rm)(?:\\s|$)",
+      "flags": "i",
+      "action": "deny",
+      "reason": "deletion is not allowed: move the target to the OS trash instead"
+    },
+    {
+      "id": "no-git-history",
+      "tool": ["bash", "powershell"],
+      "match": "command",
+      "scope": "subcommand",
+      "pattern": "^git(?:\\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace|--exec-path)(?:\\s+|=)\\S+|--?[^\\s]+))*\\s+(?:commit|push|pull|merge|rebase|reset)\\b",
+      "action": "deny",
+      "reason": "commits, syncs and history rewrites belong to the human who started the session"
+    },
+    {
+      "id": "no-secret-read",
+      "tool": ["read", "write", "edit", "grep"],
+      "match": "path",
+      "pattern": "(^|[/\\\\])(\\.env(\\.(?!example)[^/\\\\]*)?|\\.credentials\\.yaml|\\.anonymous-user-id|id_rsa|id_ed25519|[^/\\\\]*\\.pem)$",
+      "flags": "i",
+      "action": "deny",
+      "reason": "secret material must not be read or written"
+    },
+    {
+      "id": "no-pipe-to-shell",
+      "tool": ["bash", "powershell"],
+      "match": "command",
+      "pattern": "\\b(curl|wget)\\b[^|]*\\|\\s*(sudo\\s+)?(ba|z|k|da)?sh\\b",
+      "action": "deny",
+      "reason": "piping a download into a shell executes unaudited code; download, inspect, then run"
+    },
+    {
+      "id": "ask-remote-copy",
+      "tool": ["bash", "powershell"],
+      "match": "command",
+      "pattern": "\\b(scp|rsync)\\b[^|;]*\\s[^\\s:]+:",
+      "action": "ask",
+      "reason": "copying files to or from a remote host leaves this machine"
+    }
+  ]
+}

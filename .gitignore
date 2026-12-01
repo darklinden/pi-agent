@@ -1,0 +1,10 @@
+.DS_Store
+.env
+
+# A pi home is runtime state: agent config, sessions, auth, caches. It may hold
+# credentials, so it never enters git — `pi-home/<name>` is recreated by the
+# launcher on first use.
+pi-home/
+var/
+/tmp/
+backups/
