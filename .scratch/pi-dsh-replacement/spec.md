@@ -108,6 +108,6 @@ The reference configuration inventory includes DDD endpoint/auth/model/protocol/
 
 - The current capability and component documents remain the evidence sources for reference inventory and candidate provenance; they must be updated as implementation and platform evidence changes.
 - Current component candidates are not selected or approved for installation. Candidate comparisons and unresolved license/contract questions remain explicit review work.
-- Known DeepSeek speech gaps include arbitrary-media ffmpeg conversion, splitting audio longer than the documented request limit, additional TTS encodings, complete Ogg Opus duration validation, and safe transport for non-loopback custom HTTP endpoints. These remain open until closed or individually approved as exceptions.
+- Known DeepSeek speech gaps include arbitrary-media ffmpeg conversion, splitting audio longer than the documented request limit, and additional TTS encodings, plus complete Ogg Opus duration validation. The extension rejects non-loopback custom HTTP endpoints and requires HTTPS for remote endpoints; live endpoint and four-platform transport verification remain open.
 - The retained PowerShell launcher has not been accepted on native Windows. Its tests being skipped where PowerShell is unavailable is not evidence of support.
 - The user approved the acceptance seam, not every component, parity gap, platform claim, or future implementation ticket. Ticket granularity and blocker edges require a separate review before tickets are published.

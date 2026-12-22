@@ -8,13 +8,14 @@ The maintainer approved `spec.md` and the 12-ticket vertical plan. Tickets are p
 
 ## Frontier
 
-The implementation frontier is ticket `02-deepseek-speech-extension.md`; later tickets remain blocked by their listed predecessors.
+The implementation frontier is ticket `03-zsh-launcher-platforms.md`; later tickets remain blocked by their listed predecessors.
 
 After formal spec approval and ticket review, work proceeds in this order:
 
 1. `01-read-only-diagnostics.md` — resolved; six offline tests pass on the current macOS host.
-2. `02-deepseek-speech-extension.md` — next, unblocked by 01.
-3. `03`–`12` — platform launch, policy/trash, parity, integrations and helpers, each blocked by explicit predecessors.
+2. `02-deepseek-speech-extension.md` — resolved for the implemented tool contract; four-platform parity remains in ticket 08.
+3. `03-zsh-launcher-platforms.md` — next, unblocked by 01.
+4. `04`–`12` — platform launch, policy/trash, parity, integrations and helpers, each blocked by explicit predecessors.
 
 ## Blocker edges
 
@@ -28,9 +29,9 @@ Ticket 02 must not be treated as accepted merely because its offline tests pass;
 | Component shortlist | research only | `component-selection.md` |
 | Read-only diagnostic | resolved; macOS offline tests pass; other platforms unverified | issue 01 and repository tests |
 | PowerShell launcher | experimental, native Windows unverified | issue 01 and `docs/windows-launcher.md` |
-| DeepSeek speech | experimental, offline protocol tests pass; live/platform behavior unverified | issue 02 and repository tests |
+| DeepSeek speech tool contract | resolved on current macOS host with offline tests; live service and other platforms unverified; remaining parity is ticket 08 | issue 02, issue 08 and repository tests |
 | Full replacement | incomplete | every matrix row remains unverified or partial |
 
 ## Next human action
 
-Continue with ticket `02-deepseek-speech-extension.md`; do not claim full replacement until every matrix row is accepted or explicitly excepted.
+Continue with ticket `03-zsh-launcher-platforms.md`; do not claim full replacement until every matrix row is accepted or explicitly excepted.
