@@ -75,6 +75,8 @@ tmp/                  gitignored scratch
   The launcher does not check the version: it moves in install/upgrade, not at
   boot.
 - `zsh`, and `node` (the home writer is a Node script).
+- Optional speech conversion: a separately prepared `ffmpeg` on `PATH`, or an explicit
+  executable path in `PIA_FFMPEG`. WAV/PCM speech does not require it.
 - Native Windows entry: PowerShell and `node`; use `bin/pi-agent.ps1`. This entry is
   present but still needs native Windows runtime acceptance; WSL2 does not count as
   that acceptance.
@@ -254,24 +256,53 @@ being worked on (the global `~/.claude` import is closed by the non-empty deny l
 
 Switch it off with `PIA_PERMISSION_MODES=off`.
 
-## Experimental DeepSeek speech tools
+## DeepSeek speech tools (experimental)
 
-Both current launcher implementations mount `assets/deepseek-speech.ts` by default.
-This integration is experimental and has not received a native Windows runtime test.
-`deepseek_tts` writes WAV or
-PCM audio to a new local path; `deepseek_asr` accepts local 16-bit PCM WAV or Ogg Opus up
-to 8 MiB and 120 seconds. Both use `DEEPSEEK_API_KEY`; `DEEPSEEK_BASE_URL` defaults to
-`https://api.deepseek.com`. The extension calls the official `/v1/tools/tts` and
-`/v1/tools/asr` APIs. Use only trusted endpoints: they receive the API key and input.
-Remote endpoints require HTTPS. Redirects are refused.
-`PIA_DEEPSEEK_SPEECH=off` disables both tools. TTS limits input to
-10,000 characters / 64 KiB; output is capped at 256 MiB by this extension.
+Both current launcher implementations mount `assets/deepseek-speech.ts` by default;
+`PIA_DEEPSEEK_SPEECH=off` disables both tools. Both use `DEEPSEEK_API_KEY`;
+`DEEPSEEK_BASE_URL` defaults to `https://api.deepseek.com`, and the extension calls the
+official `/v1/tools/tts` and `/v1/tools/asr` APIs. Use only trusted endpoints: they receive
+the API key and text or audio.
 
-This initial integration does not transcode arbitrary media, split long recordings,
-produce MP3/M4A/FLAC/OGG output from TTS, or validate Ogg Opus duration. Ogg input
-validation is incomplete; do not assume every extension gets a container check. These
-are explicit gaps from the reference CLIs and must be addressed before claiming full
-speech-tool equivalence.
+`deepseek_tts` accepts `stella` or `tide`, up to 10,000 characters and 64 KiB of request
+JSON. It writes a new local file and never overwrites one. `wav` and raw `pcm` are passed
+through from the API. `mp3`, `m4a`, `flac`, `ogg` and `opus` request raw PCM from the API
+and convert it with a separately prepared `ffmpeg`; the converted output is written only
+after encoding succeeds. Responses and converted output are capped at 256 MiB.
+
+`deepseek_asr` validates local 16-bit PCM WAV and Ogg Opus containers, including Opus
+duration and checksums. Each upload stays within 8 MiB and 120 seconds: longer recordings
+are split into ordered, self-contained requests, and any chunk failure or cancellation
+fails the whole transcription without returning a partial transcript. Baseline WAV and
+Ogg Opus inputs go directly to the API and do not require `ffmpeg`. Other inputs that
+need conversion are decoded locally through `ffmpeg` into 16 kHz mono PCM WAV before the
+same splitting: this includes MP3, M4A, FLAC, WebM, Ogg Vorbis, non-baseline WAV
+encodings or sample rates, and ffmpeg-detectable media with another suffix. Corrupt or
+non-media input is rejected before any API request.
+
+Compressed TTS formats and arbitrary-media ASR require `ffmpeg` on `PATH` or an explicit
+`PIA_FFMPEG` executable path. The extension never downloads or installs a converter, and
+a missing or non-runnable converter, or a TTS build lacking the required encoder, fails
+before the API request with an actionable error. A runtime encoding failure after a TTS
+response still leaves no output file. Converter processes receive a minimal environment
+allowlist and never inherit `DEEPSEEK_API_KEY` or launcher credentials. The executable is
+a trusted operator prerequisite; set `PIA_FFMPEG` explicitly to pin the reviewed path.
+The separately prepared converter used for verification is FFmpeg 9.1 on macOS with
+libmp3lame, AAC, FLAC, libopus and Vorbis encoders. Compressed ASR and TTS media were
+verified there by decoding the result and checking its format and duration; the Linux
+Node image has no ffmpeg, so those cells are not yet verified on Linux.
+
+Speech paths are confined to the current workspace. Absolute or relative escapes,
+symbolic-link components and non-regular inputs are rejected. Existing TTS outputs are
+never overwritten. Remote endpoints require HTTPS; plaintext HTTP is allowed only for
+explicit `localhost`, `127.0.0.1` or `[::1]` loopback. Redirects are refused and transport
+or service errors are sanitized without echoing response bodies or credentials.
+
+Offline tests on macOS and Docker Linux use synthetic credentials and mocked transport.
+Live API calls require the owner's credentials and separate explicit approval and have not
+been run. The isolated launcher was exercised only on macOS with a clean environment and
+synthetic configuration; Docker Linux lacks `zsh`, so its launcher cell is skipped. WSL2
+and native Windows speech runtime behavior remain unverified.
 
 ## Current launch-contract differences from dsh-agent
 

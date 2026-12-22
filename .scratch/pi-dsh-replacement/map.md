@@ -8,12 +8,13 @@ The maintainer approved `spec.md` and the 12-ticket vertical plan. Tickets are p
 
 ## Frontier
 
-Start with 08 on macOS and Docker Linux. Ticket 07 delivered real OS trash destination/recovery, failure preservation and policy linkage on both current hosts, unblocking 08 and 12; numeric order prefers 08. Ticket 06 delivered the permission hook, real pi print/RPC dispatch and failure closure on both current hosts. Tickets 01–03 delivered only the slices in the ledger. The maintainer deferred WSL2 (04) and native Windows (05) testing across all tickets. These two platforms remain not yet verified, not passed or exempted.
+Start with 09 on macOS and Docker Linux, with 10, 11 and 12 independently eligible. Ticket 08 delivered speech parity and security closure on both current hosts, including real macOS ffmpeg encoding/decoding and Node-only Linux offline evidence, unblocking 09–11; numeric order prefers 09. Ticket 07 delivered real OS trash destination/recovery, failure preservation and policy linkage on both current hosts. Ticket 06 delivered the permission hook, real pi print/RPC dispatch and failure closure on both current hosts. Tickets 01–03 delivered only the slices in the ledger. The maintainer deferred WSL2 (04) and native Windows (05) testing across all tickets. These two platforms remain not yet verified, not passed or exempted.
 
 For 07–12, use the listed dependencies for the macOS/Linux phase. Record separate evidence for both current platforms and retain both deferred cells in each Answer. Phase resolution unblocks the next ticket, not final suite acceptance.
 
 ## Decisions-so-far
 
+- **08 speech resolved on macOS and Docker Linux:** strict WAV/Ogg Opus validation, ordered long-recording splitting with fail-closed chunk failures/cancellation, content-routed ffmpeg normalization for other media, TTS MP3/M4A/FLAC/OGG/Opus conversion with encoder preflight, credential-free converter environment, sanitized endpoints/errors and isolated pi registration/opt-out; see [issue 08](issues/08-speech-parity.md) and the [speech suite](../../test/deepseek-speech.test.mjs). macOS 28/28 passed with prepared FFmpeg 9.1; Node-only Linux 24 passed and 4 prerequisite-dependent cases skipped, not passed. Speech remains marked experimental pending live and deferred-platform evidence. This unblocks 09, 10 and 11; numeric order selects 09 next.
 - **07 OS trash resolved on macOS and Docker Linux:** real OS/XDG trash destinations with recovery round-trips, canonical rejection of `dsh-agent` executables/aliases/helpers, native macOS Foundation fallback, metadata-driven Linux recovery and source-preserving failure tests; see [issue 07](issues/07-os-trash.md) and the [os-trash suite](../../test/os-trash.test.mjs). This unblocks 08 and 12; numeric order selects 08 next.
 
 ## Blocker edges
@@ -28,7 +29,7 @@ For 07–12, use the listed dependencies for the macOS/Linux phase. Record separ
 | [11 services](issues/11-specialized-services.md) | 08 | none |
 | [12 helpers](issues/12-maintenance-helpers.md) | 06, 07 | none |
 
-Prefer numeric order among eligible tickets. If 08 waits for external authorization, 12 can proceed after 06 and 07. Do not add a dependency on 09–11. Use the [execution and evidence rules](README.md#run-one-ticket).
+Prefer numeric order among eligible tickets: 09 is next, while 10, 11 and 12 can proceed independently. Do not add a dependency on 09–11. Use the [execution and evidence rules](README.md#run-one-ticket).
 
 ## Open coverage register
 
@@ -36,7 +37,7 @@ Prefer numeric order among eligible tickets. If 08 waits for external authorizat
 - **Reproducibility — 02/03/05.** Earlier launcher tests used worktree changes. Verify tracked launchers, mode configuration, dependencies, tests and extension mounting from a clean revision before counting them. Do not commit someone's pending changes to make a test pass. Earlier Linux dry-run used a stub and the launcher reported loading the checkout environment; it is not proof of isolated credentials, interactive pi, or a working provider.
 - **Final review.** Reconcile every in-scope spec row with issue evidence, including the open items above and deferred platforms. Report missing evidence explicitly; a resolved ticket count is not a capability percentage.
 
-Ticket 02 must not be treated as accepted merely because its offline tests pass; it needs explicit security and platform evidence. All tickets retain independent four-platform evidence requirements.
+Ticket 02's original offline slice was not accepted on its own; ticket 08 supplies the parity and security evidence on the current hosts. All tickets retain independent four-platform evidence requirements.
 
 ## Evidence ledger
 
@@ -46,7 +47,7 @@ Ticket 02 must not be treated as accepted merely because its offline tests pass;
 | Component shortlist | research only | `component-selection.md` |
 | Read-only diagnostic | resolved; macOS offline tests pass; other platforms unverified | issue 01 and repository tests |
 | PowerShell launcher | experimental, native Windows unverified | issue 01 and `docs/windows-launcher.md` |
-| DeepSeek speech tool contract | resolved on current macOS host with offline tests; live service and other platforms unverified; remaining parity is ticket 08 | issue 02, issue 08 and repository tests |
+| DeepSeek speech tools | resolved on macOS and Docker Linux offline slices; macOS real ffmpeg conversions verified, Linux lacks ffmpeg/zsh so those cells are unverified; live service, WSL2 and native Windows unverified | [issue 08](issues/08-speech-parity.md), issue 02 and [speech suite](../../test/deepseek-speech.test.mjs) |
 | zsh launcher contract | offline syntax and dry-run smoke pass on macOS and Linux; interactive pi runtime unverified | issue 03 and smoke test |
 | WSL2 launcher | not yet verified; no WSL2 runtime on the current macOS host | issue 04 |
 | PowerShell launcher logic | 5 tests pass on PowerShell 7/Linux; native Windows unverified | issue 05 and `test/windows-launcher.test.mjs` |
