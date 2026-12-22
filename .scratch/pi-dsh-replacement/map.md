@@ -8,16 +8,9 @@ The maintainer approved `spec.md` and the 12-ticket vertical plan. Tickets are p
 
 ## Frontier
 
-The next ticket is `04-wsl2-launcher.md`, which is waiting for a real WSL2 runtime; ticket 05 can be investigated independently but native Windows acceptance also requires a Windows host.
+Start with 06 on macOS and Docker Linux. Tickets 01–03 delivered only the slices in the ledger. The maintainer deferred WSL2 (04) and native Windows (05) testing across all tickets. These two platforms remain not yet verified, not passed or exempted.
 
-After formal spec approval and ticket review, work proceeds in this order:
-
-1. `01-read-only-diagnostics.md` — resolved; six offline tests pass on the current macOS host.
-2. `02-deepseek-speech-extension.md` — resolved for the implemented tool contract; four-platform parity remains in ticket 08.
-3. `03-zsh-launcher-platforms.md` — resolved for offline macOS/Linux syntax and dry-run behavior; interactive pi runtime remains unverified.
-4. `04-wsl2-launcher.md` — needs-info; a Linux container is not WSL2 evidence.
-5. `05-native-windows-launcher.md` — PowerShell 7 logic tests pass in a Linux container; native Windows remains needs-info.
-6. `06`–`12` — `needs-info` until every listed blocker is resolved; do not start these tickets early.
+For 06–12, use the listed dependencies for the macOS/Linux phase. Record separate evidence for both current platforms and retain both deferred cells in each Answer. Phase resolution unblocks the next ticket, not final suite acceptance.
 
 ## Blocker edges
 
@@ -37,6 +30,6 @@ Ticket 02 must not be treated as accepted merely because its offline tests pass;
 | PowerShell launcher logic | 5 tests pass on PowerShell 7/Linux; native Windows unverified | issue 05 and `test/windows-launcher.test.mjs` |
 | Full replacement | incomplete | every matrix row remains unverified or partial |
 
-## Next human action
+## Deferred acceptance
 
-Obtain WSL2 and native Windows runners for tickets 04 and 05. Tickets 06–12 are marked `needs-info` until their blockers close; do not treat them as the open frontier.
+Resume 04 and 05 independently on their real hosts, then backfill the deferred evidence for 06–12. Docker Linux and PowerShell on Linux cannot close those cells.

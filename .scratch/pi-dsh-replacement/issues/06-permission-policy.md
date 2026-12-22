@@ -1,8 +1,9 @@
 # Permission policy and fail-closed behavior
 
 Type: task
-Status: needs-info
-Blocked by: 03, 04, 05
+Status: ready-for-agent
+Blocked by: 03
+Deferred testing: 04 (WSL2), 05 (native Windows); neither is waived.
 
 ## Scope
 

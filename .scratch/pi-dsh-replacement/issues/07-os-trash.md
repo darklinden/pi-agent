@@ -2,7 +2,8 @@
 
 Type: task
 Status: needs-info
-Blocked by: 03, 04, 05, 06
+Blocked by: 03, 06
+Deferred testing: 04 (WSL2), 05 (native Windows); neither is waived.
 
 ## Scope
 
