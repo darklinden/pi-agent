@@ -57,6 +57,8 @@ bin/trash             move files to the OS trash (AGENTS.md A2 names it)
 assets/global-AGENTS.md   the global instruction layer, symlinked into a home
 assets/deepseek-speech.ts      experimental DeepSeek ASR/TTS pi extension
 assets/deepseek-speech.mjs     HTTP and audio validation shared implementation
+assets/grsai-images.ts         experimental GrsAI image generation/editing pi extension
+assets/grsai-images.mjs        zero-dependency GrsAI task, validation and publishing adapter
 assets/permission-rules.json   deny/ask rule table (data, not code)
 assets/pi-permission.ts        the extension that enforces the table
 assets/permission-modes.json   mode-layer config (picc: allow/deny/ask, no mode)
@@ -304,6 +306,112 @@ been run. The isolated launcher was exercised only on macOS with a clean environ
 synthetic configuration; Docker Linux lacks `zsh`, so its launcher cell is skipped. WSL2
 and native Windows speech runtime behavior remain unverified.
 
+## GrsAI image generation and editing (experimental)
+
+The repository-owned `assets/grsai-images.mjs` adapter has no third-party dependencies;
+no third-party image package is installed. The zsh launcher mounts
+`assets/grsai-images.ts` only when `GRSAI_API_KEY` is non-blank. A missing or blank key
+reports `GrsAI images: unconfigured`, adds no extension argument, and leaves routes and
+other tools unchanged. `PIA_GRSAI_IMAGES=off`, inherited or in `.env`, disables images
+even when a key is present. The native PowerShell entry does not yet register these
+tools.
+
+The extension registers its two tools only when configured at launch and re-reads
+`GRSAI_API_KEY` and `GRSAI_BASE_URL` for every call. The default base URL is
+`https://grsaiapi.com`; an operator may set another trusted HTTPS gateway. Use only a
+trusted endpoint: the configured base receives the bearer API key, prompt, model and
+options, and either no references or the ordered references for an edit.
+
+- `grsai_image_generate` submits a prompt and optional model controls.
+- `grsai_image_edit` also requires `source_images`, an ordered list of 1–16 local or
+  remote references. Local PNG, JPEG, WebP and GIF files are identified by magic bytes,
+  not their suffix, and sent inline as base64 data URLs. Remote `http(s)` references
+  must be HTTPS (loopback HTTP is allowed), credential-free, and are forwarded to GrsAI
+  as URLs; the adapter does not fetch them.
+
+The tools call GrsAI's asynchronous `POST {base}/v1/api/generate` with
+`replyType: "async"` and the bearer key, then poll `GET {base}/v1/api/result?id=…` until
+the task succeeds, fails or is rejected for a violation. Successful results are
+downloaded from the returned URLs **without** the bearer key. Redirects are refused.
+HTTP status errors, transport failures, malformed payloads and task errors are
+redacted and sanitized. Server-supplied task IDs, statuses, HTTP reasons and task
+error/message detail pass the same redaction, including in successful result details;
+response bodies are never logged or echoed wholesale. Credentials are not logged or
+returned by the adapter, launcher or tools. Submission is never retried; a transient
+poll/download failure fails the whole call rather than returning a false success.
+
+`nano-banana-2` is the default model. The strict catalog is the thirteen documented
+Nano Banana IDs (`nano-banana`, `nano-banana-fast`, `nano-banana-2`, its `-cl`,
+`-2k-cl`, `-4k-cl` variants, `nano-banana-2.1`, `nano-banana-pro`, its `-vt`, `-cl`,
+`-vip`, `-4k-vip` variants and `nano-banana-3`) and eight GPT Image IDs (`gpt-image-2`,
+`-vip`, `gpt-image-2.5`, `-flare`, `-sunburst`, `gpt-image-2.6`, `-flare`,
+`-sunburst`). Unknown IDs, including unknown same-family models, are rejected before
+dispatch; parameters are also validated before any request:
+
+- Nano Banana accepts only `image_size` (`1K`, `2K`, `4K`) and `aspect_ratio`. Base
+  ratios are `auto` and `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `5:4`, `4:5`,
+  `21:9`; `1:4`, `4:1`, `1:8`, `8:1` are limited to `nano-banana-2`, `2.1` and `3`.
+  The `-cl` variants also accept a positive integer `W:H`. Nano models reject
+  `quality`, `background` and `output_format`.
+- GPT Image models accept only `aspect_ratio`, `quality`, `background` and
+  `output_format`, and reject `image_size`. `background` is limited to `transparent`.
+  `gpt-image-2`, `2.5` and `2.6` accept `auto`, the thirteen documented colon ratios or
+  a concrete `WxH`; `vip` accepts `auto` or `WxH`, with both edges multiples of 16, each
+  at most 3840 pixels, a long-to-short ratio at most 3:1 and 655360–8294400 pixels;
+  other GPT variants accept `auto` or `WxH`.
+- GPT `quality` is `auto`, `low`, `medium`, `high`, `xhigh` or `max`. `gpt-image-2`
+  and `2.5` allow only `auto`; `vip`, `2.5-flare`, `2.6-flare` and `2.6-sunburst`
+  allow `auto` through `high`; `2.5-sunburst` allows all six; `2.6` accepts all six
+  pending service validation. `output_format` is `png`, `gif` or `svg`: `2.6` accepts
+  all three, `2.6-flare` and `2.6-sunburst` accept `png`/`gif`, and every other GPT
+  model accepts only `png`.
+
+Both tools confine paths to the real path of the process working directory.
+Absolute or relative escapes, `..`, symlink components (including the target), missing
+parents and non-regular inputs are rejected. Each local edit reference is a regular,
+non-empty PNG, JPEG, WebP or GIF file of at most 20 MiB; at most 16 references and
+64 MiB total raw references are accepted. Source files are never modified. Output names
+must be new paths with a `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` or `.svg` suffix and an
+existing parent; existing files, including sources, are preserved. An explicit
+`output_format` must match the returned artifact even when `output_path` is omitted.
+With an explicit `output_path`, the returned artifact must also match the suffix;
+when `output_format` is omitted, the detected artifact must match that suffix.
+Omitted `output_path` creates a new `grsai-image-*` or `grsai-edit-*` name using the
+validated artifact's extension. Multiple results from an explicit
+`album.png` become `album-01.png`, `album-02.png`, and so on.
+
+The adapter validates a complete PNG structure and chunk checksums; JPEG marker,
+length, frame and scan structure through exact EOI with nonzero dimensions; GIF
+block, table and sub-block structure through its trailer with dimensions; bounded
+WebP RIFF chunks with a non-empty VP8/VP8L/VP8X image chunk; and limited SVG root
+recognition for GPT Image 2.6 SVG output. HTML, truncated or fabricated container
+data is not accepted. These are structural checks, not a full pixel decoder. All
+result downloads and format checks finish before any file is published. Each new
+file is opened exclusively with mode `0600` and `O_NOFOLLOW` on macOS/Linux, and is
+never overwritten. Sources are opened read-only with `O_NOFOLLOW`; path checks reject
+pre-existing symlink components, but are not an OS sandbox against another process
+concurrently swapping parent directories. Cancellation is checked before each write
+and after the final write. Multi-result publication is sequential, not transactional:
+a later filesystem failure or cancellation can leave earlier newly created files,
+never a successful result or a modified existing file. These
+are adapter safety caps, not published GrsAI service limits: 4 MiB per API JSON
+response, 16 results per task, 64 MiB per downloaded artifact and 128 MiB total
+download. The official API documents reviewed do not state image count or byte limits.
+
+Known differences from the reference image CLI are deliberate: a strict documented
+model allowlist, the adapter limits above, exclusive workspace publishing, fail-fast
+submission with no automatic retry, and support for generation/editing only rather
+than a general-purpose CLI. As with speech, the macOS/Linux zsh route is the only
+implemented entry so far.
+
+Offline verification uses synthetic prompts, credentials, image bytes and mocked
+transport; it does not prove GrsAI availability, account entitlements, billing or
+service-side parameter acceptance. No live API call has been made. macOS passed all
+24 cases. Docker Linux (arm64, Node v22.24.0) passed 23 and skipped the isolated zsh
+launcher case because that image has no `zsh`; skipped is not passed. WSL2 and native
+Windows remain unverified, and the PowerShell launcher does not yet mount this
+extension.
+
 ## Current launch-contract differences from dsh-agent
 
 This table describes the current launch foundation only. It is not a list of permanent
@@ -337,6 +445,15 @@ node --test test/check-installation.test.mjs test/deepseek-speech.test.mjs test/
 ```
 
 The Windows tests are skipped when `pwsh` is unavailable; skipped is not passed.
+
+The GrsAI image suite is also offline and separate:
+
+```sh
+node --test test/image-generation.test.mjs
+```
+
+It uses synthetic image bytes and a recording mock transport; no API key or live
+request is needed. The isolated launcher case requires `zsh`.
 
 The mode layer answers to its own suite as well:
 
