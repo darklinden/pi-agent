@@ -8,15 +8,15 @@ The maintainer approved `spec.md` and the 12-ticket vertical plan. Tickets are p
 
 ## Frontier
 
-The implementation frontier is ticket `04-wsl2-launcher.md`; later tickets remain blocked by their listed predecessors.
+The next ticket is `04-wsl2-launcher.md`, which is waiting for a real WSL2 runtime; ticket 05 can be investigated independently but native Windows acceptance also requires a Windows host.
 
 After formal spec approval and ticket review, work proceeds in this order:
 
 1. `01-read-only-diagnostics.md` — resolved; six offline tests pass on the current macOS host.
 2. `02-deepseek-speech-extension.md` — resolved for the implemented tool contract; four-platform parity remains in ticket 08.
 3. `03-zsh-launcher-platforms.md` — resolved for offline macOS/Linux syntax and dry-run behavior; interactive pi runtime remains unverified.
-4. `04-wsl2-launcher.md` — next, unblocked by 01.
-5. `05`–`12` — platform launch, policy/trash, parity, integrations and helpers, each blocked by explicit predecessors.
+4. `04-wsl2-launcher.md` — needs-info; a Linux container is not WSL2 evidence.
+5. `05`–`12` — continue only where prerequisites are available; platform-dependent acceptance remains blocked by its target host.
 
 ## Blocker edges
 
@@ -32,8 +32,9 @@ Ticket 02 must not be treated as accepted merely because its offline tests pass;
 | PowerShell launcher | experimental, native Windows unverified | issue 01 and `docs/windows-launcher.md` |
 | DeepSeek speech tool contract | resolved on current macOS host with offline tests; live service and other platforms unverified; remaining parity is ticket 08 | issue 02, issue 08 and repository tests |
 | zsh launcher contract | offline syntax and dry-run smoke pass on macOS and Linux; interactive pi runtime unverified | issue 03 and smoke test |
+| WSL2 launcher | not yet verified; no WSL2 runtime on the current macOS host | issue 04 |
 | Full replacement | incomplete | every matrix row remains unverified or partial |
 
 ## Next human action
 
-Continue with ticket `04-wsl2-launcher.md`; do not claim full replacement until every matrix row is accepted or explicitly excepted.
+Obtain a WSL2 runner for ticket 04; a Docker Linux pass cannot close it. Continue other independent tickets only when their own prerequisites exist.
