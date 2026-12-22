@@ -17,7 +17,7 @@ After formal spec approval and ticket review, work proceeds in this order:
 3. `03-zsh-launcher-platforms.md` — resolved for offline macOS/Linux syntax and dry-run behavior; interactive pi runtime remains unverified.
 4. `04-wsl2-launcher.md` — needs-info; a Linux container is not WSL2 evidence.
 5. `05-native-windows-launcher.md` — PowerShell 7 logic tests pass in a Linux container; native Windows remains needs-info.
-6. `06`–`12` — continue only where prerequisites are available; platform-dependent acceptance remains blocked by its target host.
+6. `06`–`12` — `needs-info` until every listed blocker is resolved; do not start these tickets early.
 
 ## Blocker edges
 
@@ -39,4 +39,4 @@ Ticket 02 must not be treated as accepted merely because its offline tests pass;
 
 ## Next human action
 
-Obtain WSL2 and native Windows runners for tickets 04 and 05; Linux container evidence cannot close either target. Continue independent policy/offline work without claiming cross-platform completion.
+Obtain WSL2 and native Windows runners for tickets 04 and 05. Tickets 06–12 are marked `needs-info` until their blockers close; do not treat them as the open frontier.
