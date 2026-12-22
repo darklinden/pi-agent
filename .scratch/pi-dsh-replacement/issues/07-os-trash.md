@@ -1,7 +1,7 @@
 # Cross-platform OS trash
 
 Type: task
-Status: ready-for-agent
+Status: needs-info
 Blocked by: 03, 04, 05, 06
 
 ## Scope

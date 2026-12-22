@@ -1,7 +1,7 @@
 # Image generation and editing
 
 Type: research
-Status: ready-for-agent
+Status: needs-info
 Blocked by: 08
 
 ## Scope

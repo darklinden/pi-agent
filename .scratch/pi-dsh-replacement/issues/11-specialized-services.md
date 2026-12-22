@@ -1,7 +1,7 @@
 # Purge model bridge Photocraft and CCC
 
 Type: research
-Status: ready-for-agent
+Status: needs-info
 Blocked by: 08
 
 ## Scope

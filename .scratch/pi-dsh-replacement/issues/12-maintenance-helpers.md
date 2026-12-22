@@ -1,7 +1,7 @@
 # Commit sync comment-remover and Tavily helpers
 
 Type: task
-Status: ready-for-agent
+Status: needs-info
 Blocked by: 06, 07
 
 ## Scope

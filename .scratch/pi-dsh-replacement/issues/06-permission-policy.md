@@ -1,7 +1,7 @@
 # Permission policy and fail-closed behavior
 
 Type: task
-Status: ready-for-agent
+Status: needs-info
 Blocked by: 03, 04, 05
 
 ## Scope
