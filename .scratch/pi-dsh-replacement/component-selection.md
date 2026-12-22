@@ -28,6 +28,14 @@ This is a research shortlist, not an installation decision. Package-directory li
 | Tavily | Existing pi-agent `.env.example` and home generator declare optional Tavily MCP | Current project documents an optional Tavily server row and variable interpolation. | Actual service call, API behavior and platform operation not verified in this task. | Retain current implementation and verify only in later platform acceptance; no alternate package needed unless tests fail. |
 | CCC and helpers | Reference `.env.example` declares CCC endpoint/model/token; helper tasks listed in reference README | Names and broad tasks are known; `ccc` was not source-inspected. | Exact stable contract and standalone-vs-agent role are not yet verified. | Read the narrow CLI help/source for each task before proposing a replacement. |
 
+## Selection record required per integration
+
+Before acquisition, compare the exact reference task against pi-native behavior and the shortlist. Use the reference README to locate only that tool's help or corresponding implementation; never source the reference environment, run its installers, or import its runtime. When the reference is missing, state which contract remains unknown. Recheck current sources instead of assuming a historical listing is accurate.
+
+Append one dated decision per capability here: reference entry and observable example; candidate owner, original/fork status, upstream URL and revision; published artifact/version and integrity evidence; license and transitive dependencies including install scripts; platform prerequisites; permissions, outbound data, credential handling and logging; accepted and missing behaviors; alternatives rejected and why; approval reference or pending decision. Distinguish reviewed, approved to install, integrated and platform-tested. Stop before installation if any required decision is missing.
+
+Photocraft currently has no verified selection here. Check the reference automation entry and supported authorization before proposing one. For commit, sync, comment removal and CCC, create separate decisions even though the shortlist groups them. Preserve human control over Git and filesystem effects.
+
 ## Source references
 
 - [Pi DeepSeek TTS package](https://pi.dev/packages/@pi-dstools/tts)

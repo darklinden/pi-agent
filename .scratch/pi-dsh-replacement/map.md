@@ -14,6 +14,24 @@ For 06–12, use the listed dependencies for the macOS/Linux phase. Record separ
 
 ## Blocker edges
 
+| Ticket | Depends on | Next candidates after phase resolution |
+|---|---|---|
+| [06 policy](issues/06-permission-policy.md) | 03 | 07 |
+| [07 trash](issues/07-os-trash.md) | 03, 06 | 08 and 12 |
+| [08 speech](issues/08-speech-parity.md) | 02, 06, 07 | 09, 10, 11 |
+| [09 images](issues/09-image-generation.md) | 08 | none |
+| [10 applications](issues/10-app-integrations.md) | 08 | none |
+| [11 services](issues/11-specialized-services.md) | 08 | none |
+| [12 helpers](issues/12-maintenance-helpers.md) | 06, 07 | none |
+
+Prefer numeric order among eligible tickets. If 08 waits for external authorization, 12 can proceed after 06 and 07. Do not add a dependency on 09–11. Use the [execution and evidence rules](README.md#run-one-ticket).
+
+## Open coverage register
+
+- **Installation and updates — unassigned, not delivered by 01.** Before final acceptance obtain approval for a follow-up slice. From a clean fixture demonstrate explicit prepare, repeat without changes, report-only check, explicit update, rejection of a bad checksum without replacing a working version, and partial failure reporting. Record source, pinned version and digest per platform. Prove startup makes no acquisition. Do not silently add scope to 06.
+- **Reproducibility — 02/03/05.** Earlier launcher tests used worktree changes. Verify tracked launchers, mode configuration, dependencies, tests and extension mounting from a clean revision before counting them. Do not commit someone's pending changes to make a test pass. Earlier Linux dry-run used a stub and the launcher reported loading the checkout environment; it is not proof of isolated credentials, interactive pi, or a working provider.
+- **Final review.** Reconcile every in-scope spec row with issue evidence, including the open items above and deferred platforms. Report missing evidence explicitly; a resolved ticket count is not a capability percentage.
+
 Ticket 02 must not be treated as accepted merely because its offline tests pass; it needs explicit security and platform evidence. All tickets retain independent four-platform evidence requirements.
 
 ## Evidence ledger

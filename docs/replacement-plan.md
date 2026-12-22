@@ -2,7 +2,7 @@
 
 ## Status
 
-This is an active planning effort, not a completion claim. The launcher and permission layer are the existing pi-agent foundation. The broader replacement scope and platform matrix are being recorded and reviewed before further implementation work. The workstream entry point is `.scratch/pi-dsh-replacement/README.md`; read it before selecting an issue.
+The spec and twelve tickets are approved. Implement and verify on macOS and Docker Linux first. WSL2 and native Windows testing is deferred, not waived. Start at the [workstream entry](../.scratch/pi-dsh-replacement/README.md) and select work from the map, not the historical delivery sequence.
 
 ## Agreed boundaries
 
@@ -28,7 +28,7 @@ The `.scratch` documents are the detailed, editable working spec. Candidate list
 
 ## Current experimental worktree additions
 
-The working tree currently retains, at the user's request, a Node presence diagnostic, a PowerShell launcher, and a DeepSeek speech extension. They are not yet accepted as finished product capabilities. The PowerShell tests are skipped when `pwsh` is absent; native Windows runtime behavior is unverified. Speech parity gaps include arbitrary media transcoding, long-audio splitting, extra TTS encodings and complete Ogg Opus validation. The speech extension sends its configured API key to the configured base URL; non-loopback HTTP would expose it in plaintext and remains an outstanding security review item.
+The presence diagnostic does not install dependencies. PowerShell on Linux is not Windows acceptance. The speech adapter rejects remote plaintext HTTP and redirects; the configured HTTPS service still receives audio or text and authorization. Ticket 08 owns remaining media and transport verification. Check the [ledger](../.scratch/pi-dsh-replacement/map.md) before relying on worktree-only files.
 
 ## Delivery sequence
 
@@ -42,4 +42,4 @@ The working tree currently retains, at the user's request, a Node presence diagn
 
 ## Handoff gate
 
-The capability baseline is not the formal implementation spec. Before implementation, approve the capability × platform acceptance seam, publish the formal spec with user stories and testing decisions, then split it into vertical issues with explicit blockers. The issue map records the current closed frontier while that gate is open.
+Follow the current issue's `Blocked by` line. A phase result is not suite acceptance. Track installation and update gaps separately from presence reporting; see the open coverage register in the map.

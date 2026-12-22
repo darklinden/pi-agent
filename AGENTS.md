@@ -9,8 +9,9 @@ Replicate the [dsh-agent](https://github.com/darklinden/dsh-agent) launch contra
 one command, endpoint declared in `.env`, one home per context, a deny/ask policy at the tool
 boundary, pi's own TUI — with no DeepSeek Harness in the loop.
 
-The definition of done is the numbered "usable" checklist under `## Goal` in `README.md`.
-Treat it as the acceptance criteria for feature work here, and treat a DSH runtime dependency
+The numbered checks under `## Goal` in `README.md` cover the launcher foundation only.
+For replacement work use the approved capability × platform spec and current issue map below.
+Treat a DSH runtime dependency
 (installing, linking, or invoking anything from `dsh-agent`) as a regression.
 
 ## Agent skills

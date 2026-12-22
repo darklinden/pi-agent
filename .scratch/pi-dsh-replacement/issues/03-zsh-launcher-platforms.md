@@ -21,6 +21,6 @@ Verification evidence:
 - macOS (Darwin arm64): `zsh -n bin/pi-agent` and `node test/smoke.mjs` passed.
 - Linux (Docker `node:22-bookworm`): `zsh -n bin/pi-agent` and `node test/smoke.mjs` passed with a temporary `pi` stub on PATH.
 - Linux prerequisite: Docker daemon and the Node 22 Bookworm image; zsh was installed inside the disposable container for the run.
-- No `.env` values or real credentials were used by the smoke test; no external API call was made.
+- The container log reported loading the checkout environment. Credential isolation was not established. Repeat in a synthetic checkout before relying on that property. No live provider behavior was verified.
 
 The checks cover syntax, generated route/configuration behavior and dry-run argument/extension ordering only. A real pi TUI launch, live provider route, and interactive session lifecycle remain unverified and must not be inferred from this ticket. WSL2 and native Windows are separate tickets.

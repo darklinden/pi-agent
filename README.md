@@ -262,16 +262,14 @@ This integration is experimental and has not received a native Windows runtime t
 PCM audio to a new local path; `deepseek_asr` accepts local 16-bit PCM WAV or Ogg Opus up
 to 8 MiB and 120 seconds. Both use `DEEPSEEK_API_KEY`; `DEEPSEEK_BASE_URL` defaults to
 `https://api.deepseek.com`. The extension calls the official `/v1/tools/tts` and
-`/v1/tools/asr` APIs. A custom HTTP(S) base URL receives the configured API key; HTTP
-outside loopback sends that key without transport encryption, so use HTTPS for remote
-services. `PIA_DEEPSEEK_SPEECH=off` disables both tools. TTS limits input to
+`/v1/tools/asr` APIs. Use only trusted endpoints: they receive the API key and input.
+Remote endpoints require HTTPS. Redirects are refused.
+`PIA_DEEPSEEK_SPEECH=off` disables both tools. TTS limits input to
 10,000 characters / 64 KiB; output is capped at 256 MiB by this extension.
 
 This initial integration does not transcode arbitrary media, split long recordings,
 produce MP3/M4A/FLAC/OGG output from TTS, or validate Ogg Opus duration. Ogg input
-validation currently checks its container signature, not a complete Opus stream. The
-current HTTP implementation does not enforce TLS for non-loopback custom endpoints; that
-is an outstanding security review item, not a validated safe configuration path. These
+validation is incomplete; do not assume every extension gets a container check. These
 are explicit gaps from the reference CLIs and must be addressed before claiming full
 speech-tool equivalence.
 
