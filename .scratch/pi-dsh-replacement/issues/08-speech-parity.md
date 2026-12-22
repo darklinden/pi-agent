@@ -1,7 +1,7 @@
 # DeepSeek speech parity and security closure
 
 Type: task
-Status: needs-info
+Status: ready-for-agent
 Blocked by: 02, 06, 07
 
 ## Scope

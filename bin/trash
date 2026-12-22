@@ -72,6 +72,34 @@ if [ -n "$self" ]; then
     fi
 fi
 
+resolved_program() {
+    _resolved_input=$1
+    _resolved_hops=0
+    while [ -L "$_resolved_input" ] && [ "$_resolved_hops" -lt 40 ]; do
+        _resolved_target=$(readlink "$_resolved_input" 2>/dev/null) || return 1
+        case $_resolved_target in
+            /*) _resolved_input=$_resolved_target ;;
+            *) _resolved_input=$(dirname "$_resolved_input")/$_resolved_target ;;
+        esac
+        _resolved_hops=$((_resolved_hops + 1))
+    done
+    [ ! -L "$_resolved_input" ] || return 1
+    _resolved_dir=$(dirname "$_resolved_input")
+    _resolved_dir=$(CDPATH= cd -P "$_resolved_dir" 2>/dev/null && pwd -P) || return 1
+    printf '%s/%s\n' "$_resolved_dir" "$(basename "$_resolved_input")"
+}
+
+is_dsh_program() {
+    case $1 in
+        */dsh-agent/*|dsh-agent/*) return 0 ;;
+    esac
+    _dsh_resolved=$(resolved_program "$1") || return 0
+    case $_dsh_resolved in
+        */dsh-agent/*|dsh-agent/*) return 0 ;;
+    esac
+    return 1
+}
+
 # First executable called $1 on PATH that is not this script. -ef compares
 # device and inode, so a symlink back to this file is rejected as well.
 find_real() {
@@ -83,6 +111,7 @@ find_real() {
         [ -n "$_fr_dir" ] || _fr_dir=.
         _fr_cand=${_fr_dir%/}/$_fr_name
         [ -f "$_fr_cand" ] && [ -x "$_fr_cand" ] || continue
+        is_dsh_program "$_fr_cand" && continue
         [ "$_fr_cand" -ef "$self" ] && continue
         printf '%s\n' "$_fr_cand"
         IFS=$_fr_old_ifs
@@ -319,8 +348,19 @@ mac_trash() {
         PIA_TRASH_DELEGATING=1 "$_m_real" "$_m_abs" >/dev/null 2>&1
         [ ! -e "$_m_abs" ] && [ ! -L "$_m_abs" ] && return 0
     fi
-    if command -v osascript >/dev/null 2>&1; then
-        osascript -e 'on run argv' \
+    _m_osascript=$(find_real osascript) || _m_osascript=
+    if [ -n "$_m_osascript" ]; then
+        "$_m_osascript" -l JavaScript -e '
+            ObjC.import("Foundation");
+            function run(argv) {
+                var url = $.NSURL.fileURLWithPath(argv[0]);
+                return $.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError(url, null, null)
+                    ? "moved"
+                    : "failed";
+            }
+        ' "$_m_abs" >/dev/null 2>&1
+        [ ! -e "$_m_abs" ] && [ ! -L "$_m_abs" ] && return 0
+        "$_m_osascript" -e 'on run argv' \
             -e 'tell application "Finder" to delete ((item 1 of argv) as POSIX file)' \
             -e 'end run' "$_m_abs" >/dev/null 2>&1
         [ ! -e "$_m_abs" ] && [ ! -L "$_m_abs" ] && return 0
@@ -332,15 +372,17 @@ mac_trash() {
 powershell_trash() {
     _w_abs=$1
     trash_error=
-    command -v wslpath >/dev/null 2>&1 || {
+    _w_wslpath=$(find_real wslpath) || _w_wslpath=
+    [ -n "$_w_wslpath" ] || {
         trash_error='wslpath is not available'
         return 1
     }
-    command -v powershell.exe >/dev/null 2>&1 || {
+    _w_powershell=$(find_real powershell.exe) || _w_powershell=
+    [ -n "$_w_powershell" ] || {
         trash_error='powershell.exe is not available (WSL interop disabled?)'
         return 1
     }
-    _w_win=$(wslpath -w "$_w_abs" 2>/dev/null) || {
+    _w_win=$("$_w_wslpath" -w "$_w_abs" 2>/dev/null) || {
         trash_error='wslpath could not translate the target'
         return 1
     }
@@ -358,7 +400,7 @@ powershell_trash() {
     # path travels as data, never as part of the PowerShell source, so spaces,
     # quotes and backslashes need no escaping.
     WSLENV=TRASH_TARGET TRASH_TARGET="$_w_win" \
-        powershell.exe -NoProfile -NonInteractive -Command '
+        "$_w_powershell" -NoProfile -NonInteractive -Command '
             $ErrorActionPreference = "Stop"
             Add-Type -AssemblyName Microsoft.VisualBasic
             $p = $env:TRASH_TARGET
@@ -398,12 +440,14 @@ linux_trash() {
         PIA_TRASH_DELEGATING=1 "$_l_real" "$_l_abs" >/dev/null 2>&1
         [ ! -e "$_l_abs" ] && [ ! -L "$_l_abs" ] && return 0
     fi
-    if command -v gio >/dev/null 2>&1; then
-        gio trash "$_l_abs" >/dev/null 2>&1
+    _l_gio=$(find_real gio) || _l_gio=
+    if [ -n "$_l_gio" ]; then
+        "$_l_gio" trash "$_l_abs" >/dev/null 2>&1
         [ ! -e "$_l_abs" ] && [ ! -L "$_l_abs" ] && return 0
     fi
-    if command -v trash-put >/dev/null 2>&1; then
-        trash-put "$_l_abs" >/dev/null 2>&1
+    _l_put=$(find_real trash-put) || _l_put=
+    if [ -n "$_l_put" ]; then
+        "$_l_put" "$_l_abs" >/dev/null 2>&1
         [ ! -e "$_l_abs" ] && [ ! -L "$_l_abs" ] && return 0
     fi
     xdg_trash "$_l_abs"

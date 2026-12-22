@@ -8,9 +8,13 @@ The maintainer approved `spec.md` and the 12-ticket vertical plan. Tickets are p
 
 ## Frontier
 
-Start with 07 on macOS and Docker Linux. Ticket 06 delivered the permission hook, real pi print/RPC dispatch and failure closure on both current hosts. Tickets 01–03 delivered only the slices in the ledger. The maintainer deferred WSL2 (04) and native Windows (05) testing across all tickets. These two platforms remain not yet verified, not passed or exempted.
+Start with 08 on macOS and Docker Linux. Ticket 07 delivered real OS trash destination/recovery, failure preservation and policy linkage on both current hosts, unblocking 08 and 12; numeric order prefers 08. Ticket 06 delivered the permission hook, real pi print/RPC dispatch and failure closure on both current hosts. Tickets 01–03 delivered only the slices in the ledger. The maintainer deferred WSL2 (04) and native Windows (05) testing across all tickets. These two platforms remain not yet verified, not passed or exempted.
 
 For 07–12, use the listed dependencies for the macOS/Linux phase. Record separate evidence for both current platforms and retain both deferred cells in each Answer. Phase resolution unblocks the next ticket, not final suite acceptance.
+
+## Decisions-so-far
+
+- **07 OS trash resolved on macOS and Docker Linux:** real OS/XDG trash destinations with recovery round-trips, canonical rejection of `dsh-agent` executables/aliases/helpers, native macOS Foundation fallback, metadata-driven Linux recovery and source-preserving failure tests; see [issue 07](issues/07-os-trash.md) and the [os-trash suite](../../test/os-trash.test.mjs). This unblocks 08 and 12; numeric order selects 08 next.
 
 ## Blocker edges
 
@@ -47,6 +51,7 @@ Ticket 02 must not be treated as accepted merely because its offline tests pass;
 | WSL2 launcher | not yet verified; no WSL2 runtime on the current macOS host | issue 04 |
 | PowerShell launcher logic | 5 tests pass on PowerShell 7/Linux; native Windows unverified | issue 05 and `test/windows-launcher.test.mjs` |
 | Permission policy and fail-closed hook | resolved on macOS and Docker Linux; WSL2 and native Windows unverified; not OS isolation | issue 06, `test/permission-hook.test.mjs` and `test/permission-pi-dispatch.test.mjs` |
+| Recoverable deletion / OS trash | resolved on macOS and Docker Linux; WSL2 Linux-file/mounted-volume and native Windows Recycle Bin unverified | [issue 07](issues/07-os-trash.md) and [os-trash suite](../../test/os-trash.test.mjs) |
 | Full replacement | incomplete | every matrix row remains unverified or partial |
 
 ## Deferred acceptance
