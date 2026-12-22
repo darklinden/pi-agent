@@ -1,0 +1,47 @@
+# Component selection and provenance plan
+
+Status: needs-info
+
+This is a research shortlist, not an installation decision. Package-directory listings are not security audits. Review source, actual published tarball, license, complete dependency tree, platform behavior and secret/data flow before pinning or installing.
+
+## Selection rules confirmed by the user
+
+- Use pi-native functionality first.
+- Darklinden-owned non-fork repositories may be migrated or adapted.
+- For fork and third-party repositories, seek official or third-party equivalents first. Consider adapting the original only if no suitable equivalent exists.
+- DSH-only capabilities may be covered by other plugins or tools; the replacement is a capability composition, not a submodule-copy exercise.
+- Do not fork pi, install or invoke DSH at runtime, or migrate old DSH home data.
+- Native Windows must be separately supported and tested; WSL2 is not a substitute.
+- Binary downloads/updates occur only through explicit preparation/update steps with pinned versions and integrity verification, never silently during launcher startup.
+
+## Candidate shortlist
+
+| Capability | Candidate / provenance | Evidence found | Main fit gaps / risks | Next decision gate |
+|---|---|---|---|---|
+| DeepSeek TTS / ASR | `YogiLiu/pi-dstools` packages `@pi-dstools/tts` and `@pi-dstools/asr` (third-party BSD-3-Clause) | pi package docs describe pi tools and official DeepSeek endpoints. Repository README says a working official DeepSeek connection is required and custom/self-hosted base URLs are not supported. | Does not preserve `DEEPSEEK_BASE_URL`; package source/dependency review and four-platform behavior still required. Current workspace instead contains an unverified direct official-API extension to preserve the configurable base URL, WAV/PCM TTS and ASR. | Compare direct integration against the candidate; confirm whether custom base URL is a required equivalence point (reference example exposes it) and review implementation before accepting. |
+| Image generation/editing | `@abhishek944/pi-image-gen`; `oira666_pi-image-generation`; `@howaboua/pi-codex-imagegen` (third-party) | Pi package pages expose install commands, owners and licenses. `pi-image-gen` covers multiple providers; Codex imagegen covers Codex OAuth/OpenAI API; oira package covers GPT Image. | No candidate evidence yet for GrsAI's Nano Banana/GPT Image model list and parameter contract. Mostly no OS support matrix; dependencies and source not reviewed. | Prefer one integration only if it supports the user's GrsAI configuration and required model/input/output behaviors; otherwise assess a minimal official GrsAI API adapter. |
+| Blender | `@luxuride-pi/blender` plus separate `@luxuride-pi/blender-bridge` | Pi package doc says npm install for extension; separate GPL-3.0-or-later Python bridge is required; extension package is MIT; flatpak support is mentioned. | Dual-license review required; requires a bridge checkout and Blender install; actual platform matrix and source/security review pending. | Review bridge licensing and supported OS/Blender versions. Compare with an MCP option only from its primary repository docs. |
+| Unity | `@luxuride-pi/unity-vrchat`; `@aefree/pi-unity` | Pi package pages document Unity/VRChat-specific and CLI-based integration alternatives. | VRChat integration is deliberately limited to Unity 2022.3 LTS. Generic CLI integration has separate CLI/pipeline prerequisites. No evidence of parity with the reference Blender/Unity workflow on all targets. | First decide which user tasks from the existing Unity launcher are required, then compare each candidate and platform prerequisites. |
+| SillyTavern | `2722550596/pi-sillytavern-bridge` (third-party) | GitHub README describes roleplay presets/worldbook and JSONL chat import with an install script. | Does not appear to implement the reference's specific AI Response Configuration JSON import/temperature/max-token behavior. License wording is not a conventional explicit grant and must be reviewed. | No selection until the exact AI preset JSON semantics are compared and license is clarified. |
+| Purge / community tools | No pi-compatible official/third-party candidate verified yet | Reference source is `darklinden/dsh-purge-community` (darklinden-owned). | Need current repository source and package/protocol review; DSH plugin is not directly usable in pi. | Search pi-native/third-party alternatives before considering migration/adaptation of the original. |
+| Model bridge | Reference source is `darklinden/ai-bridge` (darklinden-owned); reference executable was not source-inspected | Reference README calls it a local model bridge and says it serves configured context window. | Exact user-visible behavior, license, supported platforms and pi integration seam not yet verified. | Inspect only the bridge's README/config/build contract, then compare pi's existing provider support before deciding to migrate. |
+| Tavily | Existing pi-agent `.env.example` and home generator declare optional Tavily MCP | Current project documents an optional Tavily server row and variable interpolation. | Actual service call, API behavior and platform operation not verified in this task. | Retain current implementation and verify only in later platform acceptance; no alternate package needed unless tests fail. |
+| CCC and helpers | Reference `.env.example` declares CCC endpoint/model/token; helper tasks listed in reference README | Names and broad tasks are known; `ccc` was not source-inspected. | Exact stable contract and standalone-vs-agent role are not yet verified. | Read the narrow CLI help/source for each task before proposing a replacement. |
+
+## Source references
+
+- [Pi DeepSeek TTS package](https://pi.dev/packages/@pi-dstools/tts)
+- [Pi DeepSeek ASR package](https://www.npmjs.com/package/@pi-dstools/asr)
+- [pi-dstools repository README](https://github.com/YogiLiu/pi-dstools/blob/main/README.md)
+- [Pi image generation package](https://pi.dev/packages/@abhishek944/pi-image-gen)
+- [Pi Codex image generation package](https://pi.dev/packages/@howaboua/pi-codex-imagegen)
+- [Pi Blender package](https://pi.dev/packages/@luxuride-pi/blender)
+- [Pi Unity VRChat package](https://pi.dev/packages/@luxuride-pi/unity-vrchat)
+- [Pi Unity CLI integration](https://pi.dev/packages/@aefree/pi-unity)
+- [SillyTavern pi bridge repository](https://github.com/2722550596/pi-sillytavern-bridge)
+- [DeepSeek ASR API](https://api-docs.deepseek.com/guides/asr)
+- [DeepSeek TTS API](https://api-docs.deepseek.com/guides/tts)
+
+## Current integration not accepted yet
+
+The current workspace has an in-progress direct DeepSeek speech integration. It is retained at the user's direction, but remains experimental pending independent review, source/contract comparison, macOS/Linux/WSL2/native Windows validation, and approval of its stated parity gaps. No other candidate has been installed.

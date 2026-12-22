@@ -18,6 +18,8 @@ Treat it as the acceptance criteria for feature work here, and treat a DSH runti
 ### Issue tracker
 
 Issues and specs live as markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+For the DSH replacement workstream, start at `.scratch/pi-dsh-replacement/README.md`; it defines
+the review gate, issue frontier, blocker edges and completion record before any implementation.
 
 ### Triage labels
 

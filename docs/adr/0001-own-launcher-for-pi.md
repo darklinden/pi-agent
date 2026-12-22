@@ -3,6 +3,10 @@
 - Status: accepted
 - Date: 2026-11-30
 
+This ADR records the original launch-contract boundary only. The broader user-capability
+replacement scope is defined by [the replacement plan](../replacement-plan.md); this ADR's
+initial non-goals (including preset takeover) do not exclude capabilities in that matrix.
+
 ## Context
 
 `dsh-agent` boots the DeepSeek Harness TUI with its own home, endpoint route, PATH guard and
@@ -14,8 +18,10 @@ pi mode, or write a launcher whose files are all its own and only borrow the str
 ## Decision
 
 A self-contained launcher in this repository. It reuses `dsh-agent`'s *shape* (env file →
-home files → mounted policy → `exec`), not its code paths: every file here is a copy or a
-rewrite, installable nowhere else and depending on nothing from `dsh-agent`.
+home files → mounted policy → `exec`), not its code paths: every file in the original
+launch foundation was independently written or adapted, installable nowhere else and
+depending on nothing from the `dsh-agent` runtime. This statement does not characterize
+components added after this ADR.
 
 Deliberately not carried over:
 
@@ -28,6 +34,7 @@ Deliberately not carried over:
 
 - The two launchers can drift without breaking each other; there is no shared library to
   version.
-- Fixes in `dsh-agent` do not arrive here automatically; the README's "Differences from
-  dsh-agent" table is the contract that has to be kept current.
+- Fixes in `dsh-agent` do not arrive here automatically; the README's current
+  launch-contract difference table and the broader capability replacement plan
+  must be maintained separately.
 - The permission layer had to be re-expressed for pi's seams (ADR-0004) instead of copied.

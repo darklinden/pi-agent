@@ -1,10 +1,11 @@
 # pi-agent
 
-A launcher for the **pi** coding agent's TUI (`@earendil-works/pi-coding-agent`)
-that gives a session its own home, model endpoint, global instructions and a
-declarative deny/ask permission table — the same launch contract
-[dsh-agent](https://github.com/darklinden/dsh-agent) provides for DSH, with pi
-instead of the harness.
+A pi-first suite targeting task-capability coverage for
+[dsh-agent](https://github.com/darklinden/dsh-agent), without a DSH runtime or a
+fork of pi. The approved scope, platform matrix and current component candidates
+are tracked in [the replacement baseline](.scratch/pi-dsh-replacement/spec.md)
+and [the component selection plan](.scratch/pi-dsh-replacement/component-selection.md).
+Neither document claims that the full replacement or every platform is complete.
 
 > pi has no per-tool approval prompt ("it does not ask for approval before every
 > tool call" — pi's `docs/security.md`). The policy layer here is therefore an
@@ -15,21 +16,24 @@ instead of the harness.
 
 ## Goal
 
-**Replace the dsh-agent launch contract with a pi one.** A session started here must be as
-isolated and as reviewable as one started by `dsh-agent`, with no DeepSeek Harness in the
-loop: the endpoint declared in `.env`, one home per context, global instructions linked in,
-a deny/ask policy enforced at the tool boundary, and pi's own TUI on the terminal.
+**Replace the in-scope user capabilities of dsh-agent with a pi-first suite.** The
+launcher, home, endpoint and permission layer are the current foundation, not the
+complete definition of done. Daemon Host sharing and migration of existing DSH
+user data are explicitly excluded. Overall replacement status remains incomplete
+until the capability/platform matrix is verified or exceptions are approved.
 
-"Usable" is not a feeling; it is these checks, in order of what a new clone hits first:
+These checks define the initial launcher foundation, not the complete DSH replacement:
 
 1. **Boots from nothing but this repo** — `git submodule update --init`, `cp .env.example
-   .env` (fill the three required values), `./bin/pi-agent` opens pi's TUI. No DSH install,
+   .env` (fill the three required model-route values and any service credentials you use),
+   `./bin/pi-agent` opens pi's TUI. No DSH install,
    no profile, no linked bundle, no wrapper around another agent.
 2. **The route is the declared one** — boot prints `Route: pi-agent/<model> via <protocol>
    @ <baseUrl>`, and `pi --agent-dir pi-home/pi-agent --offline --list-models` lists
    `pi-agent/<model>`. `--model` is passed on every boot, never inferred from settings.
 3. **The home is generated, idempotent and secret-free** — a second boot prints
-   `Config: models:unchanged settings:unchanged mcp:unchanged`, and no token value is ever
+   `Config: models:unchanged settings:unchanged mcp:unchanged` (plus
+   `keybindings:unchanged` when the mode layer is mounted), and no token value is ever
    written into the home, only `$VAR` references.
 4. **The policy is live** — a `deny` rule blocks the call and names its `ruleId`; an `ask`
    rule prompts (or blocks where no one can answer); removing the rule table makes
@@ -39,22 +43,26 @@ a deny/ask policy enforced at the tool boundary, and pi's own TUI on the termina
 6. **The tests pass offline** — `node test/smoke.mjs` and
    `cd third-party/pi-permission-rules && node --test` are green without network or a TTY.
 
-Not the goal: forking `dsh-agent`, keeping DSH installed as a runtime, or becoming a general
-agent framework. The remaining DSH reference is historical (the engine was renamed from
-`dsh-permission-rules`; `PROVENANCE.md` records it). The deliberate differences — no
-`wrong-cmd`, no TUI link/rebuild, no preset takeover — are under
-[Differences from dsh-agent](#differences-from-dsh-agent).
+Not the goal: forking pi or keeping DSH installed as a runtime. The remaining DSH references
+in existing launch-contract decisions are historical, not a limit on the broader capability
+matrix in [the replacement plan](docs/replacement-plan.md).
 
 ## Layout
 
 ```
-bin/pi-agent          the launcher (zsh); the only entry point
+bin/pi-agent          zsh/pi launcher for macOS, Linux and WSL2
+bin/pi-agent.ps1      experimental native PowerShell/pi entry; Windows acceptance pending
+bin/pi-agent-check.mjs read-only presence diagnostic
 bin/trash             move files to the OS trash (AGENTS.md A2 names it)
 assets/global-AGENTS.md   the global instruction layer, symlinked into a home
+assets/deepseek-speech.ts      experimental DeepSeek ASR/TTS pi extension
+assets/deepseek-speech.mjs     HTTP and audio validation shared implementation
 assets/permission-rules.json   deny/ask rule table (data, not code)
 assets/pi-permission.ts        the extension that enforces the table
-assets/prepare-home.mjs        writes models.json / settings.json / mcp.json
+assets/permission-modes.json   mode-layer config (picc: allow/deny/ask, no mode)
+assets/prepare-home.mjs        writes models.json / settings.json / mcp.json / keybindings.json
 third-party/pi-permission-rules/  rule engine submodule (MIT; PROVENANCE.md inside)
+third-party/picc-permission-modes/  mode layer submodule (MIT; Claude-style modes)
 test/smoke.mjs        rule-table + home-file tests, no network needed
 pi-home/              gitignored runtime state, one directory per home
 backups/              gitignored: replaced home files and AGENTS.md content
@@ -67,15 +75,24 @@ tmp/                  gitignored scratch
   The launcher does not check the version: it moves in install/upgrade, not at
   boot.
 - `zsh`, and `node` (the home writer is a Node script).
+- Native Windows entry: PowerShell and `node`; use `bin/pi-agent.ps1`. This entry is
+  present but still needs native Windows runtime acceptance; WSL2 does not count as
+  that acceptance.
 
 ## Install
 
 ```sh
 git clone <this repo> pi-agent
 cd pi-agent
-cp .env.example .env && chmod 600 .env   # fill in PIA_* and the two secrets
+cp .env.example .env && chmod 600 .env   # fill in PIA_* and whichever service credentials you use
+git submodule update --init --recursive  # rule engine + mode layer
+(cd third-party/picc-permission-modes && npm install --omit=dev --omit=peer)
 ./bin/pi-agent                           # first run creates pi-home/pi-agent
 ```
+
+The `npm install` above is only for the mode layer: it fetches `diff` and
+`shell-quote`, which pi does not ship. Skip it and the launcher boots with
+`Modes: unavailable`/`degraded` and the rule table alone.
 
 `bin/` is not added to `PATH` for you; use `./bin/pi-agent` or add it yourself.
 
@@ -87,8 +104,25 @@ pi-agent work                  # home pi-home/work (bare first arg selects a hom
 pi-agent work --print "hi"     # the selector is consumed here; pi never sees it
 pi-agent --tui-mode fullscreen # a leading '-' selects no home
 pi-agent install npm:<pkg>     # subcommands reach pi with only --agent-dir prefixed
+pi-agent --permission-mode plan # one run in plan mode (picc's flag, passed through)
+PIA_PERMISSION_MODE=plan pi-agent  # same, for the whole launch
 PIA_DRY_RUN=1 pi-agent         # print the command instead of exec'ing pi
 ```
+
+On native Windows, start the same pi runtime with PowerShell:
+
+```powershell
+& .\bin\pi-agent.ps1
+& .\bin\pi-agent.ps1 work --print "hi"
+$env:PIA_DRY_RUN = "1"; & .\bin\pi-agent.ps1
+```
+
+The PowerShell entry reads supported literal `.env` assignments and invokes `assets/prepare-home.mjs`.
+It does not use WSL or DSH. `node bin/pi-agent-check.mjs` is a presence-only diagnostic;
+it does not establish Windows session compatibility.
+Run `node --test test/windows-launcher.test.mjs` where PowerShell 7 is installed; without
+`pwsh`, those tests report as skipped rather than passed. The native Windows TUI, policy,
+filesystem, trash and application integrations still require Windows-host verification.
 
 An explicit `--model` / `--tui-mode` on the command line is a per-run override
 and wins over `.env`; otherwise the launcher pins both.
@@ -105,12 +139,13 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | `<home>/models.json` | launcher | Regenerated whole on every start: one provider `pi-agent`, one model, `apiKey: "$PIA_AUTH_TOKEN"`. The previous file is copied to `backups/models/` first. |
 | `<home>/settings.json` | shared | Read-modify-write of `defaultProvider`, `defaultModel`, `defaultProjectTrust` only. Every other preference you set with `/settings` survives. |
 | `<home>/mcp.json` | shared | Read-modify-write of the single `tavily` server entry. Other servers survive; `PIA_TAVILY=off` removes only that row. |
+| `<home>/keybindings.json` | shared | Written only when the mode layer is mounted: one action, `app.thinking.cycle`, moved off `shift+tab` so picc's shortcut is not skipped (pi reserves the action, not the key). `PIA_THINKING_CYCLE_KEY` picks the replacement (default `alt+t`); `off` empties it instead. Every other binding you set with `/hotkeys` survives. |
 | `<home>/AGENTS.md` | launcher | Symlinked to `assets/global-AGENTS.md` on every launch. Anything else is replaced; differing content is backed up to `backups/agents/` first. |
 | `<home>/trust.json` | **pi + you** | Never written by the launcher. `/trust` decisions live here. |
 | `<home>/sessions/` | pi | Sessions are grouped per working directory by pi itself. |
 
 Two invariants hold by construction: no secret is ever written to a home file
-(`apiKey` stores the variable *name*, and the tavily URL stores
+(`apiKey` stores the variable *name*, and the Tavily Authorization header stores
 `${TAVILY_API_KEY}`), and a home file whose content did not change keeps its
 mtime.
 
@@ -170,14 +205,87 @@ enforcing `no-secret-read` must not let `.env` be read into the transcript.
 Switch it off with `PIA_PERMISSION=off`; move the paths with
 `PIA_PERMISSION_RULES` / `PIA_PERMISSION_ENGINE`.
 
-## Differences from dsh-agent
+## Permission modes
+
+A second, optional layer answers *when* a call may run rather than *never*: the
+[`picc-permission-modes`](https://github.com/darklinden/picc-permission-modes)
+submodule (`third-party/picc-permission-modes`) provides Claude Code's mode set —
+`default`, `acceptEdits`, `plan`, `bypassPermissions`, `auto` — plus a permission
+dialog, `/permission-mode`, `--permission-mode` and `shift+tab`.
+
+It is mounted **after** the rule table (`--extension` order in `bin/pi-agent`), so
+a deny is decided before any dialog appears, and neither `bypassPermissions` nor
+`auto` can override the table: picc's own gate runs `computeDecision` first in
+every mode. The two layers are deliberately not merged — see
+[ADR 0007](docs/adr/0007-mode-layer-on-top-of-the-table.md).
+
+`shift+tab` needs one extra move to work: pi binds `app.thinking.cycle` to it and
+**skips an extension shortcut that clashes with a reserved action**, so picc's
+`/permission-mode` shortcut would be dropped at registration while the footer
+still shows its mode. The launcher therefore writes `app.thinking.cycle` into
+`<home>/keybindings.json` — `alt+t` by default, `PIA_THINKING_CYCLE_KEY` to pick
+another key, `PIA_THINKING_CYCLE_KEY=off` to disable that action (then use
+`/thinking`). The launch line reports it as
+`Keys: shift+tab = mode cycle; app.thinking.cycle = alt+t`.
+
+- Starting mode: `PIA_PERMISSION_MODE`, default `acceptEdits` (reads and in-tree
+  edits run, everything else asks). `default` asks on every edit; `plan` keeps a
+  plan file and routes the rest through the classifier; `bypassPermissions`
+  auto-allows except the table's denies and dangerous-path checks.
+- Config: `assets/permission-modes.json`, passed as
+  `PICC_PERMISSION_MODES_CONFIG_PATH`. Its `permissions.deny` stays non-empty on
+  purpose: picc imports `~/.claude/settings.json` only when allow/deny/ask are all
+  empty, and a Claude-side `Bash(*)` allow must not leak into pi.
+- Runtime deps: pi ships `diff` but not `shell-quote`, and pi maps only
+  `@earendil-works/*` + `typebox`. Install the submodule's deps once:
+  `(cd third-party/picc-permission-modes && npm install --omit=dev --omit=peer)`.
+  Without them the launcher says `Modes: degraded` and boots with the rule table
+  only — a missing mode layer never disarms the policy.
+
+Known limits of the mode layer, taken as-is from upstream: `plan` is *read-only
+intent*, not a hard block (non-allowed calls go to the classifier); `auto` sends a
+transcript excerpt (≤80k chars) to the classifier endpoint named in its config
+(`autoMode.provider`, else `ANTHROPIC_AUTH_TOKEN`) — it does nothing in the
+shipped mode; its `Bash(...)` rules are prefix/wildcard matches, so
+`bash -c "rm -rf x"` is caught by this repo's table, not by picc; and where a project
+has no `.pi/permissions.json`, it reads `<cwd>/.claude/settings{,.local}.json` and writes
+the merged block into `<cwd>/.pi/permissions.json` — a file creation inside the project
+being worked on (the global `~/.claude` import is closed by the non-empty deny list).
+
+Switch it off with `PIA_PERMISSION_MODES=off`.
+
+## Experimental DeepSeek speech tools
+
+Both current launcher implementations mount `assets/deepseek-speech.ts` by default.
+This integration is experimental and has not received a native Windows runtime test.
+`deepseek_tts` writes WAV or
+PCM audio to a new local path; `deepseek_asr` accepts local 16-bit PCM WAV or Ogg Opus up
+to 8 MiB and 120 seconds. Both use `DEEPSEEK_API_KEY`; `DEEPSEEK_BASE_URL` defaults to
+`https://api.deepseek.com`. The extension calls the official `/v1/tools/tts` and
+`/v1/tools/asr` APIs. A custom HTTP(S) base URL receives the configured API key; HTTP
+outside loopback sends that key without transport encryption, so use HTTPS for remote
+services. `PIA_DEEPSEEK_SPEECH=off` disables both tools. TTS limits input to
+10,000 characters / 64 KiB; output is capped at 256 MiB by this extension.
+
+This initial integration does not transcode arbitrary media, split long recordings,
+produce MP3/M4A/FLAC/OGG output from TTS, or validate Ogg Opus duration. Ogg input
+validation currently checks its container signature, not a complete Opus stream. The
+current HTTP implementation does not enforce TLS for non-loopback custom endpoints; that
+is an outstanding security review item, not a validated safe configuration path. These
+are explicit gaps from the reference CLIs and must be addressed before claiming full
+speech-tool equivalence.
+
+## Current launch-contract differences from dsh-agent
+
+This table describes the current launch foundation only. It is not a list of permanent
+replacement exclusions: applications and preset workflows remain in the capability matrix.
 
 | dsh-agent | here | why |
 |---|---|---|
 | links + rebuilds a `dsh-pi-tui` checkout | none | pi's TUI ships inside pi; there is no profile to link |
 | `wrong-cmd` PATH guard | none | deletion is a `deny` rule at the tool boundary; `bin/trash` is the named path |
 | permission-rules **plugin** installed into a profile | **extension** + JSON table | pi has no plugin loader; `tool_call` is the only seam |
-| preset takeover (`DSA_WEB_SEARCH`) | none | pi has no built-in `web_search`; Tavily MCP is the search surface |
+| preset takeover (`DSA_WEB_SEARCH`) | none in the current foundation | pi has no built-in `web_search`; Tavily MCP is the current search surface; app-specific preset tasks remain under review |
 | `dsh-home/<name>` | `pi-home/<name>` via `--agent-dir` | pi's own home switch |
 | global `AGENTS.md` symlink | same | pi reads the same file name from the home |
 
@@ -188,9 +296,24 @@ node test/smoke.mjs
 ```
 
 No network, no TTY, no model call: it exercises the rule table through the
-engine and checks prepare-home's files, idempotency, the two secret-free
-invariants and the settings/mcp upsert boundaries. Scratch output lands in
-`tmp/` (gitignored).
+engine, checks prepare-home's files, idempotency, the home-file secret-free invariants
+and the settings/mcp upsert boundaries, and dry-runs the launcher to assert the
+permission table, optional mode layer and speech extension are mounted in order. Scratch output
+lands in `tmp/` (gitignored).
+
+The diagnostic and speech tests are separate:
+
+```sh
+node --test test/check-installation.test.mjs test/deepseek-speech.test.mjs test/windows-launcher.test.mjs
+```
+
+The Windows tests are skipped when `pwsh` is unavailable; skipped is not passed.
+
+The mode layer answers to its own suite as well:
+
+```sh
+cd third-party/picc-permission-modes && npm install --omit=dev --omit=peer && npx vitest run
+```
 
 ## Updating the rule engine
 
@@ -211,3 +334,10 @@ cd third-party/pi-permission-rules && node --test
 
 The one test that compares its fixture rules against `assets/permission-rules.json`
 skips when the submodule is checked out on its own and runs here.
+
+`third-party/picc-permission-modes` is pinned the same way (gitlink, no branch
+tracking). Updating it is `git -C third-party/picc-permission-modes fetch` +
+checkout of the reviewed commit + a gitlink bump — review the diff before the
+bump: that submodule carries 13k lines ported from Claude Code's BashTool
+(`upstream/`), which the upstream MIT notice covers but Anthropic's licence may
+not. It is a vendored dependency of a mode layer, not code this repository owns.

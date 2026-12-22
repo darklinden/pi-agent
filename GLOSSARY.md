@@ -9,7 +9,7 @@ invent a synonym.
 
 | Term | Meaning | Don't call it |
 |---|---|---|
-| **launcher** | `bin/pi-agent` — the zsh script that reads `.env`, prepares a home, mounts the extension and `exec`s `pi`. The only entry point. | wrapper, starter, bootstrap |
+| **launcher** | The platform entry that reads `.env`, prepares a home, mounts extensions and starts `pi`: `bin/pi-agent` for zsh platforms and `bin/pi-agent.ps1` for the experimental native Windows path. | wrapper, starter, bootstrap |
 | **home** | The agent directory `pi-home/<name>` holding `settings.json`, `models.json`, `mcp.json`, `auth.json`, `AGENTS.md`, `sessions/`, `extensions/`. Selected by the first bare argument or `PIA_HOME_NAME`; always repo-local. | profile, config dir, workspace |
 | **home name** | The `<name>` in `pi-home/<name>`; defaults to `pi-agent`. Validated (no `/`, no leading `-`) before any path is built. | profile name |
 | **workspace** | `PIA_WORKSPACE` — the directory the launcher `cd`s into before writing anything and the cwd pi boots in. Not the home. | project dir |
