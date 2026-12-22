@@ -8,9 +8,9 @@ The maintainer approved `spec.md` and the 12-ticket vertical plan. Tickets are p
 
 ## Frontier
 
-Start with 06 on macOS and Docker Linux. Tickets 01–03 delivered only the slices in the ledger. The maintainer deferred WSL2 (04) and native Windows (05) testing across all tickets. These two platforms remain not yet verified, not passed or exempted.
+Start with 07 on macOS and Docker Linux. Ticket 06 delivered the permission hook, real pi print/RPC dispatch and failure closure on both current hosts. Tickets 01–03 delivered only the slices in the ledger. The maintainer deferred WSL2 (04) and native Windows (05) testing across all tickets. These two platforms remain not yet verified, not passed or exempted.
 
-For 06–12, use the listed dependencies for the macOS/Linux phase. Record separate evidence for both current platforms and retain both deferred cells in each Answer. Phase resolution unblocks the next ticket, not final suite acceptance.
+For 07–12, use the listed dependencies for the macOS/Linux phase. Record separate evidence for both current platforms and retain both deferred cells in each Answer. Phase resolution unblocks the next ticket, not final suite acceptance.
 
 ## Blocker edges
 
@@ -46,6 +46,7 @@ Ticket 02 must not be treated as accepted merely because its offline tests pass;
 | zsh launcher contract | offline syntax and dry-run smoke pass on macOS and Linux; interactive pi runtime unverified | issue 03 and smoke test |
 | WSL2 launcher | not yet verified; no WSL2 runtime on the current macOS host | issue 04 |
 | PowerShell launcher logic | 5 tests pass on PowerShell 7/Linux; native Windows unverified | issue 05 and `test/windows-launcher.test.mjs` |
+| Permission policy and fail-closed hook | resolved on macOS and Docker Linux; WSL2 and native Windows unverified; not OS isolation | issue 06, `test/permission-hook.test.mjs` and `test/permission-pi-dispatch.test.mjs` |
 | Full replacement | incomplete | every matrix row remains unverified or partial |
 
 ## Deferred acceptance

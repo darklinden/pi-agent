@@ -1,7 +1,7 @@
 # Cross-platform OS trash
 
 Type: task
-Status: needs-info
+Status: ready-for-agent
 Blocked by: 03, 06
 Deferred testing: 04 (WSL2), 05 (native Windows); neither is waived.
 
