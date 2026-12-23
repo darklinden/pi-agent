@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
+ROOT="$(dirname "$SCRIPT_DIR")"
+
+case "${1:-}" in
+    install|remove|uninstall|update|list|config|auth|mcp|-h|--help|-v|--version)
+        exec "$ROOT/bin/pi-agent" "$@"
+        ;;
+    ""|-*)
+        set -- \
+            --extension "$ROOT/assets/purge.ts" \
+            --extension "$ROOT/assets/model-bridge.ts" \
+            --extension "$ROOT/assets/photocraft.ts" \
+            "$@"
+        ;;
+    *)
+        home="$1"
+        shift
+        set -- "$home" \
+            --extension "$ROOT/assets/purge.ts" \
+            --extension "$ROOT/assets/model-bridge.ts" \
+            --extension "$ROOT/assets/photocraft.ts" \
+            "$@"
+        ;;
+esac
+
+exec "$ROOT/bin/pi-agent" "$@"

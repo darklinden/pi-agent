@@ -52,6 +52,7 @@ matrix in [the replacement plan](docs/replacement-plan.md).
 ```
 bin/pi-agent          zsh/pi launcher for macOS, Linux and WSL2
 bin/pi-agent-apps     opt-in wrapper mounting Blender, Unity and SillyTavern extensions
+bin/pi-agent-services opt-in entry mounting backup pruning, model bridge and PhotoCraft tools
 bin/pi-agent.ps1      experimental native PowerShell/pi entry; Windows acceptance pending
 bin/pi-agent-check.mjs read-only presence diagnostic
 bin/trash             move files to the OS trash (AGENTS.md A2 names it)
@@ -69,7 +70,15 @@ assets/unity-bridge/PiAgentUnityBridge.cs
 assets/sillytavern.ts, assets/sillytavern.mjs
                       AI preset importer, private state and system/request hooks
 assets/sillytavern.LICENSE.txt  MIT notice for adapted reference normalization/macro code
+assets/purge.ts, assets/purge.mjs
+                      checksum-confirmed community-backup usage, plan and OS-trash pruning; approval stays interaction policy
+assets/model-bridge.ts, assets/model-bridge.mjs
+                      explicit loopback same-protocol proxy with metadata-only logs
+assets/photocraft.ts, assets/photocraft.mjs
+                      allowlisted PhotoCraft headless MCP inspection and new-file export
+assets/*.d.mts        module-boundary TypeScript declarations for those three adapters
 docs/app-integrations.md  exact inputs, ranges, data flow, evidence and limitations
+docs/specialized-services.md  specialized-service contracts, prerequisites, evidence and gaps
 assets/permission-rules.json   deny/ask rule table (data, not code)
 assets/pi-permission.ts        the extension that enforces the table
 assets/permission-modes.json   mode-layer config (picc: allow/deny/ask, no mode)
@@ -123,6 +132,7 @@ pi-agent --permission-mode plan # one run in plan mode (picc's flag, passed thro
 PIA_PERMISSION_MODE=plan pi-agent  # same, for the whole launch
 PIA_DRY_RUN=1 pi-agent         # print the command instead of exec'ing pi
 pi-agent-apps work             # same launcher plus Blender, Unity and SillyTavern tools
+pi-agent-services work         # opt-in backup pruning, model bridge and PhotoCraft tools
 ```
 
 On native Windows, start the same pi runtime with PowerShell:
@@ -539,6 +549,28 @@ real installed application and report as skipped when it is absent; a skip or a 
 case is not installed-application evidence. The wrapper dry-run needs `zsh`. See
 [the integration documentation](docs/app-integrations.md) for host results and exact
 prerequisites.
+
+## Specialized service integrations (experimental)
+
+`bin/pi-agent-services` is another opt-in launcher entry; it mounts only three
+repository-owned extensions for checksum-confirmed backup pruning (explicit human
+approval remains interaction policy), an explicit same-protocol loopback model bridge
+and allowlisted PhotoCraft headless inspection or export. It preserves home selection
+and maintenance passthrough. CCC was withdrawn
+from this delivery by the maintainer and is not implemented. Missing configuration
+or a missing application remains an isolated structured error. See
+[the specialized-service contract](docs/specialized-services.md) for exact
+environment variables, authorization boundaries, data flow, fixtures, evidence and
+remaining platform gaps.
+
+```sh
+node --test test/purge.test.mjs test/model-bridge.test.mjs test/photocraft.test.mjs test/pi-agent-services.test.mjs
+```
+
+The suites use synthetic fixtures under `tmp/` and real OS trash. The installed
+PhotoCraft case needs separately prepared `photocraft-cli` 0.24.6 and reports as
+skipped when absent; the isolated services-entry dry-run needs `zsh`. Neither the shared launcher nor
+the experimental PowerShell entry mounts these tools.
 
 The mode layer answers to its own suite as well:
 
