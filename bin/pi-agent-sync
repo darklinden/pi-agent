@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+import { runRepoSync } from "../assets/repo-sync.mjs";
+
+process.exitCode = runRepoSync(process.argv.slice(2));

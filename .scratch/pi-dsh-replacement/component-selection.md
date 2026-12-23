@@ -26,8 +26,8 @@ This is a research shortlist, not an installation decision. Package-directory li
 | Purge / community tools | Reviewed public package `dsh-purge-community@1.8.0`, metadata repository `kingcharleslzy-ai/dsh-purge`, archive revision `4d840b8c17bb57b6a7d14b85b2dbad4f17b209a8`; MIT, `yaml@2.9.1`, DSH cordis peer. | It is a DSH host-patch/unrestricted-control plugin, not a pi backup utility. Its `usage`/`prune` surface suggests safe backup hygiene, but the main bypass behavior is rejected. | Not installed, copied or invoked. Ticket 11 integrates only a repository-owned, marker-bounded backup usage/plan/confirmed-OS-trash task; no DSH home, prompts, rules or guardrails are touched. | Rejected for migration except independently authored backup hygiene. See ticket 11 record and `docs/specialized-services.md`. |
 | Model bridge | Reviewed Rust `ai-bridge` snapshot `d9a1c4ce61d197d10cbff7198ddb0fbe32673507`, crate `0.1.0`; no license grant found in archive/Cargo manifest. | Reference README/source: local bridge with three-format translation, TOML profiles, optional vision rewriting, 200 MiB bodies and verbatim conversation logs. | Not copied, built or installed. pi-native routing stays preferred. Ticket 11 integrates a narrower repository-owned loopback same-protocol pass-through with explicit configuration, 16 MiB bodies, refused redirects and metadata-only logs. | Rejected for adaptation. Direct narrow integration is the record; live upstreams, WSL2 and native Windows unverified. See ticket 11 record. |
 | Photocraft | Official ArtCraft PhotoCraft CLI `0.24.6` (build `3d66f4ef4`, 2026-12-10), Apache-2.0; public official MCP docs/server reviewed. Candidate `@blackbelt-technology/pi-dashboard-craft-apps@0.12.1`, MIT, six runtime dependencies. | Official entry is `photocraft-cli mcp --headless` with separate automation read/write roots and stdio JSON-RPC `2025-06-18`. The third-party candidate adds implicit `ensure` provisioning, 23 skills and many apps. | Candidate rejected without installation. Separately prepared official CLI is the external prerequisite. Ticket 11's repository-owned adapter exposes only status, inspect/open/inspect/close and export/open/save/close, workspace-confined with preflight-new outputs; not atomic no-overwrite against concurrent writers. | Direct narrow integration selected. Real macOS installed-client slice passed; Docker Linux mock passed with installed client absent; WSL2/native Windows unverified. See ticket 11 record. |
-| Tavily | Existing pi-agent `.env.example` and home generator declare optional Tavily MCP | Current project documents an optional Tavily server row and variable interpolation. | Actual service call, API behavior and platform operation not verified in this task. | Retain current implementation and verify only in later platform acceptance; no alternate package needed unless tests fail. |
-| CCC and helpers | CCC withdrawn by the user during ticket 11; maintenance helper tasks remain separate ticket 12 research. | No CCC delivery is claimed. Ticket 11 removed its temporary authoring; no module, registration, services-entry route or test remains. | Ticket 11 scope is now Purge backup hygiene, local model bridge and PhotoCraft only. | CCC is not to be ported. Ticket 12 remains independently eligible for its own scope. |
+| Tavily | Existing pi-agent `.env.example` and home generator declare optional Tavily MCP | Current project documents an optional Tavily server row and variable interpolation. The unowned generator's current worktree behavior is characterized only; ticket 12 adds a repository-owned zero-dependency built-in `fetch` CLI for status and bounded search. | No third-party package installed. Synthetic loopback verifies stateful/stateless MCP, JSON/SSE, redaction and exact `2025-06-18` selection; live service is unverified. The pre-existing generator change is not delivered in ticket 12's commit and differs on whitespace-only keys and fixed hosted URL. | Retain the existing optional row and add the narrow independent CLI. Live verification belongs to later authorized acceptance. See the [ticket 12 selection record](#maintenance-helper-selection-record-ticket-12-2026-12-22). |
+| CCC and helpers | CCC withdrawn by the user during ticket 11; commit/sync/comment helpers are four independent ticket 12 results, not a third-party CCC migration. | No CCC delivery is claimed. Ticket 11 removed its temporary authoring; no module, registration, services-entry route or test remains. Ticket 12 delivers independently authored zero-dependency Node entries with no third-party helper package. | Ticket 11 scope is Purge backup hygiene, local model bridge and PhotoCraft only. Ticket 12's commit, sync, comment-removal and Tavily results are separate; none restores CCC. | CCC is not to be ported, implemented or counted. See the [ticket 12 selection record](#maintenance-helper-selection-record-ticket-12-2026-12-22) for each delivered helper and its limits. |
 
 ## Selection record required per integration
 
@@ -35,7 +35,7 @@ Before acquisition, compare the exact reference task against pi-native behavior 
 
 Append one dated decision per capability here: reference entry and observable example; candidate owner, original/fork status, upstream URL and revision; published artifact/version and integrity evidence; license and transitive dependencies including install scripts; platform prerequisites; permissions, outbound data, credential handling and logging; accepted and missing behaviors; alternatives rejected and why; approval reference or pending decision. Distinguish reviewed, approved to install, integrated and platform-tested. Stop before installation if any required decision is missing.
 
-Photocraft currently has no verified selection here. Check the reference automation entry and supported authorization before proposing one. For commit, sync, comment removal and CCC, create separate decisions even though the shortlist groups them. Preserve human control over Git and filesystem effects.
+Photocraft currently has no verified selection here. Check the reference automation entry and supported authorization before proposing one. Ticket 12 records commit drafting, repository sync, comment removal and optional Tavily separately below; CCC was withdrawn by the user and is neither implemented nor counted. Preserve human control over Git and filesystem effects.
 
 ## Image capability selection record (ticket 09, 2026-12-22)
 
@@ -126,6 +126,8 @@ Ticket 09 adds the repository-owned direct GrsAI image adapter and pi extension 
 
 Ticket 10 adds the opt-in `bin/pi-agent-apps` entry with Blender, Unity and SillyTavern tools. The installed macOS slices were verified against real Blender 4.5.4 LTS and Unity 2021.3.40f1 processes; Docker Linux supplied mock-protocol and pure-logic evidence only because neither application is installed there. SillyTavern adapts MIT normalization/macro code with its notice and adds independent hooks/state; no third-party package was installed and no DSH runtime was used. WSL2, native Windows, PowerShell registration and installed Linux application rows remain unverified.
 
+Ticket 12 adds four independent repository-owned, zero-dependency Node helpers without changing the shared launcher: `bin/pi-agent-commit`, `bin/pi-agent-sync`, `bin/pi-agent-comment-remover` and `bin/pi-agent-tavily`. No third-party package was installed and CCC remains withdrawn. The same 32 focused cases pass on macOS and in offline/read-only Docker Linux; the macOS full repository test-file run passed 173 and skipped 6 existing platform cases. WSL2, native Windows and live Tavily remain unverified. The pre-existing unowned generator edit was characterized only and is not in the ticket commit. See the [selection record below](#maintenance-helper-selection-record-ticket-12-2026-12-22).
+
 ## Specialized services selection record (ticket 11, 2026-12-22)
 
 **Decision.** Add the opt-in `bin/pi-agent-services` launcher entry mounting only three
@@ -185,3 +187,73 @@ The host full suite passed 141 and skipped 6 existing platform
 cases. There is no live external model/PhotoCraft edit workflow proof here; WSL2 and
 native Windows remain deferred/unverified. CCC is withdrawn and not evidence for any
 platform.
+
+## Maintenance helper selection record (ticket 12, 2026-12-22)
+
+**Decision.** Record four separate results for the maintenance-helper boundary. Each is
+independently authored repository-owned Node with no third-party runtime dependency,
+no package installation and no change to the common launcher. None is a port of CCC,
+and CCC was withdrawn by the user and is neither implemented nor counted.
+
+- **Staged Conventional Commit drafting — `bin/pi-agent-commit` → `assets/commit-helper.mjs`.**
+  Preview reads only staged paths and proposes a bounded Conventional Commit message;
+  commit happens only on the explicit command after validation and delegates to normal
+  Git hooks and policy. It does not stage, push, amend or rewrite history. Automated
+  type inference is deliberately heuristic; callers can supply the type. Five synthetic
+  tests pass on both hosts. See the [commit contract](../../docs/maintenance-helpers.md#staged-commit-helper).
+- **Conservative repository synchronization — `bin/pi-agent-sync` → `assets/repo-sync.mjs`.**
+  Preview is read-only. Explicit apply fetches and fast-forwards only eligible gitlink
+  relationships, children before parent, using normal `git merge --ff-only` with Git
+  hooks and policy intact. Dirty, detached, mismatched-branch, divergent and otherwise
+  unsafe states block. It never force-updates, stashes, resets, rebases or pushes.
+  Multi-repository apply is intentionally **not transactional**: a parent refusal after
+  a child move is reported as not rolled back, with refreshed JSON summaries showing
+  actual heads. Eight tests pass on both hosts. This is a bounded sync slice, not full
+  reference push-all parity. See the [sync contract](../../docs/maintenance-helpers.md#submodule-aware-repository-sync).
+- **Syntax-aware comment removal — `bin/pi-agent-comment-remover` → `assets/comment-remover.mjs`.**
+  Preview is the default; `--check` and explicit `--write` use bounded lexical scanners,
+  keep shebangs, machine directives, license notices and protected literal payloads,
+  and preserve modes. Writes are atomic and verified; unavailable syntax checkers are
+  disclosed as unverified, invalid syntax/UTF-8 fails closed, and failed rewrites/finally
+  cleanup use real OS trash through the repository trash helper. Ten cases pass on both
+  hosts. It is not a compiler front end or universal preservation guarantee; unusual
+  dialect forms require preview and representative tests. See the [comment contract](../../docs/maintenance-helpers.md#comment-remover).
+- **Optional Tavily MCP — `bin/pi-agent-tavily` → `assets/tavily.mjs`.**
+  Status reads only environment configuration and reports explicit configured,
+  unconfigured or disabled states without revealing the key. Only explicit `search`
+  sends bounded arguments to the configured MCP endpoint using built-in `fetch`, normal
+  initialize/initialized/tools-list/call, JSON or SSE, optional server session id,
+  timeout/redirect refusal and recursive redaction. It requests and requires the exact
+  negotiated protocol `2025-06-18`; other or missing selections fail as `protocol_error`
+  before follow-up. Four generator-characterization and five CLI/protocol cases pass on
+  both hosts, all network interaction synthetic loopback. **No live Tavily call was
+  authorized or made.** See the [Tavily contract](../../docs/maintenance-helpers.md#optional-tavily-mcp).
+
+**Provenance and repository ownership.** The reference `darklinden/dsh-agent` at
+`de2ad34b402a2c0a2290fb5f326573ecbe273040` (MIT) was consulted only for the allowed
+README/help contract; its helpers were never run here. The delivered code is original
+repository-owned Node. The existing `assets/prepare-home.mjs` contains pre-existing mixed
+worktree work implementing the optional Tavily generator row. Ticket 12 neither edited
+nor commits that file. Its generator cases only characterize the current unowned worktree
+behavior in synthetic homes; they are not evidence that a clean revision already has it.
+Known integration differences are disclosed: the unowned generator checks a raw nonempty
+key whereas the CLI trims it, and the generator uses only the hosted default URL whereas
+`PIA_TAVILY_URL` is CLI-only. Separate ownership/commit resolution is required for clean
+revision reproducibility of those generator cases.
+
+**Evidence and limits.** Exact commands, contract details and review regressions are in
+[the maintenance-helper contract](../../docs/maintenance-helpers.md) and
+[issue 12](issues/12-maintenance-helpers.md). On macOS Node v26.15.0 focused tests passed
+32/32 (commit 5, sync 8, comment remover 10, Tavily 9); repository test files passed 173
+with 6 existing environment skips and 0 failures. A bare `node --test` is not the
+acceptance command because it discovers unrelated ignored scratch/vendor suites. Docker
+Linux arm64 Node v22.24.0, pinned local `node:22-bookworm`, passed the same 32 cases
+offline/read-only; Ruby, PHP, `gofmt` and zsh were absent there, so only those optional
+pre-write checker observations were skipped/unverified. Review found and regression tests
+now cover temp cleanup, YAML block scalars including anchored/tagged forms, escaped SCSS
+URLs, Ruby interpolation/`%=`/slash-regex/heredoc command and operator contexts, PHP/C# literals,
+copyright-first versus bare-copyright license boundaries, submodule branch mismatch,
+parent-refusal refreshed reporting, stateless protocol headers and exact version
+validation. WSL2 (04), native Windows (05), live Tavily and the final full-platform matrix
+remain incomplete; this record closes only ticket 12's delivered macOS and Docker Linux
+slices.

@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+import { runCommentRemover } from "../assets/comment-remover.mjs";
+
+process.exitCode = runCommentRemover(process.argv.slice(2));

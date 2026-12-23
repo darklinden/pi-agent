@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+import { runTavilyCli } from "../assets/tavily.mjs";
+
+process.exitCode = await runTavilyCli(process.argv.slice(2));
