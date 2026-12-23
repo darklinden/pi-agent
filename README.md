@@ -51,6 +51,7 @@ matrix in [the replacement plan](docs/replacement-plan.md).
 
 ```
 bin/pi-agent          zsh/pi launcher for macOS, Linux and WSL2
+bin/pi-agent-apps     opt-in wrapper mounting Blender, Unity and SillyTavern extensions
 bin/pi-agent.ps1      experimental native PowerShell/pi entry; Windows acceptance pending
 bin/pi-agent-check.mjs read-only presence diagnostic
 bin/trash             move files to the OS trash (AGENTS.md A2 names it)
@@ -59,6 +60,16 @@ assets/deepseek-speech.ts      experimental DeepSeek ASR/TTS pi extension
 assets/deepseek-speech.mjs     HTTP and audio validation shared implementation
 assets/grsai-images.ts         experimental GrsAI image generation/editing pi extension
 assets/grsai-images.mjs        zero-dependency GrsAI task, validation and publishing adapter
+assets/blender.ts, assets/blender.mjs, assets/blender-bridge.py
+                      isolated disposable-scene Blender tools and marked line-protocol worker
+assets/unity.ts, assets/unity.mjs
+                      Unity batch Editor adapter and pi tools
+assets/unity-bridge/PiAgentUnityBridge.cs
+                      reviewed Editor bridge to copy into a project's Assets/Editor
+assets/sillytavern.ts, assets/sillytavern.mjs
+                      AI preset importer, private state and system/request hooks
+assets/sillytavern.LICENSE.txt  MIT notice for adapted reference normalization/macro code
+docs/app-integrations.md  exact inputs, ranges, data flow, evidence and limitations
 assets/permission-rules.json   deny/ask rule table (data, not code)
 assets/pi-permission.ts        the extension that enforces the table
 assets/permission-modes.json   mode-layer config (picc: allow/deny/ask, no mode)
@@ -111,6 +122,7 @@ pi-agent install npm:<pkg>     # subcommands reach pi with only --agent-dir pref
 pi-agent --permission-mode plan # one run in plan mode (picc's flag, passed through)
 PIA_PERMISSION_MODE=plan pi-agent  # same, for the whole launch
 PIA_DRY_RUN=1 pi-agent         # print the command instead of exec'ing pi
+pi-agent-apps work             # same launcher plus Blender, Unity and SillyTavern tools
 ```
 
 On native Windows, start the same pi runtime with PowerShell:
@@ -412,6 +424,66 @@ launcher case because that image has no `zsh`; skipped is not passed. WSL2 and n
 Windows remain unverified, and the PowerShell launcher does not yet mount this
 extension.
 
+## Application integrations (experimental)
+
+`bin/pi-agent-apps` is an opt-in wrapper around the existing launcher. It adds
+three repository-owned pi extensions for Blender, Unity and SillyTavern while
+preserving a leading home selector: `pi-agent-apps work ...` selects the `work` home.
+Leading pi maintenance subcommands and help/version flags pass through unchanged
+without mounting app tools, just like the shared launcher. Plain `pi-agent` does not
+mount them. No third-party package is installed, and the
+experimental PowerShell launcher is not wired to these extensions. Missing
+applications leave the launcher usable and produce structured tool errors. See
+[the integration contract](docs/app-integrations.md) for exact inputs, ranges, state
+layout, permissions, fixtures and limitations.
+
+**Blender** requires a trusted installed Blender >= 4.2.0 (`PIA_BLENDER_PATH`,
+the standard macOS application path or `blender` on `PATH`; verified with 4.5.4 LTS).
+The four tools are `blender_status`, `blender_scene_info`,
+`blender_create_primitive` and `blender_save_scene`. They drive a private headless
+Blender process with an empty disposable scene, not an open GUI or an existing
+project file. Only named built-in primitives with bounded transforms are accepted.
+Saving publishes a new workspace-relative `.blend` after verifying the staged file;
+existing files are never overwritten. Exit, disconnect and timeout are explicit
+failures. The adapter adds no network call, but the installed application inherits
+the launcher environment and runs with the user's OS permissions.
+
+**Unity** requires a trusted Unity Editor on the supported 2021.3.x line
+(`PIA_UNITY_EDITOR` or `UNITY_PATH`; macOS also searches Unity Hub; verified with
+2021.3.40f1). Copy `assets/unity-bridge/PiAgentUnityBridge.cs` to the project's
+`Assets/Editor/PiAgentUnityBridge.cs` yourself; without it calls return
+`bridge_missing`. `unity_project_status` checks the editor/project version match and
+bridge, `unity_scene_info` reads an existing `Assets/.../*.unity` scene, and
+`unity_create_primitive` creates and saves one uniquely named built-in primitive in
+an existing or new scene at an allowed path. Each action launches a real isolated
+batch Editor; there is no arbitrary C#, VRChat, MCP or build action. Projects must
+stay inside the process workspace. Opening a Unity project can execute its own
+Editor scripts, so do not use untrusted projects; temporary request/response/log
+files under workspace `tmp/pi-agent-unity/` are removed by the adapter.
+
+**SillyTavern** imports only a trusted AI Response Configuration JSON preset; it
+does not import character cards, worldbooks, chats or regex scripts. A person uses
+`/sillytavern-import <path>`, sets `PIA_SILLYTAVERN_PRESET` for an automatic import
+at extension load (`PIA_SILLYTAVERN_IMPORT=off` disables it), or runs
+`node assets/sillytavern.mjs import <path>`. There is no model-callable import tool.
+Normalized prompt order, disabled/marker/empty filtering, macros, temperature and
+output token limits follow the reviewed reference test literals. State is stored
+privately under the selected pi home (override with `PIA_SILLYTAVERN_STATE`) and
+replaced atomically only after full validation. Invalid input preserves the old
+active settings. Imported guidance is appended to the existing system prompt and is
+user-authored instruction authority, so import only presets you trust. Temperature
+and the output token limit override those two settings in the outgoing provider
+request using the field layout of every installed pi-ai API (including nested
+Google, Bedrock and pi-messages options); other sampling values are ignored. The
+reviewed MIT normalization/macro code is attributed in
+`assets/sillytavern.LICENSE.txt`.
+
+Offline suites use disposable fixtures and synthetic presets; installed-app tests
+use real background Blender/Unity processes on macOS and skip when an application is
+absent. macOS evidence covers both installed applications; Docker Linux evidence is
+mock/protocol and pure-logic only, leaving installed Linux app rows unverified. WSL2,
+native Windows and interactive GUI attach are not verified.
+
 ## Current launch-contract differences from dsh-agent
 
 This table describes the current launch foundation only. It is not a list of permanent
@@ -454,6 +526,19 @@ node --test test/image-generation.test.mjs
 
 It uses synthetic image bytes and a recording mock transport; no API key or live
 request is needed. The isolated launcher case requires `zsh`.
+
+Application integration suites are offline as well:
+
+```sh
+node --test test/blender.test.mjs test/unity.test.mjs test/sillytavern.test.mjs test/pi-agent-apps.test.mjs
+```
+
+They use disposable fixtures under `tmp/`, synthetic presets and mock protocol peers.
+The Blender and Unity cases that verify persisted application results require the
+real installed application and report as skipped when it is absent; a skip or a mock
+case is not installed-application evidence. The wrapper dry-run needs `zsh`. See
+[the integration documentation](docs/app-integrations.md) for host results and exact
+prerequisites.
 
 The mode layer answers to its own suite as well:
 
