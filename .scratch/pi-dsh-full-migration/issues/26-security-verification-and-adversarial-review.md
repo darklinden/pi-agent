@@ -1,0 +1,20 @@
+# Security verification and adversarial review of adapted plugins
+
+Type: task
+Status: needs-info
+Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24
+
+## Outcome
+
+Independent security evidence covers the shipped third-party baseline, copied/built/downloaded tools and pi-owned adapted plugin code at their trust boundaries, with all blocking findings resolved before completion.
+
+## Scope
+
+- Verify ticket 01 review records match exact shipped commits/versions/integrity hashes, dependency locks, lifecycle scripts and licenses. Review any lock/dependency change since the baseline and prove downloaded artifacts use pinned trusted digests with prior-artifact preservation on mismatch. `pi-upgrade` drift status is not security approval.
+- Threat-model Blender, SillyTavern, purge/redteam and native MCP boundaries: untrusted presets/rules/archives/model arguments, script/Python/job paths, filesystem scope and symlink/race handling for home state/snapshots/prune, SQLite/report inputs, child-session target inheritance/concurrency and skills scope. Confirm built-in permission/plan/sandbox invariants cannot be altered or bypassed by purge modes, extension registration or copied tools.
+- Review shipped extension code and dependencies for unexpected network/telemetry, credential/session reads or logs, filesystem access outside owning home, host patching, subprocess/native/dynamic-code behavior and auto-update/install. Explicit user capabilities remain documented rather than misrepresented as sandbox-confined.
+- Add sentinel-secret and fake-network/driver checks on boot/help/preview/denied operations: no unexpected outbound traffic or secret disclosure. Use harmless adversarial fixtures at boundaries, never live targets or destructive commands. Record findings, impact, owner ticket and residual risk; unresolved blocking risk halts acceptance, accepted residual risk needs explicit maintainer record per ADR-0024.
+
+## Verification
+
+Tracked security assessment references exact source versions and reproducible tests/observations. Re-test fixes for every blocking finding in the owning ticket; scanner output alone is insufficient. Final report distinguishes verified behavior, unverified runtime cells and accepted residual risk; update ticket 25 only when gate passes.

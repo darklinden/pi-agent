@@ -14,6 +14,7 @@ Blocked by: 01, 02
 - Flags `-n/--check`, `--no-pi`, `--no-submodules`, `--no-build`, `--no-photocraft`, `--no-magpie`, `--no-magpie-portable`, `--no-home-links`; env overrides from ADR-0011; exit 0/1/2 rules.
 - Maintain `bin/data -> ../pi-home/magpie` unless disabled; conflicting real data path is left untouched and reported. Preserve old binaries/links on failure; no sudo, shell-config edit, history rewrite, startup update or pnpm TUI logic.
 - `--check` reports global pi installed/available, submodule drift from last fetch without fetching, dependency readiness, stamps/binaries, external tools and links.
+- Report drift between checked-out submodule commits/lockfiles and the tracked security-reviewed baseline in `--check` and summary, without changing fast-forward behavior. Tests cover matching and stale/unreviewed states; drift is never labeled security-accepted.
 
 ## Verification
 

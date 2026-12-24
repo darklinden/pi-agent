@@ -4,7 +4,7 @@
 
 Grilling is complete. On 2026-12-24 the maintainer confirmed the shared understanding recorded in [the specification](spec.md), [the map](map.md), [GLOSSARY.md](../../GLOSSARY.md) and accepted ADRs 0008-0023 (0007 and 0013 are superseded history). This workstream supersedes the scope of `.scratch/pi-dsh-replacement/`; the old effort, its spec, map and resolved tickets remain historical evidence and are not rewritten.
 
-The specification and 25-ticket implementation plan are authored. No implementation is claimed complete by this effort yet. The existing pi-agent foundation and its tests are starting material, not migration acceptance. The specification is the implementation target, not a completion record. Ticket 01 is the current unblocked frontier; every other ticket is `needs-info` until its listed blockers resolve.
+The specification and 26-ticket implementation plan are authored. No implementation is claimed complete by this effort yet. The existing pi-agent foundation and its tests are starting material, not migration acceptance. The specification is the implementation target, not a completion record. Ticket 01 is the current unblocked frontier; every other ticket is `needs-info` until its listed blockers resolve.
 
 ## Start here
 
@@ -20,6 +20,7 @@ The specification and 25-ticket implementation plan are authored. No implementat
 - pi is the only agent runtime. No DSH installation, importing, linking, command invocation or fork is part of the product. Generic transitive libraries inside a pinned pi package are governed by ADR-0014.
 - `pi-home/<home>` owns its state, extensions, skills, MCP rows and adapted-plugin data. Another home never exposes it. The default `pi-agent` home carries shared plumbing only.
 - Startup prepares locally and never downloads, builds, installs or updates. Missing shared plumbing or a missing defining capability fails before launch. `pi-upgrade` is the only explicit update entry.
+- Pinned third-party code is not trusted by default. Security review of exact commits, dependencies and lifecycle/runtime behavior precedes acceptance; adapted plugins are reviewed as pi-owned code at their trust boundaries.
 - Deletions use the real OS trash; never hard-delete files or use a homemade trash directory.
 - Pre-existing unrelated worktree edits are preserved. Do not revert permission-layer, PowerShell, tests or user state merely because this migration changes the surrounding design.
 

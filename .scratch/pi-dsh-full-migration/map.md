@@ -1,6 +1,6 @@
 # Full DSH migration map
 
-Status: alignment complete; specification and 25-ticket implementation plan authored; implementation not started. Ticket 01 is the current frontier; all other tickets are blocked or waiting on predecessors.
+Status: alignment complete; specification and 26-ticket implementation plan authored; implementation not started. Ticket 01 is the current frontier; all other tickets are blocked or waiting on predecessors.
 
 ## Decision gate
 
@@ -26,6 +26,7 @@ Status: alignment complete; specification and 25-ticket implementation plan auth
 | SillyTavern | Full preset lifecycle in pi; real prompt injection and temperature/max-token overrides; home storage and idempotent bootstrap | ADR-0021 |
 | Purge base | pi-native prompt layers and owned backups; explicit first-use enablement; unrestricted never overrides permissions/plan/sandbox | ADR-0022 |
 | Redteam | Full commander plus five leaf roles, 64 tools, SQLite ledger and 23 skills using pi child sessions; separate large workstream | ADR-0023 |
+| Security verification | Commit-pinned review of third-party source, dependencies, install scripts and runtime behavior precedes acceptance; adapted plugins need adversarial review; pinning is not trust | ADR-0024 |
 
 ## Frontier
 
@@ -33,7 +34,7 @@ Status: alignment complete; specification and 25-ticket implementation plan auth
 
 | Tickets | Workstream | Blocking summary |
 |---|---|---|
-| 01 | Pinned sources, locked deps, provenance | none |
+| 01 | Pinned sources, locked deps, provenance and security review record | none |
 | 02 | Deterministic mount, prepare-home, minimal default home | 01 |
 | 03 | Copied reference CLI tools and legacy retirement | 01 |
 | 04 | `pi-upgrade` phases, flags, recovery | 01, 02 |
@@ -42,7 +43,8 @@ Status: alignment complete; specification and 25-ticket implementation plan auth
 | 08-17 | Blender host/Gateway, session, kernel, capture, jobs, inspect, ops, virtual GUI | 02; internal edges per issue |
 | 18-21 | Purge base layer, rules/skills, owned snapshots, unrestricted/commands | 02; internal edges per issue |
 | 22-24 | Redteam store/catalog, child-session roles, mode/skills/acceptance | 18; 22 -> 23 -> 24 plus base rules/snapshots |
-| 25 | Cross-home audit, platform matrix, completion record | every delivery ticket 02-24 |
+| 26 | Cross-cutting security verification and adversarial review of adapted/shipped plugin code | every delivery ticket 01-24 |
+| 25 | Cross-home audit, platform matrix, completion record | every delivery ticket 02-24 and security ticket 26 |
 
 ## Target homes and surfaces
 
@@ -86,6 +88,7 @@ Out of migration: `dsh-stop`, `dsh-pi-tui-build`, DSH daemon/Host sharing, impor
 | SillyTavern presets full lifecycle and sampling overrides | yes | ADR-0021 | pending |
 | Purge prompt layers, rules, skills, owned snapshots, unrestricted | yes | ADR-0022 | pending |
 | Redteam multi-agent suite | yes, full | ADR-0023 | pending; large independent workstream |
+| Third-party and adapted-plugin security verification | yes, blocking review gate | ADR-0024 | pending; pinning/provenance recorded earlier is not security approval |
 | Old pi apps/services/helper wrappers and installation checker | retired from target | ADR-0009, 0017 | removal pending |
 
 ## Evidence ledger
