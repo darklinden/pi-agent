@@ -1,0 +1,22 @@
+# 0020. Blender parity ports the full model surface, reuses the bundled addon, and scopes out DSH-only UI
+
+- Status: accepted
+- Date: 2026-12-24
+- Relates to: [0012](0012-dsh-only-plugin-sources-are-tracked-for-adaptation.md), [0016](0016-acceptance-seams-are-per-home-and-hermetic.md), [0017](0017-home-front-ends-prepare-locally-and-fail-loud.md), [0019](0019-dsh-only-plugins-are-adapted-with-behavioral-parity.md), [GLOSSARY.md](../../GLOSSARY.md)
+
+## Context
+
+The reference `dsh-blender-plugin` 3.1.0-alpha.2 ships six model-facing tools, 36 operation families with 239 ops, a bundled modeling skill and Blender addon 2.1.1. It is far larger than the current four-tool pi slice. The host plugin is BSD-3-Clause, the addon is GPL-3.0-or-later with retained MIT notices, and the skill is MIT. Several reference features depend on DSH Web or dsh-TUI presentation seams that pi does not expose.
+
+## Decision
+
+- **Model-facing parity**: reproduce all six tools and their behavior: `blender_session`, `blender_op` (catalog and all 36 families / 239 ops), `blender_py`, `blender_see`, `blender_run` and `blender_inspect`. This includes GUI-first sessions, Gateway/addon discovery, session ownership and locks, write scopes, transaction snapshots and marks, persistent GUI Python kernel with frame return, viewport/camera/custom captures, background render and headless jobs with logs and rendered frames, read-only addon command inspection, parameter loops/optimization/presets, and the bundled `blender-modeling` skill. The old `assets/blender-bridge.py`, `assets/blender.mjs` and four-tool `assets/blender.ts` slice leave the target surface.
+- **Bundled addon reuse**: ship the reference bundled addon archive unchanged as a separately licensed GPL component with its LICENSE and NOTICE. Do not rewrite its Blender-side protocol or introduce another Blender bridge addon. The pi-owned extension/host helper implements the Gateway protocol the addon already speaks and keeps the plugin's BSD attribution. No legacy MCP-for-Blender bridge is added.
+- **DSH-only UI is not recreated**: Web settings and Presence sidebar tabs, the `/blender-presence` shortcut that opens a DSH sidebar, dsh-TUI footer state, context chips, `@` object/material/collection mentions and native-selection delivery into a DSH draft are DSH host seams with no pi equivalent. The model-facing behavior, Gateway/addon communication and presence-frustum drawing by the addon remain. The reference operator checks become pi slash commands `/blender status|doctor|jobs|presence`; configuration is exposed through the home's config and commands, not a web panel.
+- **No PTC preset shell**: the DSH-only `blender-all` preset built around `run_code`, DSH's tool registry and compaction thresholds is not recreated. For pi, the `pi-blender` home owning the six tools plus the bundled modeling skill is the capability composition equivalent.
+- **Home-owned state and configuration**: Gateway endpoint records, profile single-writer lock, queue, jobs, snapshots, vision assets, configuration and one-time migration live inside `pi-home/pi-blender` (under the home's Blender state directory). The cross-profile/shared DSH roots and `~/.dsh` fallback are not read or written. Only `pi-blender` mounts this state. `DSH_BLENDER_*` variables map to `PIA_BLENDER_*` names; generic guard root still wins over the Blender-specific alias. Config precedence remains `PIA_BLENDER_CONFIG`, then the repository-root `dsh-blender.config.json` pin when that file exists, then home defaults. Vision models are never downloaded automatically; YOLOv5 remains the supported backend and profile default `yolov5n`.
+- **Virtual GUI is a parity target on Windows and Linux**: agent-initiated virtual GUI still requires explicit human opt-in and is denied by default. Nothing installs or downloads at startup. Only an explicit `/blender doctor --fix` may execute the reference-limited install plan (`xvfb` through `pkexec` only on its documented distributions; VirtualGL/GPU drivers follow the reference's manual guidance). The macOS host cannot run this path; Windows and Linux stay marked unverified in the platform matrix and are never claimed as passed.
+
+## Consequences
+
+Blender is the largest porting workstream. Specs and tickets must partition the six tools, operation families, addon/Gateway protocol, state migration and platform-specific virtual GUI. The parity table explicitly marks DSH Web/dsh-TUI presentation features as not applicable, rather than treating them as delivered pi behavior.

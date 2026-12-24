@@ -1,0 +1,36 @@
+# pi-agent full DSH migration workstream
+
+## Current state
+
+Grilling is complete. On 2026-12-24 the maintainer confirmed the shared understanding recorded in [the specification](spec.md), [the map](map.md), [GLOSSARY.md](../../GLOSSARY.md) and accepted ADRs 0008-0023 (0007 and 0013 are superseded history). This workstream supersedes the scope of `.scratch/pi-dsh-replacement/`; the old effort, its spec, map and resolved tickets remain historical evidence and are not rewritten.
+
+The specification and 25-ticket implementation plan are authored. No implementation is claimed complete by this effort yet. The existing pi-agent foundation and its tests are starting material, not migration acceptance. The specification is the implementation target, not a completion record. Ticket 01 is the current unblocked frontier; every other ticket is `needs-info` until its listed blockers resolve.
+
+## Start here
+
+1. Read [the specification](spec.md) for the confirmed homes, surface, capability ports, invariants and acceptance seams.
+2. Read [the map](map.md) for the decision index, workstreams, blocker edges, coverage register and starting evidence ledger.
+3. Read the relevant ADRs under [`docs/adr/`](../../docs/adr/) before changing behavior they govern.
+4. Consult [GLOSSARY.md](../../GLOSSARY.md) for canonical terms and deliberately avoided names.
+5. Read the frontier ticket under [`issues/`](issues/) completely, including comments. Each carries `Status:` and `Blocked by:` lines. Ticket 01 is ready; dependents stay blocked until their predecessors are resolved.
+
+## Non-negotiable boundaries
+
+- The reference checkout `../dsh-agent` is read-only. All writes belong to pi-agent.
+- pi is the only agent runtime. No DSH installation, importing, linking, command invocation or fork is part of the product. Generic transitive libraries inside a pinned pi package are governed by ADR-0014.
+- `pi-home/<home>` owns its state, extensions, skills, MCP rows and adapted-plugin data. Another home never exposes it. The default `pi-agent` home carries shared plumbing only.
+- Startup prepares locally and never downloads, builds, installs or updates. Missing shared plumbing or a missing defining capability fails before launch. `pi-upgrade` is the only explicit update entry.
+- Deletions use the real OS trash; never hard-delete files or use a homemade trash directory.
+- Pre-existing unrelated worktree edits are preserved. Do not revert permission-layer, PowerShell, tests or user state merely because this migration changes the surrounding design.
+
+## What is being delivered
+
+The target user-visible entries are `bin/pi-agent`, `pi-blender`, `pi-jailbreak`, `pi-photocraft`, `pi-sillytavern`, `pi-unity` and `pi-upgrade`, plus the copied reference CLI tools and the generated/downloaded binaries described in the spec. Every reference home capability is delivered: permission baseline, plan mode, OS sandbox, native Unity and Photocraft MCP, full Blender parity, full SillyTavern preset lifecycle and request overrides, full purge base behavior and the full redteam multi-agent suite.
+
+## Review and completion rules
+
+- Each ticket is implemented and verified against its user-visible outcome before `Status: resolved`.
+- A passing unit or hermetic test is not runtime platform acceptance. Record macOS, Linux, WSL2 and native Windows independently.
+- Report only `supported and tested`, `supported with external prerequisite`, `unsupported with approved exception`, or `not yet verified`. Missing tools, credentials, applications or skipped tests are `not yet verified`.
+- A capability slice is never evidence of complete migration. The completion claim requires the whole matrix and the final parity audit against the reference checkout.
+- Do not print environment values or secrets. Use synthetic configuration and repo-local `tmp/` fixtures for tests.

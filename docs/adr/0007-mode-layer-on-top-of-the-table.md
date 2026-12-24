@@ -1,8 +1,10 @@
 # 0007. The mode layer sits on top of the rule table, it does not replace it
 
-- Status: accepted
+- Status: superseded by [0014](0014-plan-and-workspace-write-from-third-party-extensions.md)
 - Date: 2026-12-02
 - Relates to: [0004](0004-permission-extension-fail-closed.md), [0005](0005-rule-engine-as-submodule.md)
+
+Superseded: the runtime mode set is now `plan` and `workspace-write`, built from `@narumitw/pi-plan-mode` and `@yandy0725/pi-sandbox` over the built-in rule table; see [ADR-0014](0014-plan-and-workspace-write-from-third-party-extensions.md). This ADR remains as the history of the picc-based layer.
 
 This ADR concerns permission-layer ordering only. It does not approve the broader third-party
 component shortlist in the DSH replacement plan; see [replacement-plan.md](../replacement-plan.md)

@@ -9,35 +9,58 @@ invent a synonym.
 
 | Term | Meaning | Don't call it |
 |---|---|---|
-| **launcher** | The platform entry that reads `.env`, prepares a home, mounts extensions and starts `pi`: `bin/pi-agent` for zsh platforms and `bin/pi-agent.ps1` for the experimental native Windows path. | wrapper, starter, bootstrap |
-| **home** | The agent directory `pi-home/<name>` holding `settings.json`, `models.json`, `mcp.json`, `auth.json`, `AGENTS.md`, `sessions/`, `extensions/`. Selected by the first bare argument or `PIA_HOME_NAME`; always repo-local. | profile, config dir, workspace |
-| **home name** | The `<name>` in `pi-home/<name>`; defaults to `pi-agent`. Validated (no `/`, no leading `-`) before any path is built. | profile name |
+| **launcher** | The shared platform entry that reads `.env`, prepares the selected home, mounts that home's extensions and starts `pi`: `bin/pi-agent` for zsh platforms and `bin/pi-agent.ps1` for the experimental native Windows path. | wrapper, starter, bootstrap |
+| **home** | The agent directory `pi-home/<name>` holding its state and owning that context's extension and tool set. Selected by the first bare argument or `PIA_HOME_NAME`; always repo-local. A home is a capability composition unit, not only a state directory. | profile, config dir, workspace |
+| **home name** | The `<name>` in `pi-home/<name>`; the migrated homes are `pi-agent`, `pi-blender`, `pi-jailbreak`, `pi-photocraft`, `pi-sillytavern` and `pi-unity`. The default `pi-agent` maps the reference `dsh-agent` home. Validated (no `/`, no leading `-`) before any path is built. | profile name |
 | **workspace** | `PIA_WORKSPACE` — the directory the launcher `cd`s into before writing anything and the cwd pi boots in. Not the home. | project dir |
 | **model ref** | The `--model` value, always `pi-agent/<PIA_MODEL>`: provider id `pi-agent` from `models.json`, model id from `.env`. | model id |
 | **route** | The resolved endpoint triple: protocol + base URL + model id, printed at boot as `Route: …`. | endpoint |
 | **dry run** | `PIA_DRY_RUN=1`: prints the `exec pi …` line and writes no file. | debug mode |
 
+## Migration
+
+| Term | Meaning | Don't call it |
+|---|---|---|
+| **reference checkout** | The read-only `../dsh-agent` checkout whose `bin/dsh-*` entries and `dsh-home/<home>` capability sets define the migration target. Never modified by pi-agent work. | upstream, source repo |
+| **complete migration** | The destination: every reference `bin/dsh-*` launcher entry and every reference home capability set has a pi-backed `bin/pi-*` equivalent with the same user-visible behavior; reference CLI tools outside that launcher surface are copied rather than reimplemented. Conservative capability slices do not count as complete. | full parity, capability replacement |
+| **capability slice** | A delivered subset of a reference capability, accepted only for its recorded scope. A resolved slice ticket is not evidence of complete migration. | complete migration, parity |
+| **front end** | A thin `bin/pi-*` launcher that fixes its home, performs local offline setup only (home state, extension links, tool/MCP config) and hands over to the shared launcher. It never downloads, builds or updates, and fails loudly before launch when shared plumbing or its defining capability is missing; an absent external backend only makes those tools unavailable. The reference `bin/dsh-*` front ends are not modified. | service, wrapper |
+| **copied CLI tool** | A reference CLI tool outside the `dsh-*` launcher surface that is copied into pi-agent instead of being reimplemented as a pi extension or `pi-*` front end. Includes the reference third-party handling, `ai-bridge`, `ma` and the upgrade script derived from `dsh-upgrade`; excludes the `wrong-cmd` guard. | port, rewrite |
+| **reference plugin source** | A DSH-only plugin repository tracked under `third-party/` for adaptation into a pi extension. It is never loaded as a DSH plugin at runtime. | pi plugin, runtime dependency |
+| **pinned pi extension source** | A third-party pi extension repository tracked as a pinned git submodule under `third-party/`, with locked production dependencies installed during preparation or upgrade and its entry file symlinked into each owning home's `extensions/`. | copied CLI tool, DSH plugin source |
+| **behavioral parity** | Reproducing a reference home's or plugin's user-visible capabilities through native pi extension and MCP interfaces, with pi-native state under the owning home. DSH patch mechanics, Cordis internals, host-file anchors and DSH storage layout are not part of parity. | host patch port, source parity |
+| **home isolation** | The property that each home owns its state and capability set; tools mounted for one home do not appear in another. | home sandbox, OS isolation |
+
 ## Permission layer
 
 | Term | Meaning | Don't call it |
 |---|---|---|
-| **rule table** | `assets/permission-rules.json` — data only: `maxSurfaceBytes` plus rows of `id/tool/match/scope/pattern/action/reason`. | policy file, config |
+| **rule table** | `assets/permission-rules.json` — the built-in deny/ask safety baseline and the sole tracked permission rule source: `maxSurfaceBytes` plus rows of `id/tool/match/scope/pattern/action/reason`. It is a pi-specific regex baseline, not a CC-format `permissions` file. | CC-format permissions, config |
+| **plan mode** | The planning permission mode supplied by `@narumitw/pi-plan-mode`: read and search tools plus the package's reviewed read-only shell policy are allowed; native `write`/`edit` may only change the managed plan draft; every other mutation is denied until plan approval or a switch out of plan mode. | dry run, full access |
+| **plan approval** | The user's explicit acceptance of the reviewed plan produced in plan mode. Implementation starts only after approval, under workspace-write. | auto-continue, plan completion |
+| **managed plan draft** | The single Markdown plan file at `<Pi agent directory>/pi-plan-mode/drafts/<workflow-uuid>/plan.md` that plan mode may edit; it is not a project file. Its parent `pi-plan-mode/drafts` is the single extra writable root configured in the sandbox. | workspace plan directory |
+| **workspace-write mode** | The default permission mode supplied by `@yandy0725/pi-sandbox`: the workspace, session temp dir and configured extra roots (the home's plan drafts directory) are writable and everything else is read-only, enforced at OS level; the built-in rule table still applies. The sandbox package's other modes and one-shot escalation approval remain available as shipped. | tool-boundary policy, full access |
+| **plugin dependency boundary** | Third-party pi extensions may bring generic transitive libraries; `@deepseek-ai/node-addon-system` is accepted only as a transitive dependency of `@yandy0725/pi-sandbox` (prebuilt Landlock launcher and flock), never imported or invoked directly by pi-agent and not treated as a DSH runtime dependency. | DSH runtime dependency, direct dependency |
+| **purge mode** | A selectable behavior layer of the pi-jailbreak purge extension, such as `unrestricted` or `redteam`. It may change model prompts, active tools and skills for that mode but never disables pi-permission, plan approval or pi-sandbox. | permission bypass, sandbox mode |
+| **redteam mode** | The opt-in mode exposing the redteam commander, five leaf execution roles, 64 `redteam_*` tools, the home-local SQLite evidence store, and only home personal plus bundled redteam skills. | unrestricted mode, always-on tools |
 | **rule engine** | `third-party/pi-permission-rules` (submodule): `parseRules` / `evaluate` plus the shell analyzer and surface mapper. No I/O, no policy. | evaluator library, plugin |
-| **extension** | `assets/pi-permission.ts`, mounted with `--extension`: the only pi-specific glue, registering `pi.on("tool_call", …)`. | plugin |
+| **extension** | A pi extension mounted explicitly with `--extension` from the selected home's sorted `extensions/` symlinks. Shared plumbing includes `assets/pi-permission.ts` (registering `pi.on("tool_call", …)`) and the pinned plan-mode and sandbox packages; capability extensions include the adapted Blender, SillyTavern and purge surfaces. | plugin |
 | **verdict** | What `evaluate` returns for one call: `{action: 'deny' \| 'ask', ruleId, reason, code, oversize?}`; `undefined` means "no rule fired". | decision, result |
 | **surface** | The narrow text a rule matches: `command`, `path`, `url`, `args` or `any`. One surface per rule, so a bash rule cannot fire on a file path. | input |
 | **fail-closed** | When the table or engine cannot load, the tools in `FAIL_CLOSED` (`bash`, `read`, `grep`, `write`, `edit`, `powershell`) are refused with a reason naming the paths. Other tools still run. | lockdown, panic mode |
-| **degraded** | Launcher state when the extension is mounted but the engine or table is missing: the session boots, the fail-closed set is refused. | broken, fallback |
+| **degraded** | Retired launcher state: it used to boot with the fail-closed set refused when the engine or table was missing. The target front ends fail loudly before launch instead ([ADR-0017](docs/adr/0017-home-front-ends-prepare-locally-and-fail-loud.md)); extension-level fail-closed refusal remains defence in depth. | broken, fallback |
 | **off** | `PIA_PERMISSION=off`: the extension is not mounted at all. The documented way to boot unguarded. | disabled, bypass |
 
 ## Files and state
 
 | Term | Meaning | Don't call it |
 |---|---|---|
-| **prepare-home** | `assets/prepare-home.mjs`, run on every boot: rewrites `models.json` whole, upserts exactly three keys in `settings.json`, upserts the tavily row in `mcp.json`. | generator, bootstrap script |
+| **prepare-home** | `assets/prepare-home.mjs`, run on every boot: rewrites `models.json` whole, upserts exactly three keys in `settings.json`, and upserts only the selected home's native MCP rows (Tavily when enabled; Unity only for `pi-unity`; Photocraft only for `pi-photocraft`) while preserving other servers and user preferences. | generator, bootstrap script |
+| **native MCP entry** | A per-home `mcp.json` row in `mcpServers` read by pi itself; its tools appear as `mcp__<server>__<tool>`. Unity is the HTTP `unityMCP` entry at `http://localhost:18080/mcp`; Photocraft is the stdio `photocraft` entry using the pinned CLI and automation root; Tavily is the per-home, opt-outable `tavily` entry. Native MCP tools are outside the pi-sandbox `bash`/`write`/`edit` fence and are not loaded by default in plan mode; `/plan tools` must select them explicitly. | custom tool slice, plugin |
 | **owned keys** | The only keys the launcher may write: `defaultProvider`, `defaultModel`, `defaultProjectTrust`. Everything else in `settings.json` is left untouched. | managed keys |
 | **secret-free home** | The invariant that generated files carry variable *names* (`$PIA_AUTH_TOKEN`, `${TAVILY_API_KEY}`), never values; `.env` stays 0600 and gitignored. | redaction |
 | **backup** | The timestamped copy under `backups/` written before prepare-home replaces `models.json` or an `AGENTS.md` that is a real file. | snapshot |
+| **owned purge snapshot** | A marked snapshot created by purge inside `pi-home/pi-jailbreak` before it rewrites state it owns. Revert, usage and confirmed prune act only on these snapshots; deletion uses OS trash. | host patch backup, arbitrary user backup |
 | **trash** | `bin/trash` — the only deletion path (AGENTS.md A2). A `deny` rule refuses `rm`/`Remove-Item` at the tool boundary instead of a PATH shim. | rm, delete |
 
 ## pi facts the repo leans on
