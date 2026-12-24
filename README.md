@@ -22,26 +22,29 @@ complete definition of done. Daemon Host sharing and migration of existing DSH
 user data are explicitly excluded. Overall replacement status remains incomplete
 until the capability/platform matrix is verified or exceptions are approved.
 
-These checks define the initial launcher foundation, not the complete DSH replacement:
+These checks define the delivered launcher foundation, not the complete DSH replacement:
 
-1. **Boots from nothing but this repo** — `git submodule update --init`, `cp .env.example
-   .env` (fill the three required model-route values and any service credentials you use),
-   `./bin/pi-agent` opens pi's TUI. No DSH install,
-   no profile, no linked bundle, no wrapper around another agent.
+1. **Boots from pinned sources in this repo** — initialize the submodules, prepare the
+   pinned extension runtime once with `node assets/prepare-extension-runtime.mjs`, copy
+   `.env.example` to `.env` and fill the three required model-route values and any service
+   credentials you use. `./bin/pi-agent` opens pi's TUI with no DSH install, profile,
+   linked bundle or wrapper around another agent.
 2. **The route is the declared one** — boot prints `Route: pi-agent/<model> via <protocol>
    @ <baseUrl>`, and `pi --agent-dir pi-home/pi-agent --offline --list-models` lists
    `pi-agent/<model>`. `--model` is passed on every boot, never inferred from settings.
 3. **The home is generated, idempotent and secret-free** — a second boot prints
-   `Config: models:unchanged settings:unchanged mcp:unchanged` (plus
-   `keybindings:unchanged` when the mode layer is mounted), and no token value is ever
-   written into the home, only `$VAR` references.
+   `Config: models:unchanged settings:unchanged mcp:unchanged` and
+   `Extensions: …:unchanged …:unchanged …:unchanged`, and no token value is ever written
+   into the home, only `$VAR` references. The default home gets a private drafts directory
+   and `workspace-write` sandbox settings.
 4. **The policy is live** — a `deny` rule blocks the call and names its `ruleId`; an `ask`
    rule prompts (or blocks where no one can answer); removing the rule table makes
    `bash`/`read`/`grep`/`write`/`edit`/`powershell` fail closed and print both paths.
 5. **Deletion and history stay human** — `rm` is a deny rule, `bin/trash` is the only
    deletion path, and commits/pushes belong to the person who started the session.
-6. **The tests pass offline** — `node test/smoke.mjs` and
-   `cd third-party/pi-permission-rules && node --test` are green without network or a TTY.
+6. **The tests pass offline** — `node test/smoke.mjs`,
+   `node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/permission-hook.test.mjs`
+   and `cd third-party/pi-permission-rules && node --test` are green without network or a TTY.
 
 Not the goal: forking pi or keeping DSH installed as a runtime. The remaining DSH references
 in existing launch-contract decisions are historical, not a limit on the broader capability
@@ -50,11 +53,11 @@ matrix in [the replacement plan](docs/replacement-plan.md).
 ## Layout
 
 ```
-bin/pi-agent          zsh/pi launcher for macOS, Linux and WSL2
-bin/pi-agent-apps     opt-in wrapper mounting Blender, Unity and SillyTavern extensions
-bin/pi-agent-services opt-in entry mounting backup pruning, model bridge and PhotoCraft tools
-bin/pi-agent.ps1      experimental native PowerShell/pi entry; Windows acceptance pending
-bin/pi-agent-check.mjs read-only presence diagnostic
+bin/pi-agent          target zsh/pi launcher for macOS, Linux and WSL2
+bin/pi-agent-apps     legacy experimental wrapper retained pending retirement
+bin/pi-agent-services legacy experimental entry retained pending retirement
+bin/pi-agent.ps1      legacy experimental PowerShell entry; not updated by this launcher slice
+bin/pi-agent-check.mjs legacy presence diagnostic retained pending retirement
 bin/trash             move files to the OS trash (AGENTS.md A2 names it)
 assets/global-AGENTS.md   the global instruction layer, symlinked into a home
 assets/deepseek-speech.ts      experimental DeepSeek ASR/TTS pi extension
@@ -81,42 +84,53 @@ docs/app-integrations.md  exact inputs, ranges, data flow, evidence and limitati
 docs/specialized-services.md  specialized-service contracts, prerequisites, evidence and gaps
 assets/permission-rules.json   deny/ask rule table (data, not code)
 assets/pi-permission.ts        the extension that enforces the table
-assets/permission-modes.json   mode-layer config (picc: allow/deny/ask, no mode)
-assets/prepare-home.mjs        writes models.json / settings.json / mcp.json / keybindings.json
+assets/home-extensions.mjs     validates shared plumbing and reconciles managed extension links
+assets/prepare-extension-runtime.mjs  offline compiler step for the pinned pi-tui-kit runtime
+assets/prepare-home.mjs        writes models.json / settings.json / home-owned mcp.json rows
+assets/permission-modes.json   legacy picc mode-layer config, no longer mounted by bin/pi-agent
 third-party/pi-permission-rules/  rule engine submodule (MIT; PROVENANCE.md inside)
-third-party/picc-permission-modes/  mode layer submodule (MIT; Claude-style modes)
-test/smoke.mjs        rule-table + home-file tests, no network needed
+third-party/narumiruna-pi-extensions/  pinned plan-mode source and its workspace packages
+third-party/yandy-pi-packages/  pinned sandbox extension and native runtime dependencies
+third-party/picc-permission-modes/  legacy mode-layer submodule, no longer mounted
+test/smoke.mjs        rule-table + prepare-home checks, no network needed
+test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and launcher tests
+test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
 pi-home/              gitignored runtime state, one directory per home
-backups/              gitignored: replaced home files and AGENTS.md content
+backups/              gitignored: replaced home files, AGENTS.md content and conflicting extension entries
 tmp/                  gitignored scratch
 ```
 
 ## Requirements
 
 - `pi` ≥ 1.7.0 on `PATH` (`npm install -g @earendil-works/pi-coding-agent`).
-  The launcher does not check the version: it moves in install/upgrade, not at
-  boot.
-- `zsh`, and `node` (the home writer is a Node script).
-- Optional speech conversion: a separately prepared `ffmpeg` on `PATH`, or an explicit
-  executable path in `PIA_FFMPEG`. WAV/PCM speech does not require it.
-- Native Windows entry: PowerShell and `node`; use `bin/pi-agent.ps1`. This entry is
-  present but still needs native Windows runtime acceptance; WSL2 does not count as
-  that acceptance.
+  The launcher does not check the version: it moves in install/upgrade, not at boot.
+- `zsh`, and `node` (the mount and home writers are Node scripts). The hook tests use
+  Node's built-in TypeScript stripping (Node 22.18 or newer).
+- A TypeScript compiler on `PATH` for the one-time offline runtime preparation. The
+  delivered preparation used `tsc` 6.0.2 with `--noCheck`; the compiler is not needed at
+  boot once the pinned runtime output exists. `node assets/pinned-dependencies.mjs check`
+  reports the pinned source and dependency state.
+- The target launcher is the zsh entry. Native Windows PowerShell is not updated by this
+  slice and remains not yet verified; WSL2 does not count as native Windows acceptance.
 
 ## Install
 
 ```sh
 git clone <this repo> pi-agent
 cd pi-agent
-cp .env.example .env && chmod 600 .env   # fill in PIA_* and whichever service credentials you use
-git submodule update --init --recursive  # rule engine + mode layer
-(cd third-party/picc-permission-modes && npm install --omit=dev --omit=peer)
-./bin/pi-agent                           # first run creates pi-home/pi-agent
+git submodule update --init --recursive
+node assets/prepare-extension-runtime.mjs # offline: compile pinned pi-tui-kit into its ignored dist/
+cp .env.example .env && chmod 600 .env    # fill in PIA_* and whichever service credentials you use
+./bin/pi-agent                            # first run creates pi-home/pi-agent
 ```
 
-The `npm install` above is only for the mode layer: it fetches `diff` and
-`shell-quote`, which pi does not ship. Skip it and the launcher boots with
-`Modes: unavailable`/`degraded` and the rule table alone.
+The preparation script compiles only the pinned `@narumitw/pi-tui-kit` workspace package
+from its checked-out TypeScript sources into the package's gitignored `dist/`. It uses no
+network and runs no package lifecycle scripts. Plan mode is mounted from its tracked
+`src/index.ts`; startup never builds anything. If the prepared runtime, shared sources or
+required dependencies are missing, launch fails loudly with the missing item instead of
+booting a partial policy stack; missing prepared runtime output also names the
+preparation command.
 
 `bin/` is not added to `PATH` for you; use `./bin/pi-agent` or add it yourself.
 
@@ -128,27 +142,15 @@ pi-agent work                  # home pi-home/work (bare first arg selects a hom
 pi-agent work --print "hi"     # the selector is consumed here; pi never sees it
 pi-agent --tui-mode fullscreen # a leading '-' selects no home
 pi-agent install npm:<pkg>     # subcommands reach pi with only --agent-dir prefixed
-pi-agent --permission-mode plan # one run in plan mode (picc's flag, passed through)
-PIA_PERMISSION_MODE=plan pi-agent  # same, for the whole launch
-PIA_DRY_RUN=1 pi-agent         # print the command instead of exec'ing pi
-pi-agent-apps work             # same launcher plus Blender, Unity and SillyTavern tools
-pi-agent-services work         # opt-in backup pruning, model bridge and PhotoCraft tools
+PIA_PERMISSION=off pi-agent    # omit the permission hook from this launch
+PIA_DRY_RUN=1 pi-agent         # print the final exec pi argv; write nothing
 ```
 
-On native Windows, start the same pi runtime with PowerShell:
-
-```powershell
-& .\bin\pi-agent.ps1
-& .\bin\pi-agent.ps1 work --print "hi"
-$env:PIA_DRY_RUN = "1"; & .\bin\pi-agent.ps1
-```
-
-The PowerShell entry reads supported literal `.env` assignments and invokes `assets/prepare-home.mjs`.
-It does not use WSL or DSH. `node bin/pi-agent-check.mjs` is a presence-only diagnostic;
-it does not establish Windows session compatibility.
-Run `node --test test/windows-launcher.test.mjs` where PowerShell 7 is installed; without
-`pwsh`, those tests report as skipped rather than passed. The native Windows TUI, policy,
-filesystem, trash and application integrations still require Windows-host verification.
+The target launcher boots pi with `--agent-dir <home> --no-extensions` followed by one
+explicit `--extension <managed-link>` per shared entry, in permission-first order. A dry
+run prints that final argv and does not create directories, links, backups or home files.
+The legacy PowerShell, apps and services entries are not wired to the new mount and are
+retained only pending their retirement tickets.
 
 An explicit `--model` / `--tui-mode` on the command line is a per-run override
 and wins over `.env`; otherwise the launcher pins both.
@@ -163,9 +165,11 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | file | ownership | behaviour |
 |---|---|---|
 | `<home>/models.json` | launcher | Regenerated whole on every start: one provider `pi-agent`, one model, `apiKey: "$PIA_AUTH_TOKEN"`. The previous file is copied to `backups/models/` first. |
-| `<home>/settings.json` | shared | Read-modify-write of `defaultProvider`, `defaultModel`, `defaultProjectTrust` only. Every other preference you set with `/settings` survives. |
-| `<home>/mcp.json` | shared | Read-modify-write of the single `tavily` server entry. Other servers survive; `PIA_TAVILY=off` removes only that row. |
-| `<home>/keybindings.json` | shared | Written only when the mode layer is mounted: one action, `app.thinking.cycle`, moved off `shift+tab` so picc's shortcut is not skipped (pi reserves the action, not the key). `PIA_THINKING_CYCLE_KEY` picks the replacement (default `alt+t`); `off` empties it instead. Every other binding you set with `/hotkeys` survives. |
+| `<home>/settings.json` | shared | Read-modify-write of `defaultProvider`, `defaultModel`, `defaultProjectTrust` and the `pi-sandbox` extension settings. Sandbox mode defaults to `workspace-write` when absent or invalid; a valid explicit shipped mode survives. `extraWritableDirs` is exactly `[<home>/pi-plan-mode/drafts]`; other sandbox keys and every unrelated preference survive. |
+| `<home>/mcp.json` | shared | Read-modify-write of rows owned by the selected home. Every home owns the optional `tavily` row; no other capability row is written by this slice. Other servers survive; `PIA_TAVILY=off` or a blank key removes only `tavily` and drops an empty `mcpServers`. A home with no enabled owned row and no existing file gets no MCP file. |
+| `<home>/extensions/` | launcher | Managed symlinks to the shared permission hook, plan mode and sandbox sources. Existing real files or directories at managed names are moved to `backups/extensions/<home>/<timestamp>-<link>`, reported on stderr and replaced. Broken or unknown symlinks fail before any write. |
+| `<home>/pi-plan-mode/drafts/` | launcher | Created with mode `0700` as the plan-mode drafts root and the only extra writable directory added to sandbox settings. |
+| `<home>/keybindings.json` | **pi + you** | Never written by the target launcher. The legacy picc mode layer and its thinking-key override are no longer mounted. |
 | `<home>/AGENTS.md` | launcher | Symlinked to `assets/global-AGENTS.md` on every launch. Anything else is replaced; differing content is backed up to `backups/agents/` first. |
 | `<home>/trust.json` | **pi + you** | Never written by the launcher. `/trust` decisions live here. |
 | `<home>/sessions/` | pi | Sessions are grouped per working directory by pi itself. |
@@ -174,6 +178,17 @@ Two invariants hold by construction: no secret is ever written to a home file
 (`apiKey` stores the variable *name*, and the Tavily Authorization header stores
 `${TAVILY_API_KEY}`), and a home file whose content did not change keeps its
 mtime.
+
+The managed extension links are, in order:
+
+1. `00-pi-permission.ts` → `assets/pi-permission.ts`
+2. `10-pi-plan-mode.ts` → `third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts`
+3. `20-pi-sandbox.ts` → `third-party/yandy-pi-packages/pi-sandbox/index.ts`
+
+Home-owned capability links already present as `30-…` through `99-…` `.ts` symlinks to a
+regular file under this repository's `assets/` or `third-party/` are mounted after the
+shared entries in lexical order. Other symlinks are unknown and fail loudly. Extra
+non-link entries are reported and never mounted.
 
 ## Project trust
 
@@ -228,62 +243,46 @@ what is wrong but cannot touch the machine, and a broken policy never quietly
 disappears. Read-only tools are blocked too because a rule table that is not
 enforcing `no-secret-read` must not let `.env` be read into the transcript.
 
-Switch it off with `PIA_PERMISSION=off`; move the paths with
-`PIA_PERMISSION_RULES` / `PIA_PERMISSION_ENGINE`.
+Switch the hook off for a launch with `PIA_PERMISSION=off`; the launcher still validates
+the installed plumbing and keeps the managed link, but omits the hook from pi's argv.
+Move the paths with `PIA_PERMISSION_RULES` / `PIA_PERMISSION_ENGINE`.
 
-## Permission modes
+## Shared plan mode and sandbox
 
-A second, optional layer answers *when* a call may run rather than *never*: the
-[`picc-permission-modes`](https://github.com/darklinden/picc-permission-modes)
-submodule (`third-party/picc-permission-modes`) provides Claude Code's mode set —
-`default`, `acceptEdits`, `plan`, `bypassPermissions`, `auto` — plus a permission
-dialog, `/permission-mode`, `--permission-mode` and `shift+tab`.
+The target launcher mounts three shared entries in a fixed permission-first order:
+the rule hook above, then plan mode, then the sandbox. The order is explicit in pi's
+argv after `--no-extensions`; pi does not discover these entries from the home.
 
-It is mounted **after** the rule table (`--extension` order in `bin/pi-agent`), so
-a deny is decided before any dialog appears, and neither `bypassPermissions` nor
-`auto` can override the table: picc's own gate runs `computeDecision` first in
-every mode. The two layers are deliberately not merged — see
-[ADR 0007](docs/adr/0007-mode-layer-on-top-of-the-table.md).
+- **Plan mode** comes from the pinned `pi-plan-mode` source in
+  `third-party/narumiruna-pi-extensions`. It registers `/plan` and keeps drafts under
+  `<home>/pi-plan-mode/drafts`. Its workspace dependency `@narumitw/pi-tui-kit` is
+  compiled from the pinned checkout into that package's gitignored `dist/` by
+  `node assets/prepare-extension-runtime.mjs`. The preparation is explicit, offline and
+  never runs at startup; `--check` verifies regular output files and freshness against
+  the pinned sources without compiling.
+- **Sandbox** comes from the pinned `pi-sandbox` source in
+  `third-party/yandy-pi-packages`. It registers `/permission` and reads its settings
+  from `extensionSettings["pi-sandbox"]` in `<home>/settings.json`. A fresh default
+  home uses `workspace-write`; `read-only`, `workspace-write` and `danger-full-access`
+  are the shipped modes. `extraWritableDirs` is owned to contain only the plan drafts
+  directory. The launcher validates the shared runtime link, native addon and the
+  host platform/architecture variant before writing anything.
 
-`shift+tab` needs one extra move to work: pi binds `app.thinking.cycle` to it and
-**skips an extension shortcut that clashes with a reserved action**, so picc's
-`/permission-mode` shortcut would be dropped at registration while the footer
-still shows its mode. The launcher therefore writes `app.thinking.cycle` into
-`<home>/keybindings.json` — `alt+t` by default, `PIA_THINKING_CYCLE_KEY` to pick
-another key, `PIA_THINKING_CYCLE_KEY=off` to disable that action (then use
-`/thinking`). The launch line reports it as
-`Keys: shift+tab = mode cycle; app.thinking.cycle = alt+t`.
+Missing shared sources, the rule engine or table, plan-mode workspace dependencies,
+prepared runtime files, sandbox runtime dependencies or the native sandbox variant
+refuse launch with a nonzero status, name the missing item on stderr, and leave the
+home and backups untouched. There is no degraded boot.
 
-- Starting mode: `PIA_PERMISSION_MODE`, default `acceptEdits` (reads and in-tree
-  edits run, everything else asks). `default` asks on every edit; `plan` keeps a
-  plan file and routes the rest through the classifier; `bypassPermissions`
-  auto-allows except the table's denies and dangerous-path checks.
-- Config: `assets/permission-modes.json`, passed as
-  `PICC_PERMISSION_MODES_CONFIG_PATH`. Its `permissions.deny` stays non-empty on
-  purpose: picc imports `~/.claude/settings.json` only when allow/deny/ask are all
-  empty, and a Claude-side `Bash(*)` allow must not leak into pi.
-- Runtime deps: pi ships `diff` but not `shell-quote`, and pi maps only
-  `@earendil-works/*` + `typebox`. Install the submodule's deps once:
-  `(cd third-party/picc-permission-modes && npm install --omit=dev --omit=peer)`.
-  Without them the launcher says `Modes: degraded` and boots with the rule table
-  only — a missing mode layer never disarms the policy.
-
-Known limits of the mode layer, taken as-is from upstream: `plan` is *read-only
-intent*, not a hard block (non-allowed calls go to the classifier); `auto` sends a
-transcript excerpt (≤80k chars) to the classifier endpoint named in its config
-(`autoMode.provider`, else `ANTHROPIC_AUTH_TOKEN`) — it does nothing in the
-shipped mode; its `Bash(...)` rules are prefix/wildcard matches, so
-`bash -c "rm -rf x"` is caught by this repo's table, not by picc; and where a project
-has no `.pi/permissions.json`, it reads `<cwd>/.claude/settings{,.local}.json` and writes
-the merged block into `<cwd>/.pi/permissions.json` — a file creation inside the project
-being worked on (the global `~/.claude` import is closed by the non-empty deny list).
-
-Switch it off with `PIA_PERMISSION_MODES=off`.
+The former picc permission-mode layer, its keybinding override, DeepSeek speech tools
+and GrsAI image tools are not mounted by the target launcher. Their legacy source and
+documentation below are retained only until the retirement ticket removes them; those
+sections do not describe the delivered launch contract.
 
 ## DeepSeek speech tools (experimental)
 
-Both current launcher implementations mount `assets/deepseek-speech.ts` by default;
-`PIA_DEEPSEEK_SPEECH=off` disables both tools. Both use `DEEPSEEK_API_KEY`;
+The target launcher does not mount `assets/deepseek-speech.ts`. The notes below describe
+the retained experimental slice and its standalone tests only. When that legacy slice was
+mounted, `PIA_DEEPSEEK_SPEECH=off` disabled both tools. Both tools use `DEEPSEEK_API_KEY`;
 `DEEPSEEK_BASE_URL` defaults to `https://api.deepseek.com`, and the extension calls the
 official `/v1/tools/tts` and `/v1/tools/asr` APIs. Use only trusted endpoints: they receive
 the API key and text or audio.
@@ -331,12 +330,11 @@ and native Windows speech runtime behavior remain unverified.
 ## GrsAI image generation and editing (experimental)
 
 The repository-owned `assets/grsai-images.mjs` adapter has no third-party dependencies;
-no third-party image package is installed. The zsh launcher mounts
-`assets/grsai-images.ts` only when `GRSAI_API_KEY` is non-blank. A missing or blank key
-reports `GrsAI images: unconfigured`, adds no extension argument, and leaves routes and
-other tools unchanged. `PIA_GRSAI_IMAGES=off`, inherited or in `.env`, disables images
-even when a key is present. The native PowerShell entry does not yet register these
-tools.
+no third-party image package is installed. The target launcher does not mount
+`assets/grsai-images.ts`. The notes below describe the retained experimental slice and
+its standalone tests only. Its former launcher behavior mounted the extension only when
+`GRSAI_API_KEY` was non-blank and `PIA_GRSAI_IMAGES=off` disabled it. The native
+PowerShell entry never registered these tools.
 
 The extension registers its two tools only when configured at launch and re-reads
 `GRSAI_API_KEY` and `GRSAI_BASE_URL` for every call. The default base URL is
@@ -436,14 +434,12 @@ extension.
 
 ## Application integrations (experimental)
 
-`bin/pi-agent-apps` is an opt-in wrapper around the existing launcher. It adds
-three repository-owned pi extensions for Blender, Unity and SillyTavern while
-preserving a leading home selector: `pi-agent-apps work ...` selects the `work` home.
-Leading pi maintenance subcommands and help/version flags pass through unchanged
-without mounting app tools, just like the shared launcher. Plain `pi-agent` does not
-mount them. No third-party package is installed, and the
-experimental PowerShell launcher is not wired to these extensions. Missing
-applications leave the launcher usable and produce structured tool errors. See
+`bin/pi-agent-apps` is a legacy experimental wrapper retained pending retirement and is
+not wired to the target mount. Historically it added three repository-owned pi
+extensions for Blender, Unity and SillyTavern while preserving a leading home selector.
+The target `bin/pi-agent` does not mount these legacy extensions. No third-party package
+is installed, and the experimental PowerShell launcher is not wired to them. The notes
+below describe the retained slice and its standalone tests. See
 [the integration contract](docs/app-integrations.md) for exact inputs, ranges, state
 layout, permissions, fixtures and limitations.
 
@@ -512,30 +508,21 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/permission-hook.test.mjs
 ```
 
-No network, no TTY, no model call: it exercises the rule table through the
-engine, checks prepare-home's files, idempotency, the home-file secret-free invariants
-and the settings/mcp upsert boundaries, and dry-runs the launcher to assert the
-permission table, optional mode layer and speech extension are mounted in order. Scratch output
-lands in `tmp/` (gitignored).
+No network, no TTY and no model call are needed. The smoke script exercises the rule
+table through the engine and checks prepare-home's files, idempotence, secret-free
+invariants, sandbox defaults and MCP ownership. The focused suites cover home settings,
+backups, deterministic link reconciliation, conflicts, broken/unknown links, capability
+ordering, fail-loud missing prerequisites, permission-off behavior and the launcher's
+exact final argv through a fake `pi`. Launcher cases require `zsh` and run in isolated
+fixtures under `tmp/` (gitignored) with synthetic configuration. The real-runtime smoke
+is recorded in the migration ticket rather than run by the default suite.
 
-The diagnostic and speech tests are separate:
-
-```sh
-node --test test/check-installation.test.mjs test/deepseek-speech.test.mjs test/windows-launcher.test.mjs
-```
-
-The Windows tests are skipped when `pwsh` is unavailable; skipped is not passed.
-
-The GrsAI image suite is also offline and separate:
-
-```sh
-node --test test/image-generation.test.mjs
-```
-
-It uses synthetic image bytes and a recording mock transport; no API key or live
-request is needed. The isolated launcher case requires `zsh`.
+The legacy speech, GrsAI, apps and services suites remain separate experimental
+artifacts. They are not acceptance evidence for the target launcher and are scheduled
+for retirement with their entries.
 
 Application integration suites are offline as well:
 

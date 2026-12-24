@@ -1,18 +1,7 @@
 #!/usr/bin/env node
-/**
- * pi-agent smoke tests — the two things a launch depends on and that are cheap
- * to check without a TTY, a network or a model:
- *
- *   1. the rule table compiles and decides the cases the policy is about
- *   2. prepare-home writes the three home files, idempotently, without ever
- *      putting a secret on disk, and only inside the keys the launcher owns
- *
- * Run: node test/smoke.mjs
- * Scratch lives under tmp/ (gitignored); nothing outside the repo is touched.
- */
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -26,7 +15,6 @@ function check(ok, label, detail = "") {
 	console.log(`${ok ? "ok  " : "FAIL"} ${label}${detail ? ` — ${detail}` : ""}`);
 }
 
-// ── 1. the rule table ──────────────────────────────────────────────────────
 console.log("# rules");
 const ruleSet = parseRules(JSON.parse(readFileSync(join(ROOT, "assets/permission-rules.json"), "utf8")));
 check(ruleSet.rules.length === 6, "table compiles", `${ruleSet.rules.length} rules`);
@@ -64,18 +52,24 @@ for (const [tool, input, expected] of cases) {
 	);
 }
 
-// ── 2. prepare-home ────────────────────────────────────────────────────────
 console.log("# prepare-home");
-const home = join(ROOT, "tmp/smoke-home");
+mkdirSync(join(ROOT, "tmp"), { recursive: true });
+const fixture = mkdtempSync(join(ROOT, "tmp/smoke-home-"));
+const home = join(fixture, "home");
+const backups = join(fixture, "backups");
 mkdirSync(home, { recursive: true });
-const TOKEN = "smoke-secret-token-value";
-const TAVILY = "smoke-tavily-key-value";
+const TOKEN = "synthetic-smoke-route-value";
+const TAVILY = "synthetic-smoke-tavily-value";
 const baseEnv = {
-	...process.env,
+	PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+	HOME: fixture,
 	PIA_AGENT_DIR: home,
+	PIA_HOME_NAME: "pi-agent",
+	PIA_BACKUP_DIR: backups,
+	PIA_AUTH_TOKEN: TOKEN,
 	PIA_BASE_URL: "http://127.0.0.1:18650/v1",
 	PIA_PROTOCOL: "openai-completions",
-	PIA_MODEL: "smoke-model",
+	PIA_MODEL: "synthetic-smoke-model",
 	PIA_CONTEXT_WINDOW: "1000000",
 	PIA_PROJECT_TRUST: "never",
 	PIA_TAVILY: "on",
@@ -88,26 +82,27 @@ const run = (extra = {}) =>
 			env: { ...baseEnv, ...extra },
 		}),
 	);
+const stateByFile = (summary) => Object.fromEntries(summary.files.map((entry) => [entry.file, entry.state]));
 
 const first = run();
-// Scratch under tmp/ survives between runs, so the first run may report
-// "unchanged"; what matters is that all three files are accounted for.
 check(
-	first.files.length === 3,
-	"first run reports three files",
-	first.files.map((f) => `${f.file}:${f.state}`).join(" "),
+	isDeepStrictEqual(stateByFile(first), { models: "created", settings: "created", mcp: "created" }),
+	"first run creates models, settings and mcp",
+	first.files.map((entry) => `${entry.file}:${entry.state}`).join(" "),
 );
+const drafts = join(home, "pi-plan-mode/drafts");
+check(existsSync(drafts) && statSync(drafts).isDirectory(), "drafts directory exists");
 const second = run();
 check(
-	second.files.every((f) => f.state === "unchanged"),
+	second.files.every((entry) => entry.state === "unchanged"),
 	"second run changes nothing",
-	second.files.map((f) => `${f.file}:${f.state}`).join(" "),
+	second.files.map((entry) => `${entry.file}:${entry.state}`).join(" "),
 );
 
 const models = JSON.parse(readFileSync(join(home, "models.json"), "utf8"));
 const provider = models.providers["pi-agent"];
 check(provider?.api === "openai-completions", "models.json carries the protocol");
-check(provider?.models?.[0]?.id === "smoke-model", "models.json carries the model id");
+check(provider?.models?.[0]?.id === "synthetic-smoke-model", "models.json carries the model id");
 check(provider?.models?.[0]?.contextWindow === 1000000, "models.json carries the context window");
 check(isDeepStrictEqual(provider?.models?.[0]?.input, ["text", "image"]), "models.json defaults to text+image input");
 check(provider?.apiKey === "$PIA_AUTH_TOKEN", "apiKey stores the variable name");
@@ -115,6 +110,14 @@ check(provider?.apiKey === "$PIA_AUTH_TOKEN", "apiKey stores the variable name")
 const settings = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
 check(settings.defaultProvider === "pi-agent", "settings pins the provider");
 check(settings.defaultProjectTrust === "never", "settings pins project trust");
+check(
+	isDeepStrictEqual(settings.extensionSettings?.["pi-sandbox"], {
+		mode: "workspace-write",
+		extraWritableDirs: [drafts],
+	}),
+	"settings default sandbox to workspace-write with only the drafts root added",
+);
+check(existsSync(join(home, "keybindings.json")) === false, "prepare-home writes no keybindings");
 
 const mcp = JSON.parse(readFileSync(join(home, "mcp.json"), "utf8"));
 check(mcp.mcpServers?.tavily?.url === "https://mcp.tavily.com/mcp/", "mcp.json keeps the key out of the url");
@@ -122,17 +125,14 @@ check(
 	mcp.mcpServers?.tavily?.headers?.Authorization === "Bearer ${TAVILY_API_KEY}",
 	"mcp.json interpolates the key in a header",
 );
-
-// The invariant the design leans on: neither secret is ever written.
 const onDisk = ["models.json", "settings.json", "mcp.json"]
 	.map((name) => readFileSync(join(home, name), "utf8"))
 	.join("\n");
 check(!onDisk.includes(TOKEN), "no auth token on disk");
 check(!onDisk.includes(TAVILY), "no tavily key on disk");
 
-// Text-only upstreams can say so.
 const textOnly = run({ PIA_INPUT: "text" });
-check(textOnly.files.some((f) => f.state === "updated"), "PIA_INPUT=text rewrites models.json");
+check(stateByFile(textOnly).models === "updated", "PIA_INPUT=text rewrites models.json");
 check(
 	isDeepStrictEqual(
 		JSON.parse(readFileSync(join(home, "models.json"), "utf8")).providers["pi-agent"].models[0].input,
@@ -142,13 +142,11 @@ check(
 );
 run();
 
-// A user preference next to our three keys must survive the upsert.
 const settingsPath = join(home, "settings.json");
 writeFileSync(settingsPath, JSON.stringify({ ...settings, theme: "user-theme" }, null, 2));
 run();
 check(JSON.parse(readFileSync(settingsPath, "utf8")).theme === "user-theme", "unrelated settings survive");
 
-// A corrupt shared file is replaced, not spread into nonsense.
 writeFileSync(join(home, "mcp.json"), "[1, 2, 3]");
 run();
 check(
@@ -156,10 +154,15 @@ check(
 	"a non-object mcp.json is rebuilt",
 );
 
-// PIA_TAVILY=off removes only the row this launcher owns.
 run({ PIA_TAVILY: "off" });
 const afterOff = JSON.parse(readFileSync(join(home, "mcp.json"), "utf8"));
 check(afterOff.mcpServers === undefined, "PIA_TAVILY=off leaves no mcpServers");
+
+const disabledHome = join(fixture, "tavily-disabled-home");
+mkdirSync(disabledHome, { recursive: true });
+const disabledSummary = run({ PIA_AGENT_DIR: disabledHome, PIA_HOME_NAME: "pi-blender", PIA_TAVILY: "off" });
+check(stateByFile(disabledSummary).mcp === "untouched", "a home with Tavily disabled leaves absent MCP untouched");
+check(existsSync(join(disabledHome, "mcp.json")) === false, "a home with Tavily disabled gets no MCP file");
 
 console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

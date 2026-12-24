@@ -1,6 +1,6 @@
 # Full DSH migration map
 
-Status: alignment complete; specification and 26-ticket implementation plan authored; implementation not started. Ticket 01 is the current frontier; all other tickets are blocked or waiting on predecessors.
+Status: alignment complete; ticket 02 is delivered and resolved. Ticket 01's pinned artifacts are committed at `d485d96`, but its issue record still says `ready-for-agent`; that bookkeeping discrepancy is not treated as a resolved ticket here. Remaining tickets stay blocked or waiting on predecessors.
 
 ## Decision gate
 
@@ -30,7 +30,7 @@ Status: alignment complete; specification and 26-ticket implementation plan auth
 
 ## Frontier
 
-`01-pinned-pi-sources-and-dependency-bootstrap` is unblocked and `ready-for-agent`. Nothing has been claimed or implemented. Tickets 02-25 are `needs-info` only because their listed blockers are unresolved; promote a dependent to `ready-for-agent` when every listed predecessor is resolved and no other information is missing.
+`02-deterministic-home-mount-and-default-home` is `resolved` with the evidence recorded in its issue. Its delivered slice is the zsh launcher, deterministic shared mount, default `pi-agent` home preparation and offline runtime preparation on macOS; other platforms remain unverified as recorded there. Ticket 03 still lists only 01, and ticket 04 lists 01 and 02: 02's edge is now satisfied, but both still depend on 01. Because 01's record has not been reconciled with its committed artifacts, no dependent is promoted here; the next maintainer action is to reconcile 01, then claim 03 or 04. Tickets 05-25 remain blocked on their listed predecessors.
 
 | Tickets | Workstream | Blocking summary |
 |---|---|---|
@@ -79,9 +79,9 @@ Out of migration: `dsh-stop`, `dsh-pi-tui-build`, DSH daemon/Host sharing, impor
 
 | Reference surface | In scope | Governing decision | Evidence state |
 |---|---|---|---|
-| Shared launcher, home selection, prepare-home, mount order | yes | ADR-0009, 0015, 0017, 0018 | not yet implemented or accepted |
-| Built-in permission rules, plan mode, workspace-write | yes as shared plumbing | ADR-0014 | existing focused hook test is foundation evidence only; integration acceptance pending |
-| Native Unity and Photocraft MCP, Tavily per-home row | yes | ADR-0018 | pending |
+| Shared launcher, home selection, prepare-home, mount order | yes | ADR-0009, 0015, 0017, 0018 | ticket 02 delivered: supported and tested on macOS for the default home, explicit order, reconciliation, dry-run and fail-loud; Linux, WSL2 and native Windows not yet verified |
+| Built-in permission rules, plan mode, workspace-write | yes as shared plumbing | ADR-0014 | ticket 02: macOS offline real-pi smoke observed the rule hook deny a read, `/plan` and `/permission` extension commands loaded, and `workspace-write` settings prepared; other platforms not yet verified |
+| Native Unity and Photocraft MCP, Tavily per-home row | yes | ADR-0018 | ticket 02 delivers the optional per-home Tavily row and writes no other capability row; native Unity and Photocraft rows remain pending ticket 05 |
 | Copied reference CLI helpers, `ai-bridge`, `magpie`, `photocraft-cli`, `ma` | yes | ADR-0010, 0011 | pending |
 | `pi-upgrade` phases and flags | yes | ADR-0011 | pending |
 | Blender six tools, 239 ops, addon, skill, jobs, virtual GUI | yes with explicit DSH-only UI exclusion | ADR-0020 | pending; Win/Linux virtual GUI unverified on this host |
@@ -93,7 +93,9 @@ Out of migration: `dsh-stop`, `dsh-pi-tui-build`, DSH daemon/Host sharing, impor
 
 ## Evidence ledger
 
-No full-migration acceptance evidence exists yet. Do not cite the historical replacement tickets as completion. When implementation starts, each resolved ticket records exact commands, fixture isolation, prerequisites, raw counts and per-platform state.
+No full-migration acceptance evidence exists yet. Do not cite the historical replacement tickets as completion. Each resolved ticket records exact commands, fixture isolation, prerequisites, raw counts and per-platform state.
+
+- **Ticket 02, 2026-12-24:** macOS arm64, pi 1.7.0, Node v26.15.0, zsh 5.9, `tsc` 6.0.2. Focused mount/home/hook suites: 45 passed, 0 failed. Smoke: 46 checks passed, 0 failed. Rule engine: 41 passed. Related Tavily/pinned-dependency/dispatch suites: 30 passed. Real-pi offline smoke: RPC `get_commands` exposed `/plan` and `/permission` from the managed links; a loopback synthetic model probe observed `read` blocked with `[rule no-secret-read]`. Fixtures were isolated under `tmp/` with synthetic configuration and no real credentials. Docker Linux, WSL2 and native Windows were not run and remain not yet verified. Full details and gaps are in [issue 02](issues/02-deterministic-home-mount-and-default-home.md#answer).
 
 ## Platform policy
 
@@ -106,4 +108,4 @@ No full-migration acceptance evidence exists yet. Do not cite the historical rep
 
 ## Next step
 
-Cut implementation tickets from the specification, recording each ticket's outcome, verification and blockers in `issues/NN-<slug>.md`; then claim the lowest unblocked ready ticket.
+Reconcile ticket 01's completion record with its already committed artifacts, then claim the next eligible ticket (03, or 04 once 01 is recorded resolved). Continue recording each ticket's outcome, verification and blockers in `issues/NN-<slug>.md`.

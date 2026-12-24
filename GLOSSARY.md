@@ -9,7 +9,7 @@ invent a synonym.
 
 | Term | Meaning | Don't call it |
 |---|---|---|
-| **launcher** | The shared platform entry that reads `.env`, prepares the selected home, mounts that home's extensions and starts `pi`: `bin/pi-agent` for zsh platforms and `bin/pi-agent.ps1` for the experimental native Windows path. | wrapper, starter, bootstrap |
+| **launcher** | The shared platform entry that reads `.env`, validates shared plumbing, reconciles the selected home's managed extension links, prepares the home and starts `pi`: `bin/pi-agent` for the delivered zsh path. `bin/pi-agent.ps1` is a legacy experimental entry not yet updated to this mount. | wrapper, starter, bootstrap |
 | **home** | The agent directory `pi-home/<name>` holding its state and owning that context's extension and tool set. Selected by the first bare argument or `PIA_HOME_NAME`; always repo-local. A home is a capability composition unit, not only a state directory. | profile, config dir, workspace |
 | **home name** | The `<name>` in `pi-home/<name>`; the migrated homes are `pi-agent`, `pi-blender`, `pi-jailbreak`, `pi-photocraft`, `pi-sillytavern` and `pi-unity`. The default `pi-agent` maps the reference `dsh-agent` home. Validated (no `/`, no leading `-`) before any path is built. | profile name |
 | **workspace** | `PIA_WORKSPACE` — the directory the launcher `cd`s into before writing anything and the cwd pi boots in. Not the home. | project dir |
@@ -56,11 +56,11 @@ invent a synonym.
 
 | Term | Meaning | Don't call it |
 |---|---|---|
-| **prepare-home** | `assets/prepare-home.mjs`, run on every boot: rewrites `models.json` whole, upserts exactly three keys in `settings.json`, and upserts only the selected home's native MCP rows (Tavily when enabled; Unity only for `pi-unity`; Photocraft only for `pi-photocraft`) while preserving other servers and user preferences. | generator, bootstrap script |
+| **prepare-home** | `assets/prepare-home.mjs`, run on every boot: creates or tightens the private plan directories, rewrites `models.json` whole, upserts the route/trust keys and owned `pi-sandbox` settings in `settings.json`, and upserts only the selected home's native MCP rows while preserving other servers and user preferences. Every home owns the optional `tavily` row; Unity, Photocraft and other capability rows are added only by their capability tickets. | generator, bootstrap script |
 | **native MCP entry** | A per-home `mcp.json` row in `mcpServers` read by pi itself; its tools appear as `mcp__<server>__<tool>`. Unity is the HTTP `unityMCP` entry at `http://localhost:18080/mcp`; Photocraft is the stdio `photocraft` entry using the pinned CLI and automation root; Tavily is the per-home, opt-outable `tavily` entry. Native MCP tools are outside the pi-sandbox `bash`/`write`/`edit` fence and are not loaded by default in plan mode; `/plan tools` must select them explicitly. | custom tool slice, plugin |
-| **owned keys** | The only keys the launcher may write: `defaultProvider`, `defaultModel`, `defaultProjectTrust`. Everything else in `settings.json` is left untouched. | managed keys |
+| **owned keys** | The only `settings.json` keys the launcher may write: `defaultProvider`, `defaultModel`, `defaultProjectTrust`, and `extensionSettings.pi-sandbox.mode` / `extraWritableDirs`. Other `pi-sandbox` keys, other extension settings and every unrelated preference are left untouched. | managed keys |
 | **secret-free home** | The invariant that generated files carry variable *names* (`$PIA_AUTH_TOKEN`, `${TAVILY_API_KEY}`), never values; `.env` stays 0600 and gitignored. | redaction |
-| **backup** | The timestamped copy under `backups/` written before prepare-home replaces `models.json` or an `AGENTS.md` that is a real file. | snapshot |
+| **backup** | The timestamped copy under `backups/` written before prepare-home replaces a changed shared home file, before the launcher replaces a real `AGENTS.md`, or before extension reconciliation moves a conflicting real file or directory out of a managed link path. | snapshot |
 | **owned purge snapshot** | A marked snapshot created by purge inside `pi-home/pi-jailbreak` before it rewrites state it owns. Revert, usage and confirmed prune act only on these snapshots; deletion uses OS trash. | host patch backup, arbitrary user backup |
 | **trash** | `bin/trash` — the only deletion path (AGENTS.md A2). A `deny` rule refuses `rm`/`Remove-Item` at the tool boundary instead of a PATH shim. | rm, delete |
 

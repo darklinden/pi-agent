@@ -1,0 +1,688 @@
+#!/usr/bin/env node
+
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	readlinkSync,
+	realpathSync,
+	renameSync,
+	statSync,
+	symlinkSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const scriptPath = fileURLToPath(import.meta.url);
+const projectRoot = dirname(dirname(scriptPath));
+
+const SHARED_EXTENSIONS = [
+	{
+		id: "permission",
+		role: "permission",
+		linkName: "00-pi-permission.ts",
+		source: "assets/pi-permission.ts",
+	},
+	{
+		id: "plan-mode",
+		role: "plan-mode",
+		linkName: "10-pi-plan-mode.ts",
+		source: "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts",
+	},
+	{
+		id: "sandbox",
+		role: "sandbox",
+		linkName: "20-pi-sandbox.ts",
+		source: "third-party/yandy-pi-packages/pi-sandbox/index.ts",
+	},
+];
+
+const ROLE_ORDER = {
+	permission: 0,
+	"plan-mode": 1,
+	sandbox: 2,
+	capability: 3,
+};
+
+const PLAN_RUNTIME_DEPS = ["diff", "highlight.js", "grok-mermaid"];
+
+let temporaryCounter = 0;
+
+export class HomeExtensionError extends Error {
+	constructor(code, message) {
+		super(message);
+		this.name = "HomeExtensionError";
+		this.code = code;
+	}
+}
+
+function fail(code, message) {
+	throw new HomeExtensionError(code, message);
+}
+
+function lstatOrNull(path) {
+	try {
+		return lstatSync(path);
+	} catch (error) {
+		if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+		throw error;
+	}
+}
+
+function repositoryRelative(root, value, label) {
+	if (typeof value !== "string" || value.length === 0 || isAbsolute(value) || /^[A-Za-z]:[\\/]/.test(value)) {
+		fail("invalid_source", `${label} must be a repository-relative path`);
+	}
+	const parts = value.split("/");
+	if (parts.some((part) => part === "" || part === "." || part === ".." || part.includes("\\"))) {
+		fail("invalid_source", `${label} contains an unsafe path segment`);
+	}
+	const source = resolve(root, value);
+	const prefix = `${resolve(root)}${sep}`;
+	if (!source.startsWith(prefix)) fail("invalid_source", `${label} escapes the repository root`);
+	return source;
+}
+
+function validLinkName(value, label) {
+	if (
+		typeof value !== "string" ||
+		value.length === 0 ||
+		basename(value) !== value ||
+		value === "." ||
+		value === ".." ||
+		value.includes("\\") ||
+		!/^[A-Za-z0-9._-]+$/.test(value)
+	) {
+		fail("invalid_source", `${label} must be a plain file name`);
+	}
+	return value;
+}
+
+function validHomeName(value) {
+	if (
+		typeof value !== "string" ||
+		value.length === 0 ||
+		value.startsWith("-") ||
+		value.startsWith(".") ||
+		!/^[A-Za-z0-9._-]+$/.test(value)
+	) {
+		fail("invalid_home", "home name must use letters, digits, '.', '_' or '-' and must not start with '.' or '-'");
+	}
+	return value;
+}
+
+export function extensionEntries(options = {}) {
+	const root = resolve(options.root ?? projectRoot);
+	const capabilities = options.capabilities ?? [];
+	const entries = [];
+	for (const spec of SHARED_EXTENSIONS) {
+		entries.push({
+			id: spec.id,
+			role: spec.role,
+			linkName: validLinkName(spec.linkName, `${spec.id} link name`),
+			relativeSource: spec.source,
+			sourcePath: repositoryRelative(root, spec.source, `${spec.id} source`),
+		});
+	}
+	for (const [index, capability] of capabilities.entries()) {
+		if (!capability || typeof capability !== "object") {
+			fail("invalid_source", `capability ${index} must be an object`);
+		}
+		const id = capability.id ?? `capability-${index}`;
+		entries.push({
+			id: String(id),
+			role: "capability",
+			linkName: validLinkName(capability.linkName, `${id} link name`),
+			relativeSource: String(capability.source ?? ""),
+			sourcePath: repositoryRelative(root, capability.source, `${id} source`),
+		});
+	}
+	const names = new Set();
+	const ids = new Set();
+	for (const entry of entries) {
+		if (names.has(entry.linkName)) fail("invalid_source", `duplicate managed extension link ${entry.linkName}`);
+		if (ids.has(entry.id)) fail("invalid_source", `duplicate managed extension id ${entry.id}`);
+		names.add(entry.linkName);
+		ids.add(entry.id);
+	}
+	return entries.sort(compareEntries);
+}
+
+function compareEntries(left, right) {
+	const role = ROLE_ORDER[left.role] - ROLE_ORDER[right.role];
+	if (role !== 0) return role;
+	return left.linkName < right.linkName ? -1 : left.linkName > right.linkName ? 1 : 0;
+}
+
+function requireRegularFile(path, label, errors) {
+	if (!existsSync(path)) {
+		errors.push(`missing ${label}: ${path}`);
+		return false;
+	}
+	let stat;
+	try {
+		stat = statSync(path);
+	} catch (error) {
+		errors.push(`unreadable ${label}: ${path} (${error.message})`);
+		return false;
+	}
+	if (!stat.isFile()) {
+		errors.push(`${label} is not a regular file: ${path}`);
+		return false;
+	}
+	return true;
+}
+
+function requireDirectory(path, label, errors) {
+	if (!existsSync(path)) {
+		errors.push(`missing ${label}: ${path}`);
+		return false;
+	}
+	let stat;
+	try {
+		stat = statSync(path);
+	} catch (error) {
+		errors.push(`unreadable ${label}: ${path} (${error.message})`);
+		return false;
+	}
+	if (!stat.isDirectory()) {
+		errors.push(`${label} is not a directory: ${path}`);
+		return false;
+	}
+	return true;
+}
+
+function collectRuntimeTargets(value, targets) {
+	if (typeof value === "string") {
+		targets.push(value);
+		return;
+	}
+	if (!value || typeof value !== "object") return;
+	for (const [condition, target] of Object.entries(value)) {
+		if (condition === "types") continue;
+		if (condition === "import" || condition === "default" || condition === "require" || condition === "node") {
+			collectRuntimeTargets(target, targets);
+		}
+	}
+}
+
+function runtimeTargetsFromManifest(manifest, rootOnly = false) {
+	const targets = [];
+	const exported = manifest?.exports;
+	if (typeof exported === "string") {
+		collectRuntimeTargets(exported, targets);
+	} else if (exported && typeof exported === "object") {
+		if (Object.hasOwn(exported, ".")) {
+			collectRuntimeTargets(exported["."], targets);
+		} else if (!rootOnly) {
+			for (const [subpath, target] of Object.entries(exported)) {
+				if (subpath !== "./package.json") collectRuntimeTargets(target, targets);
+			}
+		}
+	}
+	if (rootOnly && targets.length === 0) {
+		for (const field of ["main", "module"]) {
+			if (typeof manifest?.[field] === "string") targets.push(manifest[field]);
+		}
+	}
+	return [...new Set(targets)];
+}
+
+function requireManifestRuntimeTargets(packageDir, manifestPath, label, errors, rootOnly = false) {
+	if (!requireRegularFile(manifestPath, `${label} manifest`, errors)) return;
+	let manifest;
+	try {
+		manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+	} catch (error) {
+		errors.push(`unreadable ${label} manifest: ${error.message}`);
+		return;
+	}
+	const targets = runtimeTargetsFromManifest(manifest, rootOnly);
+	if (targets.length === 0) {
+		errors.push(`${label} manifest exposes no runtime entry`);
+		return;
+	}
+	for (const target of targets) {
+		requireRegularFile(join(packageDir, target), `${label} runtime ${target}`, errors);
+	}
+}
+
+function verifySameDirectory(linkPath, expectedPath, label, errors) {
+	if (!existsSync(linkPath)) return;
+	let actual;
+	let expected;
+	try {
+		actual = realpathSync(linkPath);
+		expected = realpathSync(expectedPath);
+	} catch (error) {
+		errors.push(`unusable ${label}: ${error.message}`);
+		return;
+	}
+	if (actual !== expected) errors.push(`${label} resolves to ${actual}, expected ${expected}`);
+}
+
+function configuredPath(root, value, fallback, cwd = process.cwd()) {
+	const trimmed = typeof value === "string" ? value.trim() : "";
+	if (!trimmed) return join(root, fallback);
+	return isAbsolute(trimmed) ? resolve(trimmed) : resolve(cwd, trimmed);
+}
+
+export function validateSharedPlumbing(options = {}) {
+	const root = resolve(options.root ?? projectRoot);
+	const env = options.env ?? process.env;
+	const platform = options.platform ?? process.platform;
+	const arch = options.arch ?? process.arch;
+	const entries = options.entries ?? extensionEntries({ root });
+	const errors = [];
+	for (const entry of entries) {
+		if (entry.role === "capability") {
+			requireRegularFile(entry.sourcePath, `capability extension ${entry.id}`, errors);
+			continue;
+		}
+		requireRegularFile(entry.sourcePath, `${entry.role} extension`, errors);
+		if (entry.role === "permission") {
+			const rules = configuredPath(root, env.PIA_PERMISSION_RULES, "assets/permission-rules.json");
+			const defaultEngine = join(root, "third-party/pi-permission-rules/lib/rules.js");
+			const engine = configuredPath(
+				root,
+				env.PIA_PERMISSION_ENGINE,
+				"third-party/pi-permission-rules/lib/rules.js",
+			);
+			requireRegularFile(rules, "permission rule table", errors);
+			if (requireRegularFile(engine, "permission rule engine", errors) && resolve(engine) === resolve(defaultEngine)) {
+				for (const moduleName of ["surfaces.js", "shell.js"]) {
+					requireRegularFile(join(dirname(engine), moduleName), `permission rule engine module ${moduleName}`, errors);
+				}
+			}
+		}
+		if (entry.role === "plan-mode") {
+			const planDir = join(root, "third-party/narumiruna-pi-extensions/packages/pi-plan-mode");
+			const kitDir = join(root, "third-party/narumiruna-pi-extensions/packages/pi-tui-kit");
+			const kitLink = join(planDir, "node_modules/@narumitw/pi-tui-kit");
+			if (requireDirectory(kitLink, "plan mode workspace dependency @narumitw/pi-tui-kit", errors)) {
+				verifySameDirectory(kitLink, kitDir, "plan mode workspace dependency @narumitw/pi-tui-kit", errors);
+			}
+			for (const dependency of PLAN_RUNTIME_DEPS) {
+				const path = join(kitDir, "node_modules", dependency);
+				if (requireDirectory(path, `plan mode runtime dependency ${dependency}`, errors)) {
+					requireManifestRuntimeTargets(
+						path,
+						join(path, "package.json"),
+						`plan mode runtime dependency ${dependency}`,
+						errors,
+						true,
+					);
+				}
+			}
+			const manifestPath = join(kitDir, "package.json");
+			if (requireRegularFile(manifestPath, "plan mode UI kit manifest", errors)) {
+				let manifest;
+				try {
+					manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+				} catch (error) {
+					errors.push(`unreadable plan mode UI kit manifest: ${error.message}`);
+				}
+				const targets = [];
+				if (manifest?.exports && typeof manifest.exports === "object") {
+					for (const target of Object.values(manifest.exports)) {
+						const importTarget = typeof target === "string" ? target : target?.import;
+						if (typeof importTarget === "string" && importTarget.startsWith("./dist/")) targets.push(importTarget);
+					}
+				}
+				if (targets.length === 0) errors.push("plan mode UI kit manifest exposes no runtime targets");
+				for (const target of targets) {
+					requireRegularFile(
+						join(kitDir, target),
+						`prepared plan mode runtime ${target} (run node assets/prepare-extension-runtime.mjs)`,
+						errors,
+					);
+				}
+			}
+		}
+		if (entry.role === "sandbox") {
+			if (platform !== "darwin" && platform !== "linux") {
+				errors.push(`pi-sandbox has no workspace confinement backend for platform ${platform}`);
+				continue;
+			}
+			const sandboxDir = join(root, "third-party/yandy-pi-packages/pi-sandbox");
+			const sharedDir = join(root, "third-party/yandy-pi-packages/pi-shared");
+			const sharedLink = join(sandboxDir, "node_modules/@yandy0725/pi-shared");
+			if (requireDirectory(sharedLink, "sandbox runtime dependency @yandy0725/pi-shared", errors)) {
+				verifySameDirectory(sharedLink, sharedDir, "sandbox runtime dependency @yandy0725/pi-shared", errors);
+				requireManifestRuntimeTargets(
+					sharedDir,
+					join(sharedDir, "package.json"),
+					"sandbox shared runtime @yandy0725/pi-shared",
+					errors,
+				);
+			}
+			const addonDir = join(sandboxDir, "node_modules/@deepseek-ai/node-addon-system");
+			if (requireDirectory(addonDir, "sandbox runtime dependency @deepseek-ai/node-addon-system", errors)) {
+				requireManifestRuntimeTargets(
+					addonDir,
+					join(addonDir, "package.json"),
+					"sandbox addon @deepseek-ai/node-addon-system",
+					errors,
+				);
+			}
+			const variantDir = join(
+				sandboxDir,
+				"node_modules/@deepseek-ai",
+				`node-addon-system-${platform}-${arch}`,
+			);
+			if (requireDirectory(variantDir, `sandbox native dependency for ${platform}-${arch}`, errors)) {
+				requireRegularFile(join(variantDir, "package.json"), "sandbox native package metadata", errors);
+				if (platform === "darwin") {
+					requireRegularFile(
+						join(variantDir, "bin/system.node"),
+						`sandbox native addon binary for ${platform}-${arch}`,
+						errors,
+					);
+				} else if (platform === "linux") {
+					requireRegularFile(
+						join(variantDir, "bin/landlock-run"),
+						`sandbox native launcher for ${platform}-${arch}`,
+						errors,
+					);
+					const libcBinaries = ["bin/glibc/system.node", "bin/musl/system.node"];
+					if (!libcBinaries.some((target) => existsSync(join(variantDir, target)))) {
+						errors.push(
+							`missing sandbox native addon binary for ${platform}-${arch}: expected one of ${libcBinaries.join(", ")} under ${variantDir}`,
+						);
+					}
+				}
+			}
+		}
+	}
+	if (errors.length > 0) {
+		fail(
+			"missing_shared_plumbing",
+			`shared plumbing or dependencies are incomplete; launch refused:\n  ${errors.join("\n  ")}`,
+		);
+	}
+}
+
+function resolves(path) {
+	try {
+		realpathSync(path);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function linkDestination(linkPath) {
+	const raw = readlinkSync(linkPath);
+	return isAbsolute(raw) ? resolve(raw) : resolve(dirname(linkPath), raw);
+}
+
+function normalizedReal(path) {
+	try {
+		return realpathSync(path);
+	} catch {
+		return resolve(path);
+	}
+}
+
+function sameLinkTarget(linkPath, sourcePath) {
+	return normalizedReal(linkPath) === normalizedReal(sourcePath) || linkDestination(linkPath) === resolve(sourcePath);
+}
+
+function backupDestination(backupsRoot, homeName, label, stamp = new Date().toISOString().replace(/[:.]/g, "-")) {
+	const directory = join(backupsRoot, "extensions", homeName);
+	let candidate = join(directory, `${stamp}-${label}`);
+	let suffix = 1;
+	while (lstatOrNull(candidate) !== null) {
+		candidate = join(directory, `${stamp}-${label}-${suffix}`);
+		suffix += 1;
+	}
+	return candidate;
+}
+
+function moveToBackup(path, destination) {
+	try {
+		mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
+		renameSync(path, destination);
+	} catch (error) {
+		fail("backup_failed", `could not back up ${path} to ${destination}: ${error.message}`);
+	}
+}
+
+function linkAtomically(sourcePath, destination, directory) {
+	const temporary = join(directory, `.${basename(destination)}.pi-link-${process.pid}-${temporaryCounter}`);
+	temporaryCounter += 1;
+	symlinkSync(sourcePath, temporary, "file");
+	renameSync(temporary, destination);
+}
+
+function ensureManagedDirectory(path) {
+	const stat = lstatOrNull(path);
+	if (stat === null) {
+		mkdirSync(path, { recursive: true, mode: 0o700 });
+		return;
+	}
+	if (stat.isSymbolicLink() || !stat.isDirectory()) {
+		fail("invalid_directory", `${path} must be a real directory, not a file or symlink`);
+	}
+}
+
+const CAPABILITY_LINK_NAME = /^(?:3\d|[4-9]\d)-[A-Za-z0-9][A-Za-z0-9._-]*\.ts$/;
+
+function discoveredCapability(root, linkPath) {
+	const linkName = basename(linkPath);
+	if (!CAPABILITY_LINK_NAME.test(linkName)) return null;
+	const destination = linkDestination(linkPath);
+	const repositoryRoot = resolve(root);
+	const prefix = `${repositoryRoot}${sep}`;
+	if (!destination.startsWith(prefix)) return null;
+	const relativeSource = relative(repositoryRoot, destination).split(sep).join("/");
+	if (!relativeSource.startsWith("assets/") && !relativeSource.startsWith("third-party/")) return null;
+	try {
+		if (!statSync(linkPath).isFile()) return null;
+	} catch {
+		return null;
+	}
+	return {
+		id: `capability:${linkName}`,
+		role: "capability",
+		linkName,
+		relativeSource,
+		sourcePath: destination,
+	};
+}
+
+export function reconcileHomeExtensions(options = {}) {
+	const root = resolve(options.root ?? projectRoot);
+	const agentDir = resolve(options.agentDir ?? fail("invalid_home", "an agent directory is required"));
+	const homeName = validHomeName(options.homeName ?? basename(agentDir));
+	const dryRun = Boolean(options.dryRun);
+	const backupsRoot = resolve(options.backupsRoot ?? join(root, "backups"));
+	const entries = extensionEntries({
+		root,
+		capabilities: options.capabilities,
+	});
+	validateSharedPlumbing({
+		root,
+		entries,
+		env: options.env ?? process.env,
+		platform: options.platform,
+		arch: options.arch,
+	});
+	const extensionsDir = join(agentDir, "extensions");
+	const desired = new Map(entries.map((entry) => [entry.linkName, entry]));
+	const actions = [];
+	const warnings = [];
+	const discovered = [];
+	const directoryStat = lstatOrNull(extensionsDir);
+	let directoryIsReal = directoryStat !== null && directoryStat.isDirectory() && !directoryStat.isSymbolicLink();
+	if (directoryStat !== null && !directoryIsReal) {
+		const backup = backupDestination(backupsRoot, homeName, "extensions");
+		warnings.push(`${extensionsDir} conflicts with the managed extensions directory; backed up to ${backup}`);
+		if (!dryRun) {
+			moveToBackup(extensionsDir, backup);
+			mkdirSync(extensionsDir, { recursive: true, mode: 0o700 });
+		}
+		actions.push({
+			entry: "extensions",
+			state: dryRun ? "planned-conflict-backed-up" : "conflict-backed-up",
+			backup,
+		});
+		if (!dryRun) directoryIsReal = true;
+	}
+	if (directoryIsReal) {
+		for (const name of readdirSync(extensionsDir).sort()) {
+			if (desired.has(name)) continue;
+			const path = join(extensionsDir, name);
+			const stat = lstatSync(path);
+			if (stat.isSymbolicLink()) {
+				if (!resolves(path)) fail("broken_link", `broken extension link ${path} -> ${readlinkSync(path)}`);
+				const capability = discoveredCapability(root, path);
+				if (capability) {
+					discovered.push(capability);
+					continue;
+				}
+				fail("unknown_link", `unknown extension link ${path} -> ${readlinkSync(path)}`);
+			}
+			warnings.push(`ignoring non-link extension entry not owned by this launcher: ${path}`);
+		}
+	}
+	entries.push(...discovered);
+	entries.sort(compareEntries);
+	const knownSources = new Set(entries.flatMap((entry) => [resolve(entry.sourcePath), normalizedReal(entry.sourcePath)]));
+	const planned = entries.map((entry) => {
+		const linkPath = join(extensionsDir, entry.linkName);
+		const stat = lstatOrNull(linkPath);
+		if (stat === null) return { entry, linkPath, state: "missing" };
+		if (stat.isSymbolicLink()) {
+			if (!resolves(linkPath)) {
+				fail("broken_link", `broken extension link ${linkPath} -> ${readlinkSync(linkPath)}`);
+			}
+			if (sameLinkTarget(linkPath, entry.sourcePath)) return { entry, linkPath, state: "unchanged" };
+			const destination = linkDestination(linkPath);
+			if (!knownSources.has(destination) && !knownSources.has(normalizedReal(linkPath))) {
+				fail("unknown_link", `unknown extension link ${linkPath} -> ${readlinkSync(linkPath)}`);
+			}
+			return { entry, linkPath, state: "updated" };
+		}
+		return { entry, linkPath, state: "conflict" };
+	});
+	if (!dryRun) {
+		mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+		ensureManagedDirectory(extensionsDir);
+	}
+	for (const item of planned) {
+		const { entry, linkPath, state } = item;
+		if (state === "unchanged") {
+			actions.push({ entry: entry.linkName, state: "unchanged", target: entry.sourcePath });
+			continue;
+		}
+		if (dryRun) {
+			actions.push({
+				entry: entry.linkName,
+				state: state === "missing" ? "planned-created" : state === "conflict" ? "planned-conflict-backed-up" : "planned-updated",
+				target: entry.sourcePath,
+			});
+			continue;
+		}
+		if (state === "conflict") {
+			const backup = backupDestination(backupsRoot, homeName, entry.linkName);
+			moveToBackup(linkPath, backup);
+			warnings.push(`${linkPath} conflicts with a managed extension link; backed up to ${backup}`);
+			linkAtomically(entry.sourcePath, linkPath, extensionsDir);
+			actions.push({
+				entry: entry.linkName,
+				state: "conflict-backed-up",
+				target: entry.sourcePath,
+				backup,
+			});
+			continue;
+		}
+		linkAtomically(entry.sourcePath, linkPath, extensionsDir);
+		actions.push({
+			entry: entry.linkName,
+			state: state === "missing" ? "created" : "updated",
+			target: entry.sourcePath,
+		});
+	}
+	return {
+		dryRun,
+		home: homeName,
+		agentDir,
+		extensionsDir,
+		extensions: entries
+			.filter((entry) => options.includePermission !== false || entry.role !== "permission")
+			.map((entry) => join(extensionsDir, entry.linkName)),
+		actions,
+		warnings,
+	};
+}
+
+const HELP = [
+	"Usage: home-extensions.mjs --root <repo> --agent-dir <home> --home <name> [options]",
+	"",
+	"Reconcile the selected home's managed extension symlinks and report",
+	"the explicit, permission-first extension order for bin/pi-agent.",
+	"",
+	"Options:",
+	"  --root <dir>       repository root",
+	"  --agent-dir <dir>  selected pi home",
+	"  --home <name>      validated home name",
+	"  --backups <dir>    conflict backup root (default: <root>/backups)",
+	"  --dry-run          inspect and plan without writing any file",
+	"  --permission-off   keep managing the hook link but omit it from the mounted order",
+	"  -h, --help         show this help",
+	"",
+].join("\n");
+
+function parseArguments(argv) {
+	const options = {
+		root: projectRoot,
+		agentDir: null,
+		homeName: null,
+		backupsRoot: null,
+		dryRun: false,
+		includePermission: true,
+		help: false,
+	};
+	const value = (index) => {
+		if (index + 1 >= argv.length) fail("usage", `${argv[index]} requires a value`);
+		return argv[index + 1];
+	};
+	for (let index = 0; index < argv.length; index += 1) {
+		const arg = argv[index];
+		if (arg === "-h" || arg === "--help") options.help = true;
+		else if (arg === "--dry-run") options.dryRun = true;
+		else if (arg === "--permission-off") options.includePermission = false;
+		else if (arg === "--root") options.root = resolve(value(index++));
+		else if (arg === "--agent-dir") options.agentDir = resolve(value(index++));
+		else if (arg === "--home") options.homeName = value(index++);
+		else if (arg === "--backups") options.backupsRoot = resolve(value(index++));
+		else fail("usage", `unknown argument: ${arg}`);
+	}
+	return options;
+}
+
+async function main(argv) {
+	try {
+		const options = parseArguments(argv);
+		if (options.help) {
+			process.stdout.write(HELP);
+			return 0;
+		}
+		if (!options.agentDir) fail("usage", "--agent-dir is required");
+		const result = reconcileHomeExtensions(options);
+		for (const warning of result.warnings) process.stderr.write(`home-extensions: WARNING - ${warning}\n`);
+		process.stdout.write(`${JSON.stringify(result)}\n`);
+		return 0;
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		process.stderr.write(`home-extensions: ${message}\n`);
+		return error instanceof HomeExtensionError && error.code === "usage" ? 2 : 1;
+	}
+}
+
+if (resolve(process.argv[1] ?? "") === resolve(scriptPath)) {
+	process.exitCode = await main(process.argv.slice(2));
+}
