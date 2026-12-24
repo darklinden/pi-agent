@@ -1,3 +1,24 @@
 [submodule "third-party/pi-permission-rules"]
 	path = third-party/pi-permission-rules
 	url = https://github.com/darklinden/pi-permission-rules
+[submodule "third-party/narumiruna-pi-extensions"]
+	path = third-party/narumiruna-pi-extensions
+	url = https://github.com/narumiruna/pi-extensions.git
+[submodule "third-party/yandy-pi-packages"]
+	path = third-party/yandy-pi-packages
+	url = https://github.com/yandy/pi-packages.git
+[submodule "third-party/ai-bridge"]
+	path = third-party/ai-bridge
+	url = https://github.com/darklinden/ai-bridge.git
+[submodule "third-party/micro-agent"]
+	path = third-party/micro-agent
+	url = https://github.com/darklinden/micro-agent.git
+[submodule "third-party/dsh-blender-plugin"]
+	path = third-party/dsh-blender-plugin
+	url = https://github.com/sixtysevenlf/dsh-blender-plugin.git
+[submodule "third-party/dsh-sillytavern-presets"]
+	path = third-party/dsh-sillytavern-presets
+	url = https://github.com/Xxsttb/dsh-sillytavern-presets.git
+[submodule "third-party/dsh-purge-community"]
+	path = third-party/dsh-purge-community
+	url = https://github.com/darklinden/dsh-purge-community.git

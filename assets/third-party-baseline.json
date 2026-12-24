@@ -1,0 +1,306 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-12-24",
+  "review": "docs/security/third-party-plugins.md",
+  "reviewSha256": "07a04bf828f255657056608b4485db56e4accddf015fdde71e6e5e4aac321d25",
+  "sources": [
+    {
+      "path": "third-party/narumiruna-pi-extensions",
+      "url": "https://github.com/narumiruna/pi-extensions.git",
+      "commit": "3c2f0cbb8a3f53fe6e40c572883b503f93a199d4",
+      "version": "@narumitw/pi-plan-mode@0.68.0",
+      "role": "pinned-pi-extension-source",
+      "license": "MIT",
+      "licensePath": "LICENSE"
+    },
+    {
+      "path": "third-party/yandy-pi-packages",
+      "url": "https://github.com/yandy/pi-packages.git",
+      "commit": "01176b6e412c6a75b4b344bed4a923f8eeed6ad3",
+      "version": "@yandy0725/pi-sandbox@2.2.0",
+      "role": "pinned-pi-extension-source",
+      "license": "MIT",
+      "licensePath": "LICENSE"
+    },
+    {
+      "path": "third-party/ai-bridge",
+      "url": "https://github.com/darklinden/ai-bridge.git",
+      "commit": "2873a11a714b7be5b136085ab683758cead29d85",
+      "version": "ai-bridge@0.1.0",
+      "role": "built-cli-source",
+      "license": "NOASSERTION",
+      "licensePath": null,
+      "lockfile": {
+        "path": "third-party/ai-bridge/Cargo.lock",
+        "sha256": "ba8bfbb61b42ad025591b0b20a8838cbbeb55000b878844b7d4eda3e3cfe22e0"
+      },
+      "notice": "No LICENSE file or package license field is present at the pinned commit; redistribution permission has not been documented by the source owner."
+    },
+    {
+      "path": "third-party/micro-agent",
+      "url": "https://github.com/darklinden/micro-agent.git",
+      "commit": "342c524fca7bfaf9fa2ade3d666f70b377359ccf",
+      "version": "ma@0.1.0",
+      "role": "built-cli-source",
+      "license": "NOASSERTION",
+      "licensePath": null,
+      "lockfile": {
+        "path": "third-party/micro-agent/Cargo.lock",
+        "sha256": "435530968412a1416478a42197b4b8a2510a213eedafca97533b15d780d89f35"
+      },
+      "notice": "No LICENSE file or package license field is present at the pinned commit; redistribution permission has not been documented by the source owner."
+    },
+    {
+      "path": "third-party/dsh-blender-plugin",
+      "url": "https://github.com/sixtysevenlf/dsh-blender-plugin.git",
+      "commit": "b56b892bdcc28e8e8798a30e985b9ecf8329ba6d",
+      "version": "dsh-blender-plugin@3.1.0-alpha.2",
+      "role": "dsh-reference-source",
+      "license": "BSD-3-Clause",
+      "licensePath": "LICENSE",
+      "notice": "Bundled blender/addon is GPL-3.0-or-later with a MIT upstream notice for blender-mcp; skills/blender-modeling carries separate LICENSE and NOTICE.md."
+    },
+    {
+      "path": "third-party/dsh-sillytavern-presets",
+      "url": "https://github.com/Xxsttb/dsh-sillytavern-presets.git",
+      "commit": "ee6edd916c005c92b180531e7d406dd4aef0335f",
+      "version": "dsh-sillytavern-presets@1.0.7",
+      "role": "dsh-reference-source",
+      "license": "MIT",
+      "licensePath": "LICENSE"
+    },
+    {
+      "path": "third-party/dsh-purge-community",
+      "url": "https://github.com/darklinden/dsh-purge-community.git",
+      "commit": "1ef536a6df80e09db1d488bc5b5dd37a0c36548c",
+      "version": "dsh-purge-community@1.8.22",
+      "role": "dsh-reference-source",
+      "license": "MIT",
+      "licensePath": "LICENSE",
+      "notice": "NOTICE.md preserves the dsh-purge upstream attribution and references docs/redteam-upstream-LICENSE and docs/redteam-upstream-DISCLOSURE."
+    },
+    {
+      "path": "third-party/pi-permission-rules",
+      "url": "https://github.com/darklinden/pi-permission-rules",
+      "commit": "380f3a3150025d60a682b75d26a6414ca92a86c9",
+      "version": "@darklinden/pi-permission-rules@0.1.0",
+      "role": "rule-engine-source",
+      "license": "MIT",
+      "licensePath": "LICENSE"
+    }
+  ],
+  "installs": [
+    {
+      "id": "pi-plan-mode",
+      "package": {
+        "name": "@narumitw/pi-plan-mode",
+        "version": "0.68.0",
+        "manifest": "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/package.json"
+      },
+      "engine": {
+        "node": ">=24"
+      },
+      "lockfile": {
+        "path": "third-party/narumiruna-pi-extensions/package-lock.json",
+        "format": "npm-lockfile-v3",
+        "sha256": "fc0d2b86e2ecb143dcc883b8b9aef8479f8b551e2aed3ef85c8486c7f81d102d"
+      },
+      "roots": [
+        "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/node_modules",
+        "third-party/narumiruna-pi-extensions/packages/pi-tui-kit/node_modules"
+      ],
+      "artifacts": [
+        {
+          "name": "diff",
+          "version": "9.0.0",
+          "integrity": "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw==",
+          "installedTreeSha256": "0aa46d60fc2b6297918d055ee58e18f974c5db2c8c8b2feca66762896719366d",
+          "resolved": "https://registry.npmjs.org/diff/-/diff-9.0.0.tgz",
+          "license": "BSD-3-Clause",
+          "licenseFile": {
+            "path": "LICENSE",
+            "spdx": "BSD-3-Clause",
+            "sha256": "eda81a415869e67809f6a9f3fd6056062cb83a462118e07eec5e92b2e0c40ce9"
+          },
+          "engines": {
+            "node": ">=0.3.1"
+          },
+          "destination": "third-party/narumiruna-pi-extensions/packages/pi-tui-kit/node_modules/diff"
+        },
+        {
+          "name": "highlight.js",
+          "version": "11.13.0",
+          "integrity": "sha512-eyn4tCkC3kKevzvqd8cCxa2q32BRvWj9unB3+4X+2O1JYYuet+bOcKi5eSmnj/T4efffovvinVoYZa0qO/PgQw==",
+          "installedTreeSha256": "ad8885887cdcb3bcef50b213a1d74f45417f468f34e08e3edd732f23c446a35f",
+          "resolved": "https://registry.npmjs.org/highlight.js/-/highlight.js-11.13.0.tgz",
+          "license": "BSD-3-Clause",
+          "licenseFile": {
+            "path": "LICENSE",
+            "spdx": "BSD-3-Clause",
+            "sha256": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490"
+          },
+          "engines": {
+            "node": ">=20.0.0"
+          },
+          "destination": "third-party/narumiruna-pi-extensions/packages/pi-tui-kit/node_modules/highlight.js"
+        },
+        {
+          "name": "grok-mermaid",
+          "version": "0.2.3",
+          "integrity": "sha512-/4KopAbsjvuRP9MdPtlDjOHUmUVEohOX73JNcsWpzAtFxh+bq5+Dhb6gzvRieLDwIPQIR3/vy8V1NNTuz4Zsmg==",
+          "installedTreeSha256": "7bb8ab273efe1782738bbe3d521ed4ce47d19e3b4609e44b3316c8baf0c972ee",
+          "resolved": "https://registry.npmjs.org/grok-mermaid/-/grok-mermaid-0.2.3.tgz",
+          "license": "Apache-2.0",
+          "licenseFile": {
+            "path": "LICENSE",
+            "spdx": "Apache-2.0",
+            "sha256": "d7aefc12620699f8cebff08097f5ec76b984d1ab19d4f5f10608b916fa62ba2f"
+          },
+          "engines": {
+            "node": ">=18"
+          },
+          "destination": "third-party/narumiruna-pi-extensions/packages/pi-tui-kit/node_modules/grok-mermaid"
+        },
+        {
+          "name": "@narumitw/pi-tui-kit",
+          "version": "0.80.0",
+          "license": "MIT",
+          "source": "third-party/narumiruna-pi-extensions/packages/pi-tui-kit",
+          "link": "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/node_modules/@narumitw/pi-tui-kit"
+        }
+      ]
+    },
+    {
+      "id": "pi-sandbox",
+      "package": {
+        "name": "@yandy0725/pi-sandbox",
+        "version": "2.2.0",
+        "manifest": "third-party/yandy-pi-packages/pi-sandbox/package.json"
+      },
+      "engine": {
+        "node": ">=24"
+      },
+      "supportedPlatforms": [
+        "darwin",
+        "linux"
+      ],
+      "lockfile": {
+        "path": "third-party/yandy-pi-packages/pnpm-lock.yaml",
+        "format": "pnpm-lockfile-v9",
+        "sha256": "fc953e0e412876311e8617ef8103a2a87c846e8556090ff6d699ef19a6267960"
+      },
+      "roots": [
+        "third-party/yandy-pi-packages/pi-sandbox/node_modules"
+      ],
+      "platformGroup": [
+        "@deepseek-ai/node-addon-system-darwin-arm64",
+        "@deepseek-ai/node-addon-system-darwin-x64",
+        "@deepseek-ai/node-addon-system-linux-arm64",
+        "@deepseek-ai/node-addon-system-linux-x64"
+      ],
+      "artifacts": [
+        {
+          "name": "@deepseek-ai/node-addon-system",
+          "version": "0.1.2",
+          "integrity": "sha512-EFn8K+mXIXiw6s3rxX+cgp2hZTEAQdVIsURhrXnBxycSXvtQ1EQpsSVzoNKtKAQI0I0VqkEcVEjHzS/PeaGsvw==",
+          "installedTreeSha256": "970c8e405b1e758d7559f11744c7f4c474dc76406842c6e293011ed0fb8c7b64",
+          "resolved": "https://registry.npmjs.org/@deepseek-ai/node-addon-system/-/node-addon-system-0.1.2.tgz",
+          "license": "BSD-3-Clause",
+          "licenseFile": {
+            "path": "LICENSE",
+            "spdx": "MIT",
+            "sha256": "ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be"
+          },
+          "licenseNotice": "The package manifest declares BSD-3-Clause, but the shipped LICENSE text is MIT. Both records are preserved; this review does not resolve the upstream inconsistency.",
+          "engines": {
+            "node": ">=20"
+          },
+          "destination": "third-party/yandy-pi-packages/pi-sandbox/node_modules/@deepseek-ai/node-addon-system"
+        },
+        {
+          "name": "@deepseek-ai/node-addon-system-darwin-arm64",
+          "version": "0.1.2",
+          "integrity": "sha512-IR0cx8um19mLCZaJ+H5PLblKr6Eg3PWvVo8eTQBr/SwH2nh5tM9CD9/5fHweNS9Pjt15UdFlGqnvLSd/w+O6Rw==",
+          "installedTreeSha256": "20114cf6ab62c5852761f24da6b2ff18ede306fa8d435a1404170f32821cd537",
+          "resolved": "https://registry.npmjs.org/@deepseek-ai/node-addon-system-darwin-arm64/-/node-addon-system-darwin-arm64-0.1.2.tgz",
+          "license": "BSD-3-Clause",
+          "licenseFile": {
+            "path": "LICENSE",
+            "spdx": "BSD-3-Clause",
+            "sha256": "fed2134d7f6af959ff9fbf2c0a35ea747db10e21d1b5d2d1ac58be88ce43ad90"
+          },
+          "engines": {
+            "node": ">=20"
+          },
+          "os": "darwin",
+          "cpu": "arm64",
+          "destination": "third-party/yandy-pi-packages/pi-sandbox/node_modules/@deepseek-ai/node-addon-system-darwin-arm64"
+        },
+        {
+          "name": "@deepseek-ai/node-addon-system-darwin-x64",
+          "version": "0.1.2",
+          "integrity": "sha512-XDbmquNapk9aT28y4EKn9lbONVr9YNs1NM/GKH1Gi5gUhjOT9wgRaTv72FJdNaVIInbPAYbPoyn7/y+MzQMNNg==",
+          "installedTreeSha256": "e54ab99f09d89d8842586cba1e09d960575214ca8541a41973f698e8e2ba19e7",
+          "resolved": "https://registry.npmjs.org/@deepseek-ai/node-addon-system-darwin-x64/-/node-addon-system-darwin-x64-0.1.2.tgz",
+          "license": "BSD-3-Clause",
+          "licenseFile": {
+            "path": "LICENSE",
+            "spdx": "BSD-3-Clause",
+            "sha256": "fed2134d7f6af959ff9fbf2c0a35ea747db10e21d1b5d2d1ac58be88ce43ad90"
+          },
+          "engines": {
+            "node": ">=20"
+          },
+          "os": "darwin",
+          "cpu": "x64",
+          "destination": "third-party/yandy-pi-packages/pi-sandbox/node_modules/@deepseek-ai/node-addon-system-darwin-x64"
+        },
+        {
+          "name": "@deepseek-ai/node-addon-system-linux-arm64",
+          "version": "0.1.2",
+          "integrity": "sha512-Z/DQtqgEYzjBzb2ocHGjMzx51W7xDILkJKKj89nyErr8gZMNiLs+JNL1uKzJqc3VLZB+vYCPaHGyQ3oX6EzEmA==",
+          "installedTreeSha256": "3db73d6416763420e8cd8b9b41ae80a850a656bea55a138e7988e26e91cde7ad",
+          "resolved": "https://registry.npmjs.org/@deepseek-ai/node-addon-system-linux-arm64/-/node-addon-system-linux-arm64-0.1.2.tgz",
+          "license": "BSD-3-Clause",
+          "licenseFile": {
+            "path": "LICENSE",
+            "spdx": "BSD-3-Clause",
+            "sha256": "fed2134d7f6af959ff9fbf2c0a35ea747db10e21d1b5d2d1ac58be88ce43ad90"
+          },
+          "engines": {
+            "node": ">=20"
+          },
+          "os": "linux",
+          "cpu": "arm64",
+          "destination": "third-party/yandy-pi-packages/pi-sandbox/node_modules/@deepseek-ai/node-addon-system-linux-arm64"
+        },
+        {
+          "name": "@deepseek-ai/node-addon-system-linux-x64",
+          "version": "0.1.2",
+          "integrity": "sha512-S2aPVHvYCpNCppCFyNlooMYuTB7ucK5lvD9oXQQ42v5Z2s5AoaiCdjz9r2l+ED2rI5oS1x0cUZmKjJH2dxV0pg==",
+          "installedTreeSha256": "ddcd7a6f798d57ebbebff89a7272a7c3150dfd6d8be50f6be2ff855b540bb58d",
+          "resolved": "https://registry.npmjs.org/@deepseek-ai/node-addon-system-linux-x64/-/node-addon-system-linux-x64-0.1.2.tgz",
+          "license": "BSD-3-Clause",
+          "licenseFile": {
+            "path": "LICENSE",
+            "spdx": "BSD-3-Clause",
+            "sha256": "fed2134d7f6af959ff9fbf2c0a35ea747db10e21d1b5d2d1ac58be88ce43ad90"
+          },
+          "engines": {
+            "node": ">=20"
+          },
+          "os": "linux",
+          "cpu": "x64",
+          "destination": "third-party/yandy-pi-packages/pi-sandbox/node_modules/@deepseek-ai/node-addon-system-linux-x64"
+        },
+        {
+          "name": "@yandy0725/pi-shared",
+          "version": "0.0.0",
+          "license": "MIT",
+          "source": "third-party/yandy-pi-packages/pi-shared",
+          "link": "third-party/yandy-pi-packages/pi-sandbox/node_modules/@yandy0725/pi-shared"
+        }
+      ]
+    }
+  ]
+}
