@@ -15,7 +15,7 @@ esac
 SCRIPT_DIR="${SCRIPT_PATH:h}"
 ROOT="${SCRIPT_DIR:h}"
 
-HOMES_ROOT="${PIA_HOME_ROOT:-$ROOT/pi-home}"
+HOMES_ROOT="$ROOT/pi-home"
 HOMES_ROOT="${HOMES_ROOT:A}"
 BACKUP_ROOT="$ROOT/backups"
 PI_SPEC="@earendil-works/pi-coding-agent@latest"
@@ -33,7 +33,7 @@ DO_BUILD=1
 DO_PHOTOCRAFT=1
 DO_MAGPIE=1
 DO_HOME_LINKS=1
-DFAILED=0
+STEP_FAILED=0
 SUBMODULES_MOVED=0
 SUMMARY=()
 submodule_paths=()
@@ -96,9 +96,16 @@ hash_file() {
 }
 
 tool_checksum() {
-    local tool="$1" version="$2" manifest="$ROOT/assets/external-tools-baseline.json"
+    local tool="$1" version="$2" asset="$3" manifest="$ROOT/assets/external-tools-baseline.json"
     [ -f "$manifest" ] || return 1
-    node -e 'const fs=require("node:fs"); const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const t=m.tools&&m.tools[process.argv[2]]; const v=t&&t[process.argv[3]]; if(typeof v==="string"){process.stdout.write(v);process.exit(0)} process.exit(1)' "$manifest" "$tool" "$version" 2>/dev/null
+    node -e '
+const fs = require("node:fs");
+const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const entry = m.tools && m.tools[process.argv[2]] && m.tools[process.argv[2]][process.argv[3]];
+const value = typeof entry === "string" ? entry : entry && entry[process.argv[4]];
+if (typeof value !== "string") process.exit(1);
+process.stdout.write(value);
+' "$manifest" "$tool" "$version" "$asset" 2>/dev/null
 }
 
 pi_version() {
@@ -192,7 +199,7 @@ submodule_state() {
 check_submodules() {
     if ! command -v git >/dev/null 2>&1; then
         err "git is not on PATH; submodule state cannot be checked."
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     collect_submodules
@@ -213,7 +220,7 @@ check_submodules() {
 update_submodules() {
     if ! command -v git >/dev/null 2>&1; then
         err "git is not on PATH; submodules were not updated."
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     collect_submodules
@@ -233,7 +240,7 @@ update_submodules() {
         if [ -z "$status_line" ]; then
             warn "submodule $subpath is not registered in the index; skipping."
             failed=$((failed + 1))
-            DFAILED=1
+            STEP_FAILED=1
             continue
         fi
         case "$status_line" in
@@ -242,7 +249,7 @@ update_submodules() {
                 if ! git -C "$ROOT" submodule update --init --recursive -- "$subpath"; then
                     err "could not initialize submodule $subpath"
                     failed=$((failed + 1))
-                    DFAILED=1
+                    STEP_FAILED=1
                     continue
                 fi
                 ;;
@@ -250,7 +257,7 @@ update_submodules() {
         if [ ! -e "$sub/.git" ]; then
             err "submodule $subpath is still missing after init"
             failed=$((failed + 1))
-            DFAILED=1
+            STEP_FAILED=1
             continue
         fi
         if [ -f "$sub/.gitmodules" ]; then
@@ -261,14 +268,14 @@ update_submodules() {
             warn "could not inspect submodule $subpath; skipping."
             SUMMARY+=("submodule-status-failed $subpath")
             failed=$((failed + 1))
-            DFAILED=1
+            STEP_FAILED=1
             continue
         fi
         if [ -n "$dirty" ]; then
             warn "submodule $subpath has local changes; skipping the update."
             SUMMARY+=("submodule-dirty $subpath")
             skipped=$((skipped + 1))
-            DFAILED=1
+            STEP_FAILED=1
             continue
         fi
         old="$(git -C "$sub" rev-parse HEAD 2>/dev/null)" || old=""
@@ -277,7 +284,7 @@ update_submodules() {
             warn "submodule $subpath has no configured branch; skipping."
             SUMMARY+=("submodule-no-branch $subpath")
             skipped=$((skipped + 1))
-            DFAILED=1
+            STEP_FAILED=1
             continue
         fi
         current_branch="$(git -C "$sub" symbolic-ref --short -q HEAD 2>/dev/null)" || current_branch=""
@@ -285,35 +292,35 @@ update_submodules() {
             warn "submodule $subpath is on '$current_branch', not its configured '$configured'; skipping."
             SUMMARY+=("submodule-branch $subpath")
             skipped=$((skipped + 1))
-            DFAILED=1
+            STEP_FAILED=1
             continue
         fi
         if ! git -C "$sub" fetch --prune origin >/dev/null 2>&1; then
             warn "could not fetch submodule $subpath; skipping."
             SUMMARY+=("submodule-fetch-failed $subpath")
             failed=$((failed + 1))
-            DFAILED=1
+            STEP_FAILED=1
             continue
         fi
         if ! git -C "$sub" rev-parse --verify -q "refs/remotes/origin/$configured" >/dev/null 2>&1; then
             warn "submodule $subpath has no origin/$configured; skipping."
             SUMMARY+=("submodule-no-branch $subpath")
             skipped=$((skipped + 1))
-            DFAILED=1
+            STEP_FAILED=1
             continue
         fi
         if ! git -C "$sub" merge-base --is-ancestor HEAD "origin/$configured" 2>/dev/null; then
             warn "submodule $subpath is at a commit not on origin/$configured; skipping."
             SUMMARY+=("submodule-diverged $subpath")
             skipped=$((skipped + 1))
-            DFAILED=1
+            STEP_FAILED=1
             continue
         fi
         if ! git -C "$sub" merge --ff-only "origin/$configured" >/dev/null 2>&1; then
             warn "could not fast-forward submodule $subpath to origin/$configured; skipping."
             SUMMARY+=("submodule-diverged $subpath")
             skipped=$((skipped + 1))
-            DFAILED=1
+            STEP_FAILED=1
             continue
         fi
         new="$(git -C "$sub" rev-parse HEAD 2>/dev/null)" || new=""
@@ -339,13 +346,13 @@ install_dependencies() {
     if ! command -v node >/dev/null 2>&1; then
         err "node is not on PATH; pinned dependency install was skipped."
         SUMMARY+=("dependencies-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     if [ ! -f "$ROOT/assets/pinned-dependencies.mjs" ]; then
         err "missing $ROOT/assets/pinned-dependencies.mjs"
         SUMMARY+=("dependencies-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     if node "$ROOT/assets/pinned-dependencies.mjs" install --root "$ROOT"; then
@@ -354,7 +361,7 @@ install_dependencies() {
     fi
     err "pinned dependency install failed; previously installed dependencies are kept."
     SUMMARY+=("dependencies-failed")
-    DFAILED=1
+    STEP_FAILED=1
     return 1
 }
 
@@ -428,13 +435,13 @@ build_rust() {
     if [ ! -f "$sub/Cargo.toml" ]; then
         err "missing $sub/Cargo.toml — submodule not checked out?"
         SUMMARY+=("rust-failed $name")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     if ! command -v cargo >/dev/null 2>&1; then
         err "cargo not found (rustup.rs) — needed to build $name"
         SUMMARY+=("rust-failed $name")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     if ! write_rust_stamp "$stamp" "unknown"; then
@@ -445,19 +452,19 @@ build_rust() {
     if ! cargo build --release --manifest-path "$sub/Cargo.toml"; then
         err "cargo build failed for $name; the previous binary is kept."
         SUMMARY+=("rust-failed $name")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     if [ ! -f "$sub/target/release/$name" ]; then
         err "cargo reported success, but $sub/target/release/$name is missing."
         SUMMARY+=("rust-failed $name")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     if ! install -m 0755 "$sub/target/release/$name" "$bin"; then
         err "could not install $bin"
         SUMMARY+=("rust-failed $name")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     commit=$(git -C "$sub" rev-parse HEAD 2>/dev/null) || commit=""
@@ -476,7 +483,7 @@ build_rust() {
     else
         err "could not write the build stamp $stamp; the next run will rebuild."
         SUMMARY+=("rust-built $name (stamp write failed)")
-        DFAILED=1
+        STEP_FAILED=1
     fi
     print "  cleaning $sub/target"
     cargo clean --manifest-path "$sub/Cargo.toml" >/dev/null 2>&1 \
@@ -484,18 +491,28 @@ build_rust() {
     return 0
 }
 
-cleanup_photocraft_tmp() {
-    if [ -n "$PHOTOCRAFT_TMP" ] && [ -d "$PHOTOCRAFT_TMP" ]; then
+cleanup_tmp_dir() {
+    local dir="$1"
+    if [ -n "$dir" ] && [ -d "$dir" ]; then
         if [ -x "$ROOT/bin/trash" ]; then
-            if ! "$ROOT/bin/trash" "$PHOTOCRAFT_TMP" >/dev/null 2>&1; then
-                warn "could not move $PHOTOCRAFT_TMP to the trash; left under tmp/."
+            if ! "$ROOT/bin/trash" "$dir" >/dev/null 2>&1; then
+                warn "could not move $dir to the trash; left under tmp/."
             fi
         else
-            warn "bin/trash is missing; left $PHOTOCRAFT_TMP under tmp/."
+            warn "bin/trash is missing; left $dir under tmp/."
         fi
-        PHOTOCRAFT_TMP=""
     fi
     return 0
+}
+
+cleanup_photocraft_tmp() {
+    cleanup_tmp_dir "$PHOTOCRAFT_TMP"
+    PHOTOCRAFT_TMP=""
+}
+
+cleanup_magpie_tmp() {
+    cleanup_tmp_dir "$MAGPIE_TMP"
+    MAGPIE_TMP=""
 }
 
 resolve_photocraft_version() {
@@ -513,19 +530,19 @@ resolve_photocraft_version() {
 photocraft_failed() {
     err "$1"
     SUMMARY+=("photocraft-failed")
-    DFAILED=1
+    STEP_FAILED=1
     cleanup_photocraft_tmp
     return 1
 }
 
 install_photocraft() {
-    local want="$PHOTOCRAFT_VERSION" have="" os url found expected actual
+    local want="$PHOTOCRAFT_VERSION" have="" os url archive found expected actual
     os=$(uname -s)
     if [ -n "$PHOTOCRAFT_BIN" ]; then
         if [ ! -f "$PHOTOCRAFT_BIN" ] || [ ! -x "$PHOTOCRAFT_BIN" ]; then
             err "PHOTOCRAFT_CLI=$PHOTOCRAFT_BIN is not an executable file"
             SUMMARY+=("photocraft-failed")
-            DFAILED=1
+            STEP_FAILED=1
             return 1
         fi
         if [ -f "$ROOT/bin/photocraft-cli" ] && [ "$PHOTOCRAFT_BIN" -ef "$ROOT/bin/photocraft-cli" ]; then
@@ -542,7 +559,7 @@ install_photocraft() {
         if ! install -m 0755 "$PHOTOCRAFT_BIN" "$ROOT/bin/photocraft-cli"; then
             err "could not install bin/photocraft-cli from $PHOTOCRAFT_BIN"
             SUMMARY+=("photocraft-failed")
-            DFAILED=1
+            STEP_FAILED=1
             return 1
         fi
         print "photocraft-cli -> bin/photocraft-cli ($("$ROOT/bin/photocraft-cli" --version 2>/dev/null || print 'version unknown'))"
@@ -573,7 +590,7 @@ install_photocraft() {
         want=$(resolve_photocraft_version) || {
             err "could not resolve the latest photocraft release — set PHOTOCRAFT_CLI_VERSION=x.y.z and re-run"
             SUMMARY+=("photocraft-failed")
-            DFAILED=1
+            STEP_FAILED=1
             return 1
         }
     fi
@@ -585,33 +602,46 @@ install_photocraft() {
     if ! command -v curl >/dev/null 2>&1; then
         err "curl not found"
         SUMMARY+=("photocraft-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     if ! command -v unzip >/dev/null 2>&1; then
         err "unzip not found"
         SUMMARY+=("photocraft-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     if ! mkdir -p "$ROOT/tmp"; then
         err "could not create $ROOT/tmp for the download"
         SUMMARY+=("photocraft-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     PHOTOCRAFT_TMP=$(mktemp -d "$ROOT/tmp/photocraft.XXXXXX") || {
         err "could not create a scratch directory under $ROOT/tmp"
         SUMMARY+=("photocraft-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     }
-    url="https://github.com/storytold/photocraft/releases/download/v${want}/photocraft-cli-${want}-macos-universal.zip"
+    archive="photocraft-cli-${want}-macos-universal.zip"
+    url="https://github.com/storytold/photocraft/releases/download/v${want}/${archive}"
     print "photocraft-cli: fetching $want"
     if ! curl -fL --progress-bar \
             --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 \
             "$url" -o "$PHOTOCRAFT_TMP/pc.zip"; then
         photocraft_failed "could not fetch $url — put a photocraft-cli ${want} binary at bin/photocraft-cli and re-run"
+        return 1
+    fi
+    expected=$(tool_checksum photocraft-cli "$want" "$archive") || {
+        photocraft_failed "no pinned checksum for $archive in assets/external-tools-baseline.json; refusing an unverified download"
+        return 1
+    }
+    actual=$(hash_file "$PHOTOCRAFT_TMP/pc.zip") || {
+        photocraft_failed "no sha256 tool on PATH; refusing to install an unverified photocraft-cli"
+        return 1
+    }
+    if [ "$actual" != "$expected" ]; then
+        photocraft_failed "checksum mismatch for $archive (expected $expected, got ${actual:-nothing}); the previous bin/photocraft-cli is kept"
         return 1
     fi
     if ! unzip -q "$PHOTOCRAFT_TMP/pc.zip" -d "$PHOTOCRAFT_TMP/x"; then
@@ -622,18 +652,6 @@ install_photocraft() {
     [ -n "$found" ] || found=$(find "$PHOTOCRAFT_TMP/x" -type f -name 'photocraft-cli' | head -1)
     if [ -z "$found" ]; then
         photocraft_failed "photocraft-cli not found inside the release zip"
-        return 1
-    fi
-    expected=$(tool_checksum photocraft-cli "$want") || {
-        photocraft_failed "no pinned checksum for photocraft-cli $want in assets/external-tools-baseline.json; refusing an unverified download"
-        return 1
-    }
-    actual=$(hash_file "$found") || {
-        photocraft_failed "no sha256 tool on PATH; refusing to install an unverified photocraft-cli"
-        return 1
-    }
-    if [ "$actual" != "$expected" ]; then
-        photocraft_failed "checksum mismatch for photocraft-cli $want (expected $expected, got ${actual:-nothing}); the previous bin/photocraft-cli is kept"
         return 1
     fi
     if ! install -m 0755 "$found" "$ROOT/bin/photocraft-cli.new"; then
@@ -647,20 +665,6 @@ install_photocraft() {
     print "photocraft-cli -> bin/photocraft-cli ($("$ROOT/bin/photocraft-cli" --version 2>/dev/null || print 'version unknown'))"
     SUMMARY+=("photocraft-installed")
     cleanup_photocraft_tmp
-    return 0
-}
-
-cleanup_magpie_tmp() {
-    if [ -n "$MAGPIE_TMP" ] && [ -d "$MAGPIE_TMP" ]; then
-        if [ -x "$ROOT/bin/trash" ]; then
-            if ! "$ROOT/bin/trash" "$MAGPIE_TMP" >/dev/null 2>&1; then
-                warn "could not move $MAGPIE_TMP to the trash; left under tmp/."
-            fi
-        else
-            warn "bin/trash is missing; left $MAGPIE_TMP under tmp/."
-        fi
-        MAGPIE_TMP=""
-    fi
     return 0
 }
 
@@ -772,7 +776,7 @@ ensure_magpie_portable() {
 magpie_failed() {
     err "$1"
     SUMMARY+=("magpie-failed")
-    DFAILED=1
+    STEP_FAILED=1
     cleanup_magpie_tmp
     return 1
 }
@@ -840,7 +844,7 @@ install_magpie() {
     fi
 
     if ! ensure_magpie_portable; then
-        DFAILED=1
+        STEP_FAILED=1
     fi
 
     if [ "$have" = "$want" ]; then
@@ -870,8 +874,8 @@ install_magpie() {
         magpie_failed "could not fetch $url — set MAGPIE_CLI_VERSION to a published version and re-run"
         return 1
     fi
-    expected=$(tool_checksum magpie "$want") || {
-        magpie_failed "no pinned checksum for magpie $want in assets/external-tools-baseline.json; refusing an unverified download"
+    expected=$(tool_checksum magpie "$want" "$asset") || {
+        magpie_failed "no pinned checksum for $asset at magpie $want in assets/external-tools-baseline.json; refusing an unverified download"
         return 1
     }
     actual=$(hash_file "$MAGPIE_TMP/$asset") || {
@@ -911,21 +915,21 @@ upgrade_global_pi() {
     if ! command -v npm >/dev/null 2>&1; then
         err "npm is not on PATH; the global pi upgrade was skipped."
         SUMMARY+=("pi-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     print "==> upgrading pi: npm install -g $PI_SPEC"
     if ! npm install -g "$PI_SPEC"; then
         err "pi upgrade failed; the previous pi installation is kept."
         SUMMARY+=("pi-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     PI_AFTER="$(pi_version || true)"
     if [ -z "$PI_AFTER" ]; then
         err "npm reported success but pi is not runnable on PATH."
         SUMMARY+=("pi-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     print "pi: ${PI_BEFORE:-not installed} -> $PI_AFTER"
@@ -936,20 +940,16 @@ upgrade_global_pi() {
 check_global_pi() {
     local have
     have="$(pi_version || true)"
-    if command -v npm >/dev/null 2>&1; then
-        print "pi: ${have:-not installed} (global npm present; latest not checked in --check)"
+    if [ -n "$have" ]; then
+        print "pi: installed $have (latest not checked in --check)"
     else
-        print "pi: ${have:-not installed} (npm not on PATH; global install unavailable)"
+        print "pi: not installed (latest not checked in --check)"
     fi
-}
-
-home_link_dirs() {
-    local home_dir name
-    for home_dir in "$HOMES_ROOT"/*(N/); do
-        name="${home_dir:t}"
-        [ "$name" = "magpie" ] && continue
-        print -r -- "$home_dir"
-    done
+    if command -v npm >/dev/null 2>&1; then
+        print "pi: global npm available (install command: npm install -g $PI_SPEC)"
+    else
+        print "pi: global npm not on PATH (global install unavailable)"
+    fi
 }
 
 summarize_home_link_actions() {
@@ -1014,13 +1014,13 @@ reconcile_home_links() {
     if ! command -v node >/dev/null 2>&1; then
         err "node is not on PATH; home link reconciliation was skipped."
         SUMMARY+=("home-links-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     if [ ! -f "$ROOT/assets/home-extensions.mjs" ]; then
         err "missing $ROOT/assets/home-extensions.mjs"
         SUMMARY+=("home-links-failed")
-        DFAILED=1
+        STEP_FAILED=1
         return 1
     fi
     local home_dir name out
@@ -1043,7 +1043,7 @@ reconcile_home_links() {
         else
             err "home link reconciliation failed for $name"
             SUMMARY+=("home-links-failed $name")
-            DFAILED=1
+            STEP_FAILED=1
         fi
     done
     return 0
@@ -1156,7 +1156,7 @@ if [ "$MODE" = check ]; then
     print "=== $PROG summary ==="
     print_baseline_summary
     print -l -- "${SUMMARY[@]}"
-    if (( DFAILED )); then
+    if (( STEP_FAILED )); then
         exit 1
     fi
     exit 0
@@ -1222,7 +1222,7 @@ if (( SUBMODULES_MOVED )); then
     print "note: submodule pointers moved by this run are not committed."
 fi
 
-if (( DFAILED )); then
+if (( STEP_FAILED )); then
     exit 1
 fi
 exit 0

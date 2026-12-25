@@ -1,11 +1,23 @@
 {
   "schemaVersion": 1,
+  "fetchedAt": "2026-12-25",
+  "source": {
+    "photocraft-cli": "https://github.com/storytold/photocraft/releases/download/v0.24.6/SHA256SUMS.txt",
+    "magpie": "https://github.com/yetone/magpie/releases/download/v0.1.7201/SHA256SUMS"
+  },
   "tools": {
     "photocraft-cli": {
-      "0.24.6": "0d0ce615427bb916c95dd26474235b07641f8017f7436a0c9fcf53ece4420564"
+      "0.24.6": {
+        "photocraft-cli-0.24.6-macos-universal.zip": "5550efeeae6c8998746de67816a5ad5d350a0ac9db20456f6da773810fbf530a"
+      }
     },
     "magpie": {
-      "0.1.7201": "1249a587d9386ab1eebd73746f61205746042f7ac4b73b9fd2b11c6ada818479"
+      "0.1.7201": {
+        "magpie-cli-darwin-amd64": "0552b59a43e83158531fb647dccffc2de8791507020e36a42d1a659359152d97",
+        "magpie-cli-darwin-arm64": "1249a587d9386ab1eebd73746f61205746042f7ac4b73b9fd2b11c6ada818479",
+        "magpie-cli-linux-amd64": "a47f4dba79316d8e1988f74f695ba41b3d1fa6e5e9aa6c6c21fc15b2d45ebaec",
+        "magpie-cli-linux-arm64": "630be08b057137ce6dae6bd11de552ccd7b01d628e77d885a7627af9b78a848a"
+      }
     }
   }
 }

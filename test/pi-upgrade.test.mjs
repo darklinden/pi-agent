@@ -260,6 +260,8 @@ test("--check reports state and changes no file or link", { skip: !hasZsh }, () 
 	]) {
 		writeExecutable(join(root, "fakebin", name), `#!/bin/sh\nprintf '${name} %s\\n' "$*" >> "${log}"\n${body}\n`);
 	}
+	seedHomeSources(root);
+	mkdirSync(join(root, "pi-home/pi-agent/extensions"), { recursive: true });
 	mkdirSync(join(root, "operator-home"), { recursive: true });
 	mkdirSync(join(root, "tmpdir"), { recursive: true });
 	const before = snapshot(root);
@@ -276,6 +278,8 @@ test("--check reports state and changes no file or link", { skip: !hasZsh }, () 
 		"photocraft-cli:",
 		"magpie-cli:",
 		"home links:",
+		"home links: pi-agent: incomplete (00-pi-permission.ts:planned-created",
+		"pi: global npm available",
 	]) {
 		assert.ok(result.stdout.includes(token), `check output missing ${token}: ${result.stdout}`);
 	}
@@ -332,6 +336,22 @@ test("reviewed baseline reports matching, stale and lockfile drift as unreviewed
 	assert.equal(lockDrift.sources[0].state, "match");
 	assert.equal(lockDrift.lockfiles[0].state, "drift");
 	assert.equal(lockDrift.ok, false);
+});
+
+test("checked-in external tool baseline pins the supported release assets", () => {
+	const manifest = JSON.parse(readFileSync(join(projectRoot, "assets/external-tools-baseline.json"), "utf8"));
+	assert.equal(manifest.schemaVersion, 1);
+	assert.match(manifest.source["photocraft-cli"], /SHA256SUMS\.txt$/);
+	assert.match(manifest.source.magpie, /SHA256SUMS$/);
+	assert.deepEqual(Object.keys(manifest.tools.magpie["0.1.7201"]).sort(), [
+		"magpie-cli-darwin-amd64",
+		"magpie-cli-darwin-arm64",
+		"magpie-cli-linux-amd64",
+		"magpie-cli-linux-arm64",
+	]);
+	const hashes = [...Object.values(manifest.tools.magpie["0.1.7201"]), ...Object.values(manifest.tools["photocraft-cli"]["0.24.6"])];
+	for (const hash of hashes) assert.match(hash, /^[0-9a-f]{64}$/);
+	assert.ok(Object.hasOwn(manifest.tools["photocraft-cli"]["0.24.6"], "photocraft-cli-0.24.6-macos-universal.zip"));
 });
 
 test("baseline drift is reported in --check and summary without changing fast-forward behavior", { skip: !hasZsh }, () => {
@@ -420,7 +440,10 @@ test("photocraft checksum mismatch keeps the old binary, and a matching checksum
 	fakeCurlCopier(root, zipPath);
 	writeText(
 		join(root, "assets/external-tools-baseline.json"),
-		JSON.stringify({ schemaVersion: 1, tools: { "photocraft-cli": { "0.2.0": "f".repeat(64) } } }),
+		JSON.stringify({
+			schemaVersion: 1,
+			tools: { "photocraft-cli": { "0.2.0": { "photocraft-cli-0.2.0-macos-universal.zip": "f".repeat(64) } } },
+		}),
 	);
 	const mismatch = upgrade(root, ["--no-pi", "--no-submodules", "--no-build", "--no-magpie", "--no-home-links"], { PHOTOCRAFT_CLI_VERSION: "0.2.0" });
 	assert.equal(mismatch.status, 1, mismatch.stderr || mismatch.stdout);
@@ -428,7 +451,6 @@ test("photocraft checksum mismatch keeps the old binary, and a matching checksum
 	assert.match(mismatch.stderr, /checksum mismatch/);
 
 	const newContent = '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "photocraft-cli 0.2.0"; exit 0; fi\nexit 0\n';
-	const newHash = sha256(newContent);
 	writeText(join(root, "pack/photocraft-cli"), newContent);
 	const zip2 = join(root, "pc2.zip");
 	const zip = spawnSync("/usr/bin/zip", ["-q", "-r", zip2, "photocraft-cli"], { cwd: join(root, "pack"), encoding: "utf8" });
@@ -436,7 +458,10 @@ test("photocraft checksum mismatch keeps the old binary, and a matching checksum
 	fakeCurlCopier(root, zip2);
 	writeText(
 		join(root, "assets/external-tools-baseline.json"),
-		JSON.stringify({ schemaVersion: 1, tools: { "photocraft-cli": { "0.2.0": newHash } } }),
+		JSON.stringify({
+			schemaVersion: 1,
+			tools: { "photocraft-cli": { "0.2.0": { "photocraft-cli-0.2.0-macos-universal.zip": sha256(readFileSync(zip2)) } } },
+		}),
 	);
 	const installed = upgrade(root, ["--no-pi", "--no-submodules", "--no-build", "--no-magpie", "--no-home-links"], { PHOTOCRAFT_CLI_VERSION: "0.2.0" });
 	assert.equal(installed.status, 0, installed.stderr || installed.stdout);
@@ -463,9 +488,10 @@ test("magpie checksum verification installs the binary and maintains bin/data ->
 	const root = coreFixture("magpie-install");
 	const content = '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "magpie 0.1.7201"; exit 0; fi\nexit 0\n';
 	fakeMagpieCurl(root, content, "0.1.7201");
+	const asset = `magpie-cli-${process.platform === "darwin" ? "darwin" : "linux"}-${process.arch === "arm64" ? "arm64" : "amd64"}`;
 	writeText(
 		join(root, "assets/external-tools-baseline.json"),
-		JSON.stringify({ schemaVersion: 1, tools: { magpie: { "0.1.7201": sha256(content) } } }),
+		JSON.stringify({ schemaVersion: 1, tools: { magpie: { "0.1.7201": { [asset]: sha256(content) } } } }),
 	);
 	const result = upgrade(root, ["--no-pi", "--no-submodules", "--no-build", "--no-photocraft", "--no-home-links"], { MAGPIE_CLI_VERSION: "0.1.7201" });
 	assert.equal(result.status, 0, result.stderr || result.stdout);

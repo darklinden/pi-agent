@@ -332,7 +332,8 @@ checked-out submodule commits and lockfiles and the tracked security-reviewed ba
 revisions say match; any stale commit or lockfile is reported as DRIFT/unreviewed and
 never labeled security-accepted. The report does not change the fast-forward contract.
 External tool downloads are verified against `assets/external-tools-baseline.json` before
-atomic installation; a missing checksum or mismatch refuses the download and keeps the
+atomic installation; its per-asset hashes come from upstream release SHA256SUMS metadata
+(fetched 2026-12-25). A missing checksum or mismatch refuses the download and keeps the
 previous artifact.
 
 ## Current launch-contract differences from dsh-agent
@@ -379,8 +380,8 @@ The `pi-upgrade` suite is hermetic: temp git repos and fixture homes cover repor
 stub, a failed cargo build preserving the old binary and its stamp, checksum mismatch
 and install for the external tools, a real `bin/data` conflict, conflict backup for home
 links and exit codes. It also covers matching and stale/unreviewed reviewed-baseline
-state. External downloads and commands are doubles on a fixture `PATH`; no real updater
-run happens in the unit suite.
+state. External downloads and commands are doubles on a fixture `PATH`; no real
+`pi-upgrade` run happens in the unit suite.
 
 ## Updating the rule engine
 
