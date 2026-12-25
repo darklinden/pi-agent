@@ -1,6 +1,6 @@
 # Full DSH migration map
 
-Status: alignment complete; ticket 02 is delivered and resolved. Ticket 01's pinned artifacts are committed at `d485d96`, but its issue record still says `ready-for-agent`; that bookkeeping discrepancy is not treated as a resolved ticket here. Remaining tickets stay blocked or waiting on predecessors.
+Status: alignment complete; tickets 02 and 03 are delivered and resolved. Ticket 01's pinned artifacts are committed at `d485d96`, but its issue record still says `ready-for-agent`; that bookkeeping discrepancy is not treated as a resolved ticket here. Ticket 03 was implemented under the user's direct instruction; its `Exception:` metadata and completion record explicitly document that authorized override without treating ticket 01 as resolved. Remaining tickets stay blocked or waiting on predecessors.
 
 ## Decision gate
 
@@ -30,7 +30,7 @@ Status: alignment complete; ticket 02 is delivered and resolved. Ticket 01's pin
 
 ## Frontier
 
-`02-deterministic-home-mount-and-default-home` is `resolved` with the evidence recorded in its issue. Its delivered slice is the zsh launcher, deterministic shared mount, default `pi-agent` home preparation and offline runtime preparation on macOS; other platforms remain unverified as recorded there. Ticket 03 still lists only 01, and ticket 04 lists 01 and 02: 02's edge is now satisfied, but both still depend on 01. Because 01's record has not been reconciled with its committed artifacts, no dependent is promoted here; the next maintainer action is to reconcile 01, then claim 03 or 04. Tickets 05-25 remain blocked on their listed predecessors.
+`02-deterministic-home-mount-and-default-home` is `resolved` with the evidence recorded in its issue. Its delivered slice is the zsh launcher, deterministic shared mount, default `pi-agent` home preparation and offline runtime preparation on macOS; other platforms remain unverified as recorded there. `03-reference-cli-tools-and-legacy-retirement` is also `resolved` with the evidence recorded in its issue: the twelve reviewed reference CLI helpers are copied byte-for-byte, the obsolete pi wrappers/slices/docs are retired to the OS trash, and offline manifest/help/smoke checks pass on this host. Ticket 03 still lists 01 as its historical blocker; the user directly directed its implementation, and 01's issue record remains unreconciled rather than being retroactively marked resolved here. Ticket 04 lists 01 and 02: 02's edge is satisfied, but 04 remains blocked on 01 until the maintainer reconciles that record. Tickets 05-26 remain blocked on their listed predecessors.
 
 | Tickets | Workstream | Blocking summary |
 |---|---|---|
@@ -58,7 +58,7 @@ Status: alignment complete; ticket 02 is delivered and resolved. Ticket 01's pin
 | `bin/pi-unity` / `pi-home/pi-unity` | `dsh-unity` | native Unity HTTP MCP entry |
 | `bin/pi-upgrade` | `dsh-upgrade` | explicit preparation and update lifecycle; no home of its own |
 
-Out of migration: `dsh-stop`, `dsh-pi-tui-build`, DSH daemon/Host sharing, importing DSH data or credentials, CCC, and the `wrong-cmd` hook family.
+Out of migration: `dsh-stop`, `dsh-pi-tui-build`, DSH daemon/Host sharing, importing DSH data or credentials, and the `wrong-cmd` hook family. The approved full-migration specification and ticket 03 explicitly include `ccc` among the copied reference CLI helpers.
 
 ## Workstreams
 
@@ -82,20 +82,22 @@ Out of migration: `dsh-stop`, `dsh-pi-tui-build`, DSH daemon/Host sharing, impor
 | Shared launcher, home selection, prepare-home, mount order | yes | ADR-0009, 0015, 0017, 0018 | ticket 02 delivered: supported and tested on macOS for the default home, explicit order, reconciliation, dry-run and fail-loud; Linux, WSL2 and native Windows not yet verified |
 | Built-in permission rules, plan mode, workspace-write | yes as shared plumbing | ADR-0014 | ticket 02: macOS offline real-pi smoke observed the rule hook deny a read, `/plan` and `/permission` extension commands loaded, and `workspace-write` settings prepared; other platforms not yet verified |
 | Native Unity and Photocraft MCP, Tavily per-home row | yes | ADR-0018 | ticket 02 delivers the optional per-home Tavily row and writes no other capability row; native Unity and Photocraft rows remain pending ticket 05 |
-| Copied reference CLI helpers, `ai-bridge`, `magpie`, `photocraft-cli`, `ma` | yes | ADR-0010, 0011 | pending |
+| Twelve copied reference CLI helpers | yes | ADR-0010 | ticket 03 delivered: all twelve exact reviewed blobs present and executable; retired pi entries and slices absent; offline help/smoke and manifest checks pass on macOS; `ai-write` default prompt assets are absent so only its help is verified; Docker Linux, WSL2 and native Windows not yet verified |
+| Built/downloaded `ai-bridge`, `ma`, `magpie`, `photocraft-cli`, `data` link | yes | ADR-0010, 0011 | pending ticket 04; `ai-bridge-with-log` delegation was checked only through a test double, not fabricated as a built artifact |
 | `pi-upgrade` phases and flags | yes | ADR-0011 | pending |
 | Blender six tools, 239 ops, addon, skill, jobs, virtual GUI | yes with explicit DSH-only UI exclusion | ADR-0020 | pending; Win/Linux virtual GUI unverified on this host |
 | SillyTavern presets full lifecycle and sampling overrides | yes | ADR-0021 | pending |
 | Purge prompt layers, rules, skills, owned snapshots, unrestricted | yes | ADR-0022 | pending |
 | Redteam multi-agent suite | yes, full | ADR-0023 | pending; large independent workstream |
 | Third-party and adapted-plugin security verification | yes, blocking review gate | ADR-0024 | pending; pinning/provenance recorded earlier is not security approval |
-| Old pi apps/services/helper wrappers and installation checker | retired from target | ADR-0009, 0017 | removal pending |
+| Old pi apps/services/helper wrappers, obsolete slices and installation checker | retired from target | ADR-0009, 0017 | ticket 03 retired the wrappers, implementation files, tests and obsolete product docs to OS trash; manifest asserts absence; experimental `bin/pi-agent.ps1` left untouched and unverified |
 
 ## Evidence ledger
 
 No full-migration acceptance evidence exists yet. Do not cite the historical replacement tickets as completion. Each resolved ticket records exact commands, fixture isolation, prerequisites, raw counts and per-platform state.
 
 - **Ticket 02, 2026-12-24:** macOS arm64, pi 1.7.0, Node v26.15.0, zsh 5.9, `tsc` 6.0.2. Focused mount/home/hook suites: 45 passed, 0 failed. Smoke: 46 checks passed, 0 failed. Rule engine: 41 passed. Related Tavily/pinned-dependency/dispatch suites: 30 passed. Real-pi offline smoke: RPC `get_commands` exposed `/plan` and `/permission` from the managed links; a loopback synthetic model probe observed `read` blocked with `[rule no-secret-read]`. Fixtures were isolated under `tmp/` with synthetic configuration and no real credentials. Docker Linux, WSL2 and native Windows were not run and remain not yet verified. Full details and gaps are in [issue 02](issues/02-deterministic-home-mount-and-default-home.md#answer).
+- **Ticket 03, 2026-12-25:** macOS (Darwin arm64), Node v26.15.0, zsh 5.9, Python 3.15.3, git 2.56.1. Reference source was the clean read-only `../dsh-agent` checkout at `981f45bfeea037580a66aedcadcc2b8ec6646a6e`, MIT, Copyright (c) 2026 darklinden. The new reference-CLI suite passed 17/17: SHA-256 manifest 12/12, retired paths absent, no DSH runtime invocation or retired pi-path reference, nine safe offline help/help-delegation checks, `ccc` unconfigured and synthetic-double cases, `pull-all`/`push-all` syntax-only validation, and a copied-trash move of a synthetic file whose unique entry and original payload were directly observed in the host OS trash. Combined targeted tracked suites passed 83/83 with 0 skipped; smoke passed; pinned rule-engine suite passed 41/41; retained PowerShell suite skipped 5 due to absent `pwsh`. All copied-script executions, including fixture cleanup, used isolated no-`.env` copies under `tmp/` with synthetic configuration; fixtures were moved to OS trash by the fixture's copied helper. No live service, network, remote-history operation, built `ai-bridge`/`ma` artifact, or PowerShell runtime was claimed. Pinned Docker image `node:22-bookworm` was absent and not pulled; Docker Linux, WSL2 and native Windows remain not yet verified. Full details, prerequisites and gaps are in [issue 03](issues/03-reference-cli-tools-and-legacy-retirement.md#answer).
 
 ## Platform policy
 
@@ -108,4 +110,4 @@ No full-migration acceptance evidence exists yet. Do not cite the historical rep
 
 ## Next step
 
-Reconcile ticket 01's completion record with its already committed artifacts, then claim the next eligible ticket (03, or 04 once 01 is recorded resolved). Continue recording each ticket's outcome, verification and blockers in `issues/NN-<slug>.md`.
+Reconcile ticket 01's completion record with its already committed artifacts. Ticket 03 is resolved by direct user direction without changing 01's status; ticket 04 still depends on 01 in the frontier bookkeeping even though 02 is satisfied, so reconcile 01 before claiming 04. Continue recording each ticket's outcome, verification and blockers in `issues/NN-<slug>.md`.

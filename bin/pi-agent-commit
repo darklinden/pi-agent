@@ -1,4 +1,0 @@
-#!/usr/bin/env node
-import { runCommitHelper } from "../assets/commit-helper.mjs";
-
-process.exitCode = runCommitHelper(process.argv.slice(2));

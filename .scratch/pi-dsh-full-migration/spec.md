@@ -129,7 +129,7 @@ Implement with pi-owned child sessions through pi SDK/RPC, no third-party subage
 
 ## Out of Scope
 
-DSH runtime dependency/fork; DSH daemon stop/TUI build; DSH Host sharing; migration/import of DSH data, credentials, sessions or history; CCC; wrong-cmd PATH shims/guard; old pi speech/images/model-bridge extensions; auto-updates/builds/downloads at startup; global bundles/install into other homes; recreating DSH Web/dsh-TUI-only presentation seams; host patching of pi or DSH; unsupported Windows workspace confinement; claiming WSL2/native Windows/Linux evidence not observed.
+DSH runtime dependency/fork; DSH daemon stop/TUI build; DSH Host sharing; migration/import of DSH data, credentials, sessions or history; wrong-cmd PATH shims/guard; old pi speech/images/model-bridge extensions; auto-updates/builds/downloads at startup; global bundles/install into other homes; recreating DSH Web/dsh-TUI-only presentation seams; host patching of pi or DSH; unsupported Windows workspace confinement; claiming WSL2/native Windows/Linux evidence not observed.
 
 ## Further Notes
 
