@@ -39,6 +39,26 @@ const SHARED_EXTENSIONS = [
 	},
 ];
 
+const HOME_CAPABILITIES = new Map([
+	["pi-sillytavern", [
+		{
+			id: "capability:pi-sillytavern",
+			role: "capability",
+			linkName: "30-pi-sillytavern.ts",
+			source: "assets/pi-sillytavern.ts",
+			runtimeDependencies: [
+				"assets/sillytavern-extension.mjs",
+				"assets/sillytavern-commands.mjs",
+				"assets/sillytavern-presets.mjs",
+			],
+		},
+	]],
+]);
+
+const HOME_SCOPED_CAPABILITY_SOURCES = new Map(
+	[...HOME_CAPABILITIES].flatMap(([homeName, specs]) => specs.map((spec) => [spec.source, { homeName, linkName: spec.linkName }])),
+);
+
 const ROLE_ORDER = {
 	permission: 0,
 	"plan-mode": 1,
@@ -124,6 +144,19 @@ export function extensionEntries(options = {}) {
 			linkName: validLinkName(spec.linkName, `${spec.id} link name`),
 			relativeSource: spec.source,
 			sourcePath: repositoryRelative(root, spec.source, `${spec.id} source`),
+		});
+	}
+	for (const spec of HOME_CAPABILITIES.get(options.homeName) ?? []) {
+		entries.push({
+			id: spec.id,
+			role: spec.role,
+			linkName: validLinkName(spec.linkName, `${spec.id} link name`),
+			relativeSource: spec.source,
+			sourcePath: repositoryRelative(root, spec.source, `${spec.id} source`),
+			runtimeDependencies: spec.runtimeDependencies.map((dependency) => ({
+				relative: dependency,
+				path: repositoryRelative(root, dependency, `${spec.id} runtime dependency`),
+			})),
 		});
 	}
 	for (const [index, capability] of capabilities.entries()) {
@@ -279,6 +312,9 @@ export function validateSharedPlumbing(options = {}) {
 	for (const entry of entries) {
 		if (entry.role === "capability") {
 			requireRegularFile(entry.sourcePath, `capability extension ${entry.id}`, errors);
+			for (const dependency of entry.runtimeDependencies ?? []) {
+				requireRegularFile(dependency.path, `capability ${entry.id} runtime dependency ${dependency.relative}`, errors);
+			}
 			continue;
 		}
 		requireRegularFile(entry.sourcePath, `${entry.role} extension`, errors);
@@ -470,7 +506,7 @@ function ensureManagedDirectory(path) {
 
 const CAPABILITY_LINK_NAME = /^(?:3\d|[4-9]\d)-[A-Za-z0-9][A-Za-z0-9._-]*\.ts$/;
 
-function discoveredCapability(root, linkPath) {
+function discoveredCapability(root, linkPath, homeName) {
 	const linkName = basename(linkPath);
 	if (!CAPABILITY_LINK_NAME.test(linkName)) return null;
 	const destination = linkDestination(linkPath);
@@ -479,6 +515,8 @@ function discoveredCapability(root, linkPath) {
 	if (!destination.startsWith(prefix)) return null;
 	const relativeSource = relative(repositoryRoot, destination).split(sep).join("/");
 	if (!relativeSource.startsWith("assets/") && !relativeSource.startsWith("third-party/")) return null;
+	const owner = HOME_SCOPED_CAPABILITY_SOURCES.get(relativeSource);
+	if (owner !== undefined && (owner.homeName !== homeName || owner.linkName !== linkName)) return null;
 	try {
 		if (!statSync(linkPath).isFile()) return null;
 	} catch {
@@ -502,6 +540,7 @@ export function reconcileHomeExtensions(options = {}) {
 	const entries = extensionEntries({
 		root,
 		capabilities: options.capabilities,
+		homeName,
 	});
 	if (options.skipValidation !== true) {
 		validateSharedPlumbing({
@@ -540,7 +579,7 @@ export function reconcileHomeExtensions(options = {}) {
 			const stat = lstatSync(path);
 			if (stat.isSymbolicLink()) {
 				if (!resolves(path)) fail("broken_link", `broken extension link ${path} -> ${readlinkSync(path)}`);
-				const capability = discoveredCapability(root, path);
+				const capability = discoveredCapability(root, path, homeName);
 				if (capability) {
 					discovered.push(capability);
 					continue;

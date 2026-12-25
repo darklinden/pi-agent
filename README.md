@@ -58,6 +58,7 @@ bin/pi-agent.ps1      retained experimental PowerShell entry; not wired to this 
 bin/pi-upgrade        explicit preparation/update entry (submodules, dependencies, builds, tools, pi, home links)
 bin/pi-unity          thin front end fixing the pi-unity home; native unityMCP HTTP row
 bin/pi-photocraft     thin front end fixing the pi-photocraft home; native photocraft stdio row
+bin/pi-sillytavern    thin front end fixing the pi-sillytavern home; preset bootstrap then pi
 bin/trash             copied reference OS-trash helper
 bin/ai-bridge-with-log, ai-speed-test, ai-write, ccc, comment-remover, commit,
 bin/deepseek-asr, deepseek-tts, gen-img-grsai, pull-all, push-all
@@ -69,6 +70,11 @@ assets/home-extensions.mjs     validates shared plumbing and reconciles managed 
 assets/prepare-extension-runtime.mjs  offline compiler step for the pinned pi-tui-kit runtime
 assets/prepare-home.mjs        writes models.json / settings.json / home-owned mcp.json rows
 assets/sillytavern-presets.mjs  pi-owned SillyTavern preset normalization, storage, export and lifecycle engine
+assets/pi-sillytavern.ts       SillyTavern extension entry mounted only in the pi-sillytavern home
+assets/sillytavern-extension.mjs  pi hooks, provider overrides and the /sillytavern registration
+assets/sillytavern-commands.mjs   slash command controller and interactive pi TUI menus/editors
+assets/sillytavern-bootstrap.mjs  launcher import, SHA-256/source marker and adoption rules
+assets/sillytavern/preset.json    reference default SillyTavern AI preset, copied byte-for-byte
 assets/reviewed-baseline.mjs   report-only drift check against the tracked security-reviewed baseline
 assets/external-tools-baseline.json  pinned checksums for photocraft-cli and magpie
 third-party/pi-permission-rules/  rule engine submodule (MIT; PROVENANCE.md inside)
@@ -80,6 +86,10 @@ test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and laun
 test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
 test/native-mcp-fronts.test.mjs  Unity/Photocraft MCP rows, front ends and validation tests
 test/sillytavern-preset-store.test.mjs  synthetic SillyTavern preset normalization, persistence, preview, export and deletion tests
+test/sillytavern-extension.test.mjs  pi hooks, provider payload overrides, slash lifecycle and TUI editor tests
+test/sillytavern-bootstrap.test.mjs  default import, hash/source marker, adoption, force, off and warning fixtures
+test/sillytavern-front.test.mjs  front argv, isolated mount, .env, fail-loud and other-home isolation tests
+test/sillytavern-pi-smoke.test.mjs  real pi RPC loopback smoke through the front without API keys
 test/reference-cli-tools.test.mjs  copied-script manifest, retirement and offline help/smoke checks
 test/pi-upgrade.test.mjs  hermetic upgrade lifecycle, flag, failure-recovery and drift tests
 pi-home/              gitignored runtime state, one directory per home
@@ -138,6 +148,7 @@ pi-agent --tui-mode fullscreen # a leading '-' selects no home
 pi-agent install npm:<pkg>     # subcommands reach pi with only --agent-dir prefixed
 PIA_PERMISSION=off pi-agent    # omit the permission hook from this launch
 PIA_DRY_RUN=1 pi-agent         # print the final exec pi argv; write nothing
+./bin/pi-sillytavern           # fixed home pi-home/pi-sillytavern; bootstrap active preset then boot pi
 ```
 
 The target launcher boots pi with `--agent-dir <home> --no-extensions` followed by one
@@ -162,6 +173,7 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | `<home>/settings.json` | shared | Read-modify-write of `defaultProvider`, `defaultModel`, `defaultProjectTrust` and the `pi-sandbox` extension settings. Sandbox mode defaults to `workspace-write` when absent or invalid; a valid explicit shipped mode survives. `extraWritableDirs` is exactly `[<home>/pi-plan-mode/drafts]`; other sandbox keys and every unrelated preference survive. |
 | `<home>/mcp.json` | shared | Read-modify-write of rows owned by the selected home. Every home owns the optional `tavily` row; `pi-unity` also owns the `unityMCP` HTTP row and `pi-photocraft` also owns the stdio `photocraft` row. Other servers survive; `PIA_TAVILY=off` or a blank key removes only `tavily` and drops an empty `mcpServers`. A home with no enabled owned row and no existing file gets no MCP file. |
 | `<home>/extensions/` | launcher | Managed symlinks to the shared permission hook, plan mode and sandbox sources. Existing real files or directories at managed names are moved to `backups/extensions/<home>/<timestamp>-<link>`, reported on stderr and replaced. Broken or unknown symlinks fail before any write. |
+| `<home>/sillytavern-presets/` | SillyTavern front | Only the `pi-sillytavern` home receives launcher-managed presets here: private `presets.json`, its `.bak`, immutable `originals/` and `launcher-import.json`. Other homes neither mount the extension nor get this store. |
 | `<home>/pi-plan-mode/drafts/` | launcher | Created with mode `0700` as the plan-mode drafts root and the only extra writable directory added to sandbox settings. |
 | `<home>/keybindings.json` | **pi + you** | Never written by the target launcher. The former picc mode layer and its thinking-key override are retired. |
 | `<home>/AGENTS.md` | launcher | Symlinked to `assets/global-AGENTS.md` on every launch. Anything else is replaced; differing content is backed up to `backups/agents/` first. |
@@ -178,6 +190,9 @@ The managed extension links are, in order:
 1. `00-pi-permission.ts` → `assets/pi-permission.ts`
 2. `10-pi-plan-mode.ts` → `third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts`
 3. `20-pi-sandbox.ts` → `third-party/yandy-pi-packages/pi-sandbox/index.ts`
+
+The `pi-sillytavern` home also receives `30-pi-sillytavern.ts` → `assets/pi-sillytavern.ts`.
+That capability is selected by the fixed home name, never by another home's files.
 
 Home-owned capability links already present as `30-…` through `99-…` `.ts` symlinks to a
 regular file under this repository's `assets/` or `third-party/` are mounted after the
@@ -295,7 +310,7 @@ implementation wrappers are retired. Native MCP tools are outside the pi-sandbox
 `bash`/`write`/`edit` fence and are not loaded by default in plan mode; select them
 explicitly with `/plan tools`.
 
-## SillyTavern preset store foundation
+## SillyTavern presets on pi
 
 `assets/sillytavern-presets.mjs` is the pi-owned preset normalization, storage and
 lifecycle engine for the SillyTavern capability. Given an explicit `agentDir`, it
@@ -319,9 +334,63 @@ backup, and moves the original JSON to the real OS trash through `bin/trash`.
 If live-state replacement fails after the backup changes, backup and original are
 rolled back to their previous bytes.
 
-Hooks, `/sillytavern` commands/TUI dialogs, `bin/pi-sillytavern`, the copied default
-preset asset and launcher import marker bootstrap belong to ticket 07; this slice
-does not yet expose a user-facing SillyTavern launch.
+`./bin/pi-sillytavern` is the fixed-home front. It sources the checkout `.env` once,
+refuses a launch with missing defining extension/runtime files or incomplete shared
+plumbing before writing any home or preset state, runs the bootstrap for
+`pi-home/pi-sillytavern`, then hands off to `bin/pi-agent`. `PIA_HOME_NAME` cannot
+redirect it, `PIA_DRY_RUN=1` skips bootstrap and writes nothing, and other homes never
+mount the extension or see the preset store. There is no web server and no DSH runtime.
+
+The real pi extension is `assets/pi-sillytavern.ts` → `assets/sillytavern-extension.mjs`.
+Its `before_agent_start` hook adds the active preset's rendered prompt as the independent
+`systemPromptOptions.sections.sillytavern_preset` section; disabled prompts and markers
+are omitted, the selected order group is honored, and configured text macros expand in
+the preview/prompt. Its `before_provider_request` hook replaces only `temperature` and
+the maximum output token field: an existing `max_tokens`, `max_completion_tokens` or
+`max_output_tokens` is updated in place, otherwise the field is chosen for the model API
+(openai-completions adds `max_completion_tokens`, Anthropic uses `max_tokens`, OpenAI
+responses uses `max_output_tokens`; Bedrock Converse applies `temperature` and `maxTokens`
+inside the existing `inferenceConfig`). All other sampling fields remain display/edit/export
+only and are never applied. No active preset, a paused engine, an archived or deleted
+preset, or apply switches with no numeric value produce no section and no overrides.
+Pause/resume toggles both effects while keeping the selection; restoring an archived
+preset does not select it again.
+
+The pi command is `/sillytavern …`. Subcommands are `list`, `use`, `import`, `edit`,
+`save`, `save-as`, `group`, `preview`, `export`, `archive`, `restore`, `delete`, `pause`,
+`resume` and `help`. With no arguments in the pi TUI it opens the interactive menu;
+`edit` with no selector opens the interactive editor for the chosen preset. The TUI
+edits names, prompt content/role/enabled state/order, adds and removes custom prompts,
+selects the order group, edits every numeric sampling field and both apply switches, and
+edits user/char macros. Preview renders without a model call. Edits are in-memory drafts
+until `save`; hooks always read only persisted state. `save-as` copies persisted or
+pending draft content without changing the active selection; `group` persists the chosen
+group immediately and also updates a pending draft. Direct forms such as
+`/sillytavern import <preset.json>`, `/sillytavern edit <preset> temperature 0.4`,
+`/sillytavern preview <preset>` and `/sillytavern export <preset> <file-or-directory>`
+also work. Export writes private JSON with mode `0600`, refuses an existing target, and
+warns that unsaved draft changes are not included. Delete asks for explicit confirmation
+in the TUI or accepts `--confirm` non-interactively; it uses the real OS trash.
+
+The bootstrap reads these environment variables:
+
+| variable | behavior |
+|---|---|
+| `PIA_SILLYTAVERN_PRESET` | Preset file to import. Relative paths resolve from the launch working directory. Unset uses the copied reference `assets/sillytavern/preset.json` (SHA-256 `13b081cc7afcb70275da3f3822599985d934fc0a8400bae0cb76a824a4aa5296`). |
+| `PIA_SILLYTAVERN_IMPORT=off` | Case-insensitive off switch. Bootstrap reads no state and changes neither selection nor marker, even with force import set. |
+| `PIA_SILLYTAVERN_FORCE_IMPORT` | `1`, `on` or `true` (case-insensitive) forces a fresh import even when source path and hash are unchanged. |
+
+The marker `<agentDir>/sillytavern-presets/launcher-import.json` records the absolute
+source path, SHA-256 of the source bytes, imported preset id and import timestamp, and is
+atomically replaced with mode `0600`. An unchanged path and hash whose marked preset is
+still live only re-selects that preset (resuming a paused selection). With no usable
+marker, a live non-archived preset with the same source filename is adopted rather than
+duplicated. A changed path or hash, or force import, imports and selects a new preset,
+then archives only the previous launcher-managed marker preset; it never archives the new
+one. Missing, non-regular, invalid or foreign presets warn on stderr without blocking
+boot and leave the previous active preset, state and marker intact. A corrupt or unsafe
+marker is warned about and ignored; a marker write failure also only warns and does not
+undo a successful import/selection.
 
 ## Copied reference CLI tools
 
@@ -415,10 +484,10 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
-No network, no TTY and no model call are needed. The smoke script exercises the rule
+No external network, API key or TTY is needed. The smoke script exercises the rule
 table through the engine and checks prepare-home's files, idempotence, secret-free
 invariants, sandbox defaults and MCP ownership. The focused suites cover home settings,
 backups, deterministic link reconciliation, conflicts, broken/unknown links, capability
@@ -460,6 +529,27 @@ and private modes. Confirmed deletion moves synthetic originals to the host OS t
 test doubles that fail or falsely report success and an injected live-state
 persistence failure must leave state intact. No real user presets, DSH runtime,
 network or model call is involved.
+
+The `sillytavern-extension` suite drives the public pi extension registration and
+`/sillytavern` handler with synthetic presets: independent system-section injection,
+provider payload overrides for openai-completions, anthropic-messages,
+openai-responses and Bedrock's nested `inferenceConfig`, non-application of every other sampling field and disabled apply
+switch, the complete command lifecycle, pause/archive/restore/delete hook effects,
+confirmed deletion through a fixture trash double, and a scripted pi TUI exercise of the
+main menu, prompts/order, sampling, macros, preview, save-as and save. The
+`sillytavern-bootstrap` suite covers byte-hash/source marker semantics, unchanged
+re-selection, changed-path/hash/force reimport with previous-only archiving, no-marker
+adoption, corrupt markers, marker-write warnings and missing/invalid/foreign sources
+leaving prior state and marker unchanged. The `sillytavern-front` suite uses only
+synthetic fixture checkouts, checks the copied default asset checksum, fixed-home argv,
+capability mount, `.env` loaded once, relative path resolution, warning-only bootstrap
+degradation, fail-loud missing files/plumbing before writes, and other-home isolation.
+The `sillytavern-pi-smoke` suite runs real pi through the copied front in RPC mode
+against a loopback OpenAI-compatible fake provider with synthetic test credentials; it
+asserts the real `sillytavern` command registration, real system prompt content and
+`temperature`/`max_completion_tokens` payload overrides, their absence after a real
+`/sillytavern pause`, and their return after `/sillytavern resume`. It skips only when
+`pi --version` is unavailable and never contacts an external endpoint.
 
 ## Updating the rule engine
 
