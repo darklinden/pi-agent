@@ -64,6 +64,7 @@ invent a synonym.
 | **secret-free home** | The invariant that generated files carry variable *names* (`$PIA_AUTH_TOKEN`, `${TAVILY_API_KEY}`), never values; `.env` stays 0600 and gitignored. | redaction |
 | **backup** | The timestamped copy under `backups/` written before prepare-home replaces a changed shared home file, before the launcher replaces a real `AGENTS.md`, or before extension reconciliation moves a conflicting real file or directory out of a managed link path. | snapshot |
 | **owned purge snapshot** | A marked snapshot created by purge inside `pi-home/pi-jailbreak` before it rewrites state it owns. Revert, usage and confirmed prune act only on these snapshots; deletion uses OS trash. | host patch backup, arbitrary user backup |
+| **SillyTavern preset store** | The home-local `<agentDir>/sillytavern-presets/` state owned by the pi SillyTavern capability engine: private `presets.json` with atomic replacement and `.bak`, immutable per-preset originals under `originals/`, normalized editable preset models and lifecycle state. No DSH plugin-data or relocation environment override. Confirmed deletion moves the original JSON to real OS trash and removes the record from live state and backup; archive/restore is the reversible path. | DSH plugin-data, external preset directory |
 | **trash** | `bin/trash` — the copied reference OS-trash helper and the only deletion path (AGENTS.md A2). A `deny` rule refuses `rm`/`Remove-Item` at the tool boundary instead of a PATH shim. | rm, delete |
 
 ## pi facts the repo leans on

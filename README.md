@@ -68,6 +68,7 @@ assets/pi-permission.ts        the extension that enforces the table
 assets/home-extensions.mjs     validates shared plumbing and reconciles managed extension links
 assets/prepare-extension-runtime.mjs  offline compiler step for the pinned pi-tui-kit runtime
 assets/prepare-home.mjs        writes models.json / settings.json / home-owned mcp.json rows
+assets/sillytavern-presets.mjs  pi-owned SillyTavern preset normalization, storage, export and lifecycle engine
 assets/reviewed-baseline.mjs   report-only drift check against the tracked security-reviewed baseline
 assets/external-tools-baseline.json  pinned checksums for photocraft-cli and magpie
 third-party/pi-permission-rules/  rule engine submodule (MIT; PROVENANCE.md inside)
@@ -78,6 +79,7 @@ test/smoke.mjs        rule-table + prepare-home checks, no network needed
 test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and launcher tests
 test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
 test/native-mcp-fronts.test.mjs  Unity/Photocraft MCP rows, front ends and validation tests
+test/sillytavern-preset-store.test.mjs  synthetic SillyTavern preset normalization, persistence, preview, export and deletion tests
 test/reference-cli-tools.test.mjs  copied-script manifest, retirement and offline help/smoke checks
 test/pi-upgrade.test.mjs  hermetic upgrade lifecycle, flag, failure-recovery and drift tests
 pi-home/              gitignored runtime state, one directory per home
@@ -293,6 +295,34 @@ implementation wrappers are retired. Native MCP tools are outside the pi-sandbox
 `bash`/`write`/`edit` fence and are not loaded by default in plan mode; select them
 explicitly with `/plan tools`.
 
+## SillyTavern preset store foundation
+
+`assets/sillytavern-presets.mjs` is the pi-owned preset normalization, storage and
+lifecycle engine for the SillyTavern capability. Given an explicit `agentDir`, it
+stores only `<agentDir>/sillytavern-presets/presets.json`, its `.bak`, and immutable
+per-preset original JSON under `originals/`; there is no DSH plugin-data path or
+relocation environment override. State files are replaced atomically from private
+temporary files, directories are `0700`, files are `0600`, and symlinked store
+state or originals are rejected. The normalized preset model keeps editable prompts,
+order groups, sampling fields, apply switches and macros while export merges those
+edits into ST-compatible JSON and preserves unknown fields.
+Re-import reproduces exported prompts, order groups, sampling values and unknown
+fields; app-only apply switches, macros and the selected order group load with
+defaults because those are not ST preset fields.
+
+The engine covers multiple presets, select/use, full save, save-as/duplicate, blank
+creation, export/re-import, macro preview without a model call, archive/restore and
+global pause/resume. Only `temperature` and `maxTokens` can be returned as effective
+request overrides; the other sampling fields remain editable and exportable only.
+Deletion requires explicit confirmation, removes the record from both live state and
+backup, and moves the original JSON to the real OS trash through `bin/trash`.
+If live-state replacement fails after the backup changes, backup and original are
+rolled back to their previous bytes.
+
+Hooks, `/sillytavern` commands/TUI dialogs, `bin/pi-sillytavern`, the copied default
+preset asset and launcher import marker bootstrap belong to ticket 07; this slice
+does not yet expose a user-facing SillyTavern launch.
+
 ## Copied reference CLI tools
 
 These plain CLI helpers were copied byte-for-byte from the reference checkout
@@ -385,7 +415,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No network, no TTY and no model call are needed. The smoke script exercises the rule
@@ -419,6 +449,17 @@ the two front ends' fixed-home dry-run argv, argument pass-through, `DSP_MCP_ROO
 and `PHOTOCRAFT_CLI` validation and fail-loud missing shared plumbing. A real
 `pi mcp list` connection against a fixture server is runtime smoke evidence
 recorded in the migration ticket, not a default test.
+
+The `sillytavern-preset-store` suite uses only harmless synthetic preset fixtures in
+explicit `tmp/` homes. It covers non-AI artifact rejection, fallback and explicit
+order groups, marker/disabled rules, all supported macro tokens including unknown-macro
+preservation, partial and full saves, `.bak` and atomic-write behavior, macro preview
+without persistence, select/pause/resume/archive/restore state, ST-compatible export
+and re-import fidelity, save-as/duplicate/blank creation, symlink escape rejection
+and private modes. Confirmed deletion moves synthetic originals to the host OS trash;
+test doubles that fail or falsely report success and an injected live-state
+persistence failure must leave state intact. No real user presets, DSH runtime,
+network or model call is involved.
 
 ## Updating the rule engine
 
