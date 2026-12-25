@@ -1,14 +1,23 @@
 #!/usr/bin/env node
 
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { fileURLToPath } from "node:url";
 
 const PROVIDER_ID = "pi-agent";
+const PROJECT_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const TAVILY_SERVER = "tavily";
+const UNITY_SERVER = "unityMCP";
+const PHOTOCRAFT_SERVER = "photocraft";
+const UNITY_URL = "http://localhost:18080/mcp";
 const FILE_MODE = 0o600;
 const SANDBOX_MODES = new Set(["workspace-write", "read-only", "danger-full-access"]);
-const MCP_OWNERS = new Map([[TAVILY_SERVER, null]]);
+const MCP_OWNERS = new Map([
+	[TAVILY_SERVER, null],
+	[UNITY_SERVER, new Set(["pi-unity"])],
+	[PHOTOCRAFT_SERVER, new Set(["pi-photocraft"])],
+]);
 
 const env = process.env;
 if (!env.PIA_AGENT_DIR) {
@@ -36,6 +45,29 @@ for (const [name, value] of [
 		console.error(`prepare-home: ${name} is not set`);
 		process.exit(1);
 	}
+}
+
+const ownsMcpRow = (server) => {
+	const owners = MCP_OWNERS.get(server);
+	return owners === null || Boolean(owners?.has(homeName));
+};
+
+let photocraftRow;
+if (ownsMcpRow(PHOTOCRAFT_SERVER)) {
+	const command = env.PHOTOCRAFT_CLI ? env.PHOTOCRAFT_CLI : join(PROJECT_ROOT, "bin", "photocraft-cli");
+	const root = (env.DSP_MCP_ROOT ? env.DSP_MCP_ROOT : process.cwd()).replace(/\/+$/, "") || "/";
+	if (!isAbsolute(root) || !existsSync(root) || !statSync(root).isDirectory()) {
+		console.error(`prepare-home: photocraft automation root is not an absolute directory: ${root}`);
+		process.exit(1);
+	}
+	if (!isAbsolute(command)) {
+		console.error(`prepare-home: PHOTOCRAFT_CLI must be an absolute path (got: ${command}).`);
+		process.exit(1);
+	}
+	photocraftRow = {
+		command,
+		args: ["mcp", "--automation-read-root", root, "--automation-write-root", root],
+	};
 }
 
 function stamp() {
@@ -176,33 +208,40 @@ const settingsNext = {
 	},
 };
 
-const tavilyOwners = MCP_OWNERS.get(TAVILY_SERVER);
-const ownsTavily = tavilyOwners === null || Boolean(tavilyOwners?.has(homeName));
 let tavilyState = "off";
+let unityState = "off";
+let photocraftState = "off";
 let mcpResult;
-if (ownsTavily) {
-	const mcpPath = join(agentDir, "mcp.json");
-	const mcpExists = existsSync(mcpPath);
-	const mcpCurrent = readJson(mcpPath, "mcp.json") ?? {};
-	const servers = isPlainObject(mcpCurrent.mcpServers) ? { ...mcpCurrent.mcpServers } : {};
-	const tavilyOn = tavilyMode !== "off" && tavilyKey !== "";
-	if (tavilyOn) {
-		servers[TAVILY_SERVER] = {
-			url: "https://mcp.tavily.com/mcp/",
-			headers: { Authorization: "Bearer ${TAVILY_API_KEY}" },
-			description: "Tavily search (key interpolated from TAVILY_API_KEY)",
-		};
-		tavilyState = "on";
-	} else {
-		delete servers[TAVILY_SERVER];
-	}
-	const mcpNext = { ...mcpCurrent };
-	if (Object.keys(servers).length === 0) delete mcpNext.mcpServers;
-	else mcpNext.mcpServers = servers;
-	mcpResult = !mcpExists && !tavilyOn ? { file: "mcp", state: "untouched" } : persist(mcpPath, mcpNext, "mcp", false);
+const mcpPath = join(agentDir, "mcp.json");
+const mcpExists = existsSync(mcpPath);
+const mcpCurrent = readJson(mcpPath, "mcp.json") ?? {};
+const servers = isPlainObject(mcpCurrent.mcpServers) ? { ...mcpCurrent.mcpServers } : {};
+const tavilyOn = tavilyMode !== "off" && tavilyKey !== "";
+if (tavilyOn) {
+	servers[TAVILY_SERVER] = {
+		url: "https://mcp.tavily.com/mcp/",
+		headers: { Authorization: "Bearer ${TAVILY_API_KEY}" },
+		description: "Tavily search (key interpolated from TAVILY_API_KEY)",
+	};
+	tavilyState = "on";
 } else {
-	mcpResult = { file: "mcp", state: "untouched" };
+	delete servers[TAVILY_SERVER];
 }
+if (ownsMcpRow(UNITY_SERVER)) {
+	servers[UNITY_SERVER] = { url: UNITY_URL };
+	unityState = "on";
+}
+if (photocraftRow) {
+	servers[PHOTOCRAFT_SERVER] = photocraftRow;
+	photocraftState = "on";
+}
+const mcpNext = { ...mcpCurrent };
+if (Object.keys(servers).length === 0) delete mcpNext.mcpServers;
+else mcpNext.mcpServers = servers;
+mcpResult =
+	!mcpExists && Object.keys(servers).length === 0
+		? { file: "mcp", state: "untouched" }
+		: persist(mcpPath, mcpNext, "mcp", false);
 
 const results = [
 	persist(join(agentDir, "models.json"), models, "models", true),
@@ -216,6 +255,7 @@ console.log(
 		home: homeName,
 		provider: `${PROVIDER_ID}/${modelId}`,
 		tavily: tavilyState,
+		mcpRows: { tavily: tavilyState, unityMCP: unityState, photocraft: photocraftState },
 		projectTrust,
 		files: results,
 	}),

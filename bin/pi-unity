@@ -1,0 +1,5 @@
+#!/usr/bin/env zsh
+
+SCRIPT_DIR="$(realpath "$(dirname "$0")")"
+export PIA_FRONT_HOME=pi-unity
+exec "$SCRIPT_DIR/pi-agent" "$@"

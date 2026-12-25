@@ -56,6 +56,8 @@ Not the goal: forking pi or keeping DSH installed as a runtime. Historical decis
 bin/pi-agent          target zsh/pi launcher for macOS, Linux and WSL2
 bin/pi-agent.ps1      retained experimental PowerShell entry; not wired to this mount and not verified
 bin/pi-upgrade        explicit preparation/update entry (submodules, dependencies, builds, tools, pi, home links)
+bin/pi-unity          thin front end fixing the pi-unity home; native unityMCP HTTP row
+bin/pi-photocraft     thin front end fixing the pi-photocraft home; native photocraft stdio row
 bin/trash             copied reference OS-trash helper
 bin/ai-bridge-with-log, ai-speed-test, ai-write, ccc, comment-remover, commit,
 bin/deepseek-asr, deepseek-tts, gen-img-grsai, pull-all, push-all
@@ -75,6 +77,7 @@ third-party/ai-bridge and third-party/micro-agent  pinned sources for later expl
 test/smoke.mjs        rule-table + prepare-home checks, no network needed
 test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and launcher tests
 test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
+test/native-mcp-fronts.test.mjs  Unity/Photocraft MCP rows, front ends and validation tests
 test/reference-cli-tools.test.mjs  copied-script manifest, retirement and offline help/smoke checks
 test/pi-upgrade.test.mjs  hermetic upgrade lifecycle, flag, failure-recovery and drift tests
 pi-home/              gitignored runtime state, one directory per home
@@ -155,7 +158,7 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 |---|---|---|
 | `<home>/models.json` | launcher | Regenerated whole on every start: one provider `pi-agent`, one model, `apiKey: "$PIA_AUTH_TOKEN"`. The previous file is copied to `backups/models/` first. |
 | `<home>/settings.json` | shared | Read-modify-write of `defaultProvider`, `defaultModel`, `defaultProjectTrust` and the `pi-sandbox` extension settings. Sandbox mode defaults to `workspace-write` when absent or invalid; a valid explicit shipped mode survives. `extraWritableDirs` is exactly `[<home>/pi-plan-mode/drafts]`; other sandbox keys and every unrelated preference survive. |
-| `<home>/mcp.json` | shared | Read-modify-write of rows owned by the selected home. Every home owns the optional `tavily` row; no other capability row is written by this slice. Other servers survive; `PIA_TAVILY=off` or a blank key removes only `tavily` and drops an empty `mcpServers`. A home with no enabled owned row and no existing file gets no MCP file. |
+| `<home>/mcp.json` | shared | Read-modify-write of rows owned by the selected home. Every home owns the optional `tavily` row; `pi-unity` also owns the `unityMCP` HTTP row and `pi-photocraft` also owns the stdio `photocraft` row. Other servers survive; `PIA_TAVILY=off` or a blank key removes only `tavily` and drops an empty `mcpServers`. A home with no enabled owned row and no existing file gets no MCP file. |
 | `<home>/extensions/` | launcher | Managed symlinks to the shared permission hook, plan mode and sandbox sources. Existing real files or directories at managed names are moved to `backups/extensions/<home>/<timestamp>-<link>`, reported on stderr and replaced. Broken or unknown symlinks fail before any write. |
 | `<home>/pi-plan-mode/drafts/` | launcher | Created with mode `0700` as the plan-mode drafts root and the only extra writable directory added to sandbox settings. |
 | `<home>/keybindings.json` | **pi + you** | Never written by the target launcher. The former picc mode layer and its thinking-key override are retired. |
@@ -262,6 +265,34 @@ prepared runtime files, sandbox runtime dependencies or the native sandbox varia
 refuse launch with a nonzero status, name the missing item on stderr, and leave the
 home and backups untouched. There is no degraded boot.
 
+## Native Unity and Photocraft MCP homes
+
+`./bin/pi-unity` fixes the `pi-unity` home and writes its only capability row: the
+streamable-HTTP `unityMCP` server at `http://localhost:18080/mcp` in
+`pi-home/pi-unity/mcp.json`. Its tools surface from pi as `mcp__unityMCP__<tool>`.
+There is no secret or environment lookup. An Editor that is not running loses only
+those tools and never blocks boot.
+
+`./bin/pi-photocraft` fixes the `pi-photocraft` home and writes its only capability
+row: the stdio `photocraft` server with command `PHOTOCRAFT_CLI` or
+`<repo>/bin/photocraft-cli` and arguments
+`mcp --automation-read-root <root> --automation-write-root <root>`, where `<root>`
+is `DSP_MCP_ROOT` or the launch working directory. The front end keeps the
+reference automation-root and executable validation: the root must be an absolute
+existing directory and the CLI an absolute path; a missing or non-executable CLI
+only warns and costs those tools. The front loads `.env` once and the shared
+launcher does not reload it, so the validated root and CLI are the values recorded
+in the row. Both fronts accept the same arguments as `bin/pi-agent` and always boot
+their own home: they set the launcher-internal `PIA_FRONT_HOME` marker, which
+outranks `PIA_HOME_NAME` and suppresses the bare-word home selector. A front's
+`mcp` subcommand still prepares its home row before handing `pi mcp ...` through
+with only `--agent-dir`. Neither front downloads, builds or updates anything.
+
+The old custom `assets/unity.ts` and `assets/photocraft.ts` tool slices and their
+implementation wrappers are retired. Native MCP tools are outside the pi-sandbox
+`bash`/`write`/`edit` fence and are not loaded by default in plan mode; select them
+explicitly with `/plan tools`.
+
 ## Copied reference CLI tools
 
 These plain CLI helpers were copied byte-for-byte from the reference checkout
@@ -354,7 +385,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No network, no TTY and no model call are needed. The smoke script exercises the rule
@@ -382,6 +413,12 @@ and install for the external tools, a real `bin/data` conflict, conflict backup 
 links and exit codes. It also covers matching and stale/unreviewed reviewed-baseline
 state. External downloads and commands are doubles on a fixture `PATH`; no real
 `pi-upgrade` run happens in the unit suite.
+
+The `native-mcp-fronts` suite covers the per-home `unityMCP` and `photocraft` rows,
+the two front ends' fixed-home dry-run argv, argument pass-through, `DSP_MCP_ROOT`
+and `PHOTOCRAFT_CLI` validation and fail-loud missing shared plumbing. A real
+`pi mcp list` connection against a fixture server is runtime smoke evidence
+recorded in the migration ticket, not a default test.
 
 ## Updating the rule engine
 

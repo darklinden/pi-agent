@@ -14,16 +14,22 @@ require_var() {
 print "Load environment variables ..."
 if [ -f "$ROOT/.env" ]; then
     print "Loading environment variables from $ROOT/.env ..."
-    set -a
-    source "$ROOT/.env"
-    set +a
+    if [ "${PIA_FRONT_ENV_SOURCED:-}" != "$ROOT/.env" ]; then
+        set -a
+        source "$ROOT/.env"
+        set +a
+    fi
 fi
 
 command -v pi >/dev/null 2>&1 || die "pi is not on PATH. Install it first:
   npm install -g @earendil-works/pi-coding-agent"
 
 PIA_HOME_ROOT="${PIA_HOME_ROOT:-$ROOT/pi-home}"
-DEFAULT_HOME_NAME="${PIA_HOME_NAME:-pi-agent}"
+if [ -n "${PIA_FRONT_HOME:-}" ]; then
+    DEFAULT_HOME_NAME="$PIA_FRONT_HOME"
+else
+    DEFAULT_HOME_NAME="${PIA_HOME_NAME:-pi-agent}"
+fi
 case "$DEFAULT_HOME_NAME" in
     -*|.*|*[!A-Za-z0-9._-]*)
         die "invalid PIA_HOME_NAME '$DEFAULT_HOME_NAME' (letters, digits, '.', '_', '-' only; no leading dot or hyphen)"
@@ -40,7 +46,11 @@ if [ -n "${PIA_WORKSPACE:-}" ]; then
 fi
 
 PI_PASSTHROUGH=(install remove uninstall update list config auth mcp -h --help -v --version)
-if [ $# -gt 0 ]; then
+FRONT_MCP_PREPARE=0
+if [ -n "${PIA_FRONT_HOME:-}" ] && [ $# -gt 0 ] && [ "$1" = "mcp" ]; then
+    FRONT_MCP_PREPARE=1
+fi
+if [ $# -gt 0 ] && [ "$FRONT_MCP_PREPARE" = 0 ]; then
     for pi_subcommand in $PI_PASSTHROUGH; do
         if [ "$1" = "$pi_subcommand" ]; then
             export PI_CODING_AGENT_DIR="$DEFAULT_AGENT_DIR"
@@ -56,7 +66,7 @@ if [ $# -gt 0 ]; then
 fi
 
 HOME_SELECTOR=""
-if [ $# -gt 0 ] && [ -n "$1" ] && [ "${1#-}" = "$1" ]; then
+if [ -z "${PIA_FRONT_HOME:-}" ] && [ $# -gt 0 ] && [ -n "$1" ] && [ "${1#-}" = "$1" ]; then
     case "$1" in
         -*|.*|*[!A-Za-z0-9._-]*)
             die "invalid home name '$1' (letters, digits, '.', '_', '-' only; no leading dot or hyphen)"
@@ -289,6 +299,14 @@ fi
 print "MCP: tavily $TAVILY_STATE"
 print "TUI: pi built-in, mode $TUI_MODE"
 print "Offline: ${PIA_OFFLINE:-on} - Version check: ${PIA_SKIP_VERSION_CHECK:-on}"
+
+if [ "$FRONT_MCP_PREPARE" = 1 ]; then
+    if [ -n "${PIA_DRY_RUN:-}" ]; then
+        print -r -- "exec pi --agent-dir ${(q)AGENT_DIR} ${(j: :)${(q)@}}"
+        exit 0
+    fi
+    exec pi --agent-dir "$AGENT_DIR" "$@"
+fi
 
 if [ -n "${PIA_DRY_RUN:-}" ]; then
     print -r -- "exec pi ${(j: :)${(q)PI_ARGS[@]}} ${(j: :)${(q)@}}"

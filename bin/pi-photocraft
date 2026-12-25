@@ -1,0 +1,60 @@
+#!/usr/bin/env zsh
+
+SCRIPT_DIR="$(realpath "$(dirname "$0")")"
+ROOT="$(dirname "$SCRIPT_DIR")"
+
+if [ -f "$ROOT/.env" ]; then
+    set -a
+    source "$ROOT/.env"
+    set +a
+    export PIA_FRONT_ENV_SOURCED="$ROOT/.env"
+fi
+
+export PIA_FRONT_HOME=pi-photocraft
+
+fail() { print -u2 "pi-photocraft: $*"; exit 1 }
+
+if [ -z "${DSP_MCP_ROOT:-}" ] && [ -n "${DSP_AUTOMATION_ROOT:-}" ]; then
+    DSP_MCP_ROOT="$DSP_AUTOMATION_ROOT"
+fi
+if [ -z "${DSP_MCP_ROOT:-}" ]; then
+    DSP_MCP_ROOT="$PWD"
+fi
+
+case "$DSP_MCP_ROOT" in
+    /*) ;;
+    *) fail "DSP_MCP_ROOT must be an absolute path (got: $DSP_MCP_ROOT)." ;;
+esac
+while [ "$DSP_MCP_ROOT" != "/" ] && [ "${DSP_MCP_ROOT%/}" != "$DSP_MCP_ROOT" ]; do
+    DSP_MCP_ROOT="${DSP_MCP_ROOT%/}"
+done
+if [ ! -d "$DSP_MCP_ROOT" ]; then
+    fail "photocraft automation root is not a directory: $DSP_MCP_ROOT"
+fi
+case "$DSP_MCP_ROOT" in
+    *//*|*/../*|*/..)
+        print -u2 "Warning: Photocraft root '$DSP_MCP_ROOT' is not canonical ('//' or '..')."
+        print -u2 "         Requests are matched textually — prefer the exact spelling from \`pwd\`."
+        ;;
+esac
+if [ "$DSP_MCP_ROOT" = "/" ]; then
+    print -u2 "Warning: Photocraft read/write root is / — the whole filesystem is granted."
+fi
+if [ -e "$DSP_MCP_ROOT/.env" ]; then
+    print -u2 "Warning: Photocraft root contains a .env — the agent can read and rewrite it"
+    print -u2 "         through Photocraft. Launch from a project directory instead."
+fi
+
+if [ -z "${PHOTOCRAFT_CLI:-}" ]; then
+    PHOTOCRAFT_CLI="$SCRIPT_DIR/photocraft-cli"
+fi
+case "$PHOTOCRAFT_CLI" in
+    /*) ;;
+    *) fail "PHOTOCRAFT_CLI must be an absolute path (got: $PHOTOCRAFT_CLI)." ;;
+esac
+if [ ! -f "$PHOTOCRAFT_CLI" ] || [ ! -x "$PHOTOCRAFT_CLI" ]; then
+    print -u2 "Photocraft: warning — not an executable file: $PHOTOCRAFT_CLI (its MCP tools will not start)"
+fi
+export DSP_MCP_ROOT PHOTOCRAFT_CLI
+
+exec "$SCRIPT_DIR/pi-agent" "$@"

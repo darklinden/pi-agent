@@ -142,7 +142,7 @@ test("prepare-home is idempotent, retains unrelated user state and backs up chan
 	assert.equal(statSync(join(value.home, "mcp.json")).mtimeMs, mcpMtime);
 });
 
-test("non-default homes own only their optional Tavily row and never gain another home's capability rows", () => {
+test("non-capability homes own only their optional Tavily row and never gain another home's capability rows", () => {
 	const value = fixture("non-default");
 	const mcpPath = join(value.home, "mcp.json");
 	writeFileSync(
@@ -157,14 +157,14 @@ test("non-default homes own only their optional Tavily row and never gain anothe
 	assert.equal(summary.tavily, "off");
 	assert.equal(stateByFile(summary).mcp, "unchanged");
 	assert.equal(existsSync(join(value.home, "pi-plan-mode/drafts")), true);
-	const unity = fixture("unity-optional-tavily");
-	const unitySummary = prepare(unity, { PIA_HOME_NAME: "pi-unity" });
-	const unityMcp = readJson(join(unity.home, "mcp.json"));
-	assert.deepEqual(Object.keys(unityMcp.mcpServers), ["tavily"]);
-	assert.equal(unityMcp.mcpServers.tavily.headers.Authorization, "Bearer ${TAVILY_API_KEY}");
-	assert.equal(stateByFile(unitySummary).mcp, "created");
+	const other = fixture("other-optional-tavily");
+	const otherSummary = prepare(other, { PIA_HOME_NAME: "pi-blender" });
+	const otherMcp = readJson(join(other.home, "mcp.json"));
+	assert.deepEqual(Object.keys(otherMcp.mcpServers), ["tavily"]);
+	assert.equal(otherMcp.mcpServers.tavily.headers.Authorization, "Bearer ${TAVILY_API_KEY}");
+	assert.equal(stateByFile(otherSummary).mcp, "created");
 	const bare = fixture("bare-off");
-	const bareSummary = prepare(bare, { PIA_HOME_NAME: "pi-unity", PIA_TAVILY: "off", TAVILY_API_KEY: "" });
+	const bareSummary = prepare(bare, { PIA_HOME_NAME: "pi-blender", PIA_TAVILY: "off", TAVILY_API_KEY: "" });
 	assert.equal(existsSync(join(bare.home, "mcp.json")), false);
 	assert.equal(stateByFile(bareSummary).mcp, "untouched");
 });
