@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	copyFileSync,
+	cpSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -53,6 +54,10 @@ function buildLauncherFixture(label, options = {}) {
 		const destination = join(root, relative);
 		mkdirSync(dirname(destination), { recursive: true });
 		copyFileSync(join(projectRoot, relative), destination);
+	}
+	if (options.withBlender) {
+		copyFileSync(join(projectRoot, "assets/pi-blender.ts"), join(root, "assets/pi-blender.ts"));
+		cpSync(join(projectRoot, "assets/blender"), join(root, "assets/blender"), { recursive: true });
 	}
 	mkdirSync(join(root, "third-party"), { recursive: true });
 	const sources = options.sources ?? {
@@ -179,7 +184,7 @@ test("dry-run leaves an existing user home byte-for-byte untouched while plannin
 });
 
 test("dry-run reports the optional Tavily row for a non-default home without writing", { skip: !hasZsh }, () => {
-	const root = buildLauncherFixture("dry-run-non-default-tavily");
+	const root = buildLauncherFixture("dry-run-non-default-tavily", { withBlender: true });
 	const result = launch(root, {
 		PIA_HOME_NAME: "pi-blender",
 		PIA_TAVILY: "on",
@@ -193,6 +198,7 @@ test("dry-run reports the optional Tavily row for a non-default home without wri
 		join(home, "extensions/00-pi-permission.ts"),
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
+		join(home, "extensions/30-pi-blender.ts"),
 	]);
 	assert.equal(existsSync(join(root, "pi-home")), false);
 	assert.equal(existsSync(join(root, "backups")), false);

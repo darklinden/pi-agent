@@ -39,6 +39,15 @@ const SHARED_EXTENSIONS = [
 	},
 ];
 
+function blenderRuntimeDependencies() {
+	const manifest = JSON.parse(readFileSync(join(projectRoot, "assets/blender/manifest.json"), "utf8"));
+	const runtime = manifest.components?.find((component) => component.id === "runtime-python");
+	if (!runtime || runtime.path !== "assets/blender/python/dsh_blender_runtime" || !Array.isArray(runtime.files) || runtime.files.length === 0 || runtime.files.some((file) => typeof file?.path !== "string" || file.path === "" || isAbsolute(file.path) || file.path.split("/").includes(".."))) {
+		throw new Error("assets/blender/manifest.json must list the bundled Blender Python runtime files");
+	}
+	return runtime.files.map((file) => `${runtime.path}/${file.path}`);
+}
+
 const HOME_CAPABILITIES = new Map([
 	["pi-sillytavern", [
 		{
@@ -50,6 +59,30 @@ const HOME_CAPABILITIES = new Map([
 				"assets/sillytavern-extension.mjs",
 				"assets/sillytavern-commands.mjs",
 				"assets/sillytavern-presets.mjs",
+			],
+		},
+	]],
+	["pi-blender", [
+		{
+			id: "capability:pi-blender",
+			role: "capability",
+			linkName: "30-pi-blender.ts",
+			source: "assets/pi-blender.ts",
+			runtimeDependencies: () => [
+				"assets/blender/extension.mjs",
+				"assets/blender/config.mjs",
+				"assets/blender/gateway.mjs",
+				"assets/blender/home.mjs",
+				"assets/blender/protocol.mjs",
+				"assets/blender/settings.mjs",
+				"assets/blender/ws.mjs",
+				"assets/blender/manifest.json",
+				"assets/blender/LICENSE",
+				"assets/blender/NOTICE.md",
+				"assets/blender/addon/dsh_blender_bridge.zip",
+				"assets/blender/addon/LICENSE",
+				"assets/blender/addon/NOTICE",
+				...blenderRuntimeDependencies(),
 			],
 		},
 	]],
@@ -147,13 +180,14 @@ export function extensionEntries(options = {}) {
 		});
 	}
 	for (const spec of HOME_CAPABILITIES.get(options.homeName) ?? []) {
+		const runtimeDependencies = typeof spec.runtimeDependencies === "function" ? spec.runtimeDependencies() : spec.runtimeDependencies;
 		entries.push({
 			id: spec.id,
 			role: spec.role,
 			linkName: validLinkName(spec.linkName, `${spec.id} link name`),
 			relativeSource: spec.source,
 			sourcePath: repositoryRelative(root, spec.source, `${spec.id} source`),
-			runtimeDependencies: spec.runtimeDependencies.map((dependency) => ({
+			runtimeDependencies: runtimeDependencies.map((dependency) => ({
 				relative: dependency,
 				path: repositoryRelative(root, dependency, `${spec.id} runtime dependency`),
 			})),

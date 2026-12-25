@@ -1,0 +1,61 @@
+#!/usr/bin/env zsh
+
+SCRIPT_DIR="$(realpath "$(dirname "$0")")"
+ROOT="$(dirname "$SCRIPT_DIR")"
+
+if [ -f "$ROOT/.env" ]; then
+    set -a
+    source "$ROOT/.env"
+    set +a
+    export PIA_FRONT_ENV_SOURCED="$ROOT/.env"
+fi
+
+export PIA_FRONT_HOME=pi-blender
+
+fail() { print -u2 "pi-blender: $*"; exit 1 }
+
+for required in \
+    assets/pi-blender.ts \
+    assets/blender/extension.mjs \
+    assets/blender/config.mjs \
+    assets/blender/gateway.mjs \
+    assets/blender/home.mjs \
+    assets/blender/protocol.mjs \
+    assets/blender/settings.mjs \
+    assets/blender/ws.mjs \
+    assets/blender/manifest.json \
+    assets/blender/LICENSE \
+    assets/blender/NOTICE.md \
+    assets/blender/addon/dsh_blender_bridge.zip \
+    assets/blender/addon/LICENSE \
+    assets/blender/addon/NOTICE \
+    assets/blender/python/dsh_blender_runtime/__init__.py \
+    assets/home-extensions.mjs \
+    assets/prepare-home.mjs \
+    bin/pi-agent
+do
+    [ -f "$ROOT/$required" ] || fail "missing defining Blender host extension or dependency $ROOT/$required; launch refused before writing any home state. Run pi-upgrade to restore missing shared plumbing or bundled Blender assets"
+done
+
+for executable in bin/pi-agent
+do
+    [ -x "$ROOT/$executable" ] || fail "dependency $ROOT/$executable is not executable; launch refused before writing any home state. Run pi-upgrade to restore the shared launcher"
+done
+
+PIA_HOME_ROOT="${PIA_HOME_ROOT:-$ROOT/pi-home}"
+AGENT_DIR="$PIA_HOME_ROOT/pi-blender"
+export PI_AGENT_ROOT="$ROOT"
+
+if [ -n "${PIA_DRY_RUN:-}" ]; then
+    print "Blender: host startup skipped in dry run for $AGENT_DIR"
+else
+    node "$ROOT/assets/home-extensions.mjs" \
+        --root "$ROOT" \
+        --agent-dir "$AGENT_DIR" \
+        --home pi-blender \
+        --backups "$ROOT/backups" \
+        --dry-run >/dev/null \
+        || fail "shared plumbing or pi-blender dependencies are missing; launch refused before writing Blender home state. Run pi-upgrade to restore missing shared plumbing or bundled Blender assets"
+fi
+
+exec "$SCRIPT_DIR/pi-agent" "$@"

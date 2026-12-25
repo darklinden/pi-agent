@@ -59,6 +59,7 @@ bin/pi-upgrade        explicit preparation/update entry (submodules, dependencie
 bin/pi-unity          thin front end fixing the pi-unity home; native unityMCP HTTP row
 bin/pi-photocraft     thin front end fixing the pi-photocraft home; native photocraft stdio row
 bin/pi-sillytavern    thin front end fixing the pi-sillytavern home; preset bootstrap then pi
+bin/pi-blender        thin front end fixing the pi-blender home; pi boots the loopback Blender host
 bin/trash             copied reference OS-trash helper
 bin/ai-bridge-with-log, ai-speed-test, ai-write, ccc, comment-remover, commit,
 bin/deepseek-asr, deepseek-tts, gen-img-grsai, pull-all, push-all
@@ -75,6 +76,12 @@ assets/sillytavern-extension.mjs  pi hooks, provider overrides and the /sillytav
 assets/sillytavern-commands.mjs   slash command controller and interactive pi TUI menus/editors
 assets/sillytavern-bootstrap.mjs  launcher import, SHA-256/source marker and adoption rules
 assets/sillytavern/preset.json    reference default SillyTavern AI preset, copied byte-for-byte
+assets/pi-blender.ts   thin pi extension entry mounted only in the pi-blender home
+assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, WebSocket and Gateway
+assets/blender/addon/dsh_blender_bridge.zip  unchanged GPL addon 2.1.1 (protocol 13) with LICENSE/NOTICE
+assets/blender/python/dsh_blender_runtime/   unchanged Python runtime bundled for addon settings
+assets/blender/manifest.json  SHA-256/byte manifest for the bundled addon, licenses and runtime tree
+assets/blender/NOTICE.md      pi host BSD attribution and third-party notices
 assets/reviewed-baseline.mjs   report-only drift check against the tracked security-reviewed baseline
 assets/external-tools-baseline.json  pinned checksums for photocraft-cli and magpie
 third-party/pi-permission-rules/  rule engine submodule (MIT; PROVENANCE.md inside)
@@ -86,6 +93,7 @@ test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and laun
 test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
 test/native-mcp-fronts.test.mjs  Unity/Photocraft MCP rows, front ends and validation tests
 test/sillytavern-preset-store.test.mjs  synthetic SillyTavern preset normalization, persistence, preview, export and deletion tests
+test/blender-*.test.mjs  Blender asset provenance, config/config precedence, Gateway protocol, extension commands, front and real pi smoke
 test/sillytavern-extension.test.mjs  pi hooks, provider payload overrides, slash lifecycle and TUI editor tests
 test/sillytavern-bootstrap.test.mjs  default import, hash/source marker, adoption, force, off and warning fixtures
 test/sillytavern-front.test.mjs  front argv, isolated mount, .env, fail-loud and other-home isolation tests
@@ -149,6 +157,7 @@ pi-agent install npm:<pkg>     # subcommands reach pi with only --agent-dir pref
 PIA_PERMISSION=off pi-agent    # omit the permission hook from this launch
 PIA_DRY_RUN=1 pi-agent         # print the final exec pi argv; write nothing
 ./bin/pi-sillytavern           # fixed home pi-home/pi-sillytavern; bootstrap active preset then boot pi
+./bin/pi-blender               # fixed home pi-home/pi-blender; pi starts the loopback Blender host
 ```
 
 The target launcher boots pi with `--agent-dir <home> --no-extensions` followed by one
@@ -174,6 +183,7 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | `<home>/mcp.json` | shared | Read-modify-write of rows owned by the selected home. Every home owns the optional `tavily` row; `pi-unity` also owns the `unityMCP` HTTP row and `pi-photocraft` also owns the stdio `photocraft` row. Other servers survive; `PIA_TAVILY=off` or a blank key removes only `tavily` and drops an empty `mcpServers`. A home with no enabled owned row and no existing file gets no MCP file. |
 | `<home>/extensions/` | launcher | Managed symlinks to the shared permission hook, plan mode and sandbox sources. Existing real files or directories at managed names are moved to `backups/extensions/<home>/<timestamp>-<link>`, reported on stderr and replaced. Broken or unknown symlinks fail before any write. |
 | `<home>/sillytavern-presets/` | SillyTavern front | Only the `pi-sillytavern` home receives launcher-managed presets here: private `presets.json`, its `.bak`, immutable `originals/` and `launcher-import.json`. Other homes neither mount the extension nor get this store. |
+| `<home>/blender/` | `pi-blender` host | Created lazily on extension startup, private mode `0700`: `logs`, `state`, `jobs`, `sessions`, `queue`, `cache`, `vision`, `txn`, `snapshots` and `runtime`; plus the home config, exclusive lock, discovery record and one-time local migration marker. Other homes neither mount the capability nor get this state. |
 | `<home>/pi-plan-mode/drafts/` | launcher | Created with mode `0700` as the plan-mode drafts root and the only extra writable directory added to sandbox settings. |
 | `<home>/keybindings.json` | **pi + you** | Never written by the target launcher. The former picc mode layer and its thinking-key override are retired. |
 | `<home>/AGENTS.md` | launcher | Symlinked to `assets/global-AGENTS.md` on every launch. Anything else is replaced; differing content is backed up to `backups/agents/` first. |
@@ -193,6 +203,9 @@ The managed extension links are, in order:
 
 The `pi-sillytavern` home also receives `30-pi-sillytavern.ts` → `assets/pi-sillytavern.ts`.
 That capability is selected by the fixed home name, never by another home's files.
+
+The `pi-blender` home also receives `30-pi-blender.ts` → `assets/pi-blender.ts`, together
+with the vendored Blender assets it imports. It is selected only by that home name.
 
 Home-owned capability links already present as `30-…` through `99-…` `.ts` symlinks to a
 regular file under this repository's `assets/` or `third-party/` are mounted after the
@@ -392,6 +405,91 @@ boot and leave the previous active preset, state and marker intact. A corrupt or
 marker is warned about and ignored; a marker write failure also only warns and does not
 undo a successful import/selection.
 
+## Blender host on pi
+
+`./bin/pi-blender` is the thin fixed-home zsh front. It sources the checkout `.env`
+once, forces `PIA_FRONT_HOME=pi-blender`, refuses missing or non-executable defining
+host modules, bundled assets or shared plumbing before writing anything, then dry-runs
+the normal mount and `exec`s `bin/pi-agent` with the original arguments. `PIA_HOME_NAME`
+cannot redirect it. Preflight covers every runtime file listed in the asset manifest,
+not only an import marker, and failures name the missing dependency and point to
+`pi-upgrade`. The unrelated `bin/trash` helper is not required by this front.
+`PIA_DRY_RUN=1` prints the planned `exec pi` argv and creates no
+home, backup or Blender state. Only `pi-home/pi-blender` receives
+`extensions/30-pi-blender.ts`; other homes do not mount the capability.
+
+The extension starts the pi-owned host on `session_start` and stops it on
+`session_shutdown`. The host binds only `127.0.0.1` (default port `29877`) and serves
+`/health`, `/status`, `/doctor` and `/who`; WebSocket upgrades on `/addon` accept the
+unchanged addon's reverse dial-out. The handshake validates protocol `13` and addon
+`2.1.1`, sends the runtime root, manifest and engine/capture settings, and registers an
+instance only after a valid settings acknowledgement. Browser-like origins other than
+loopback are rejected, and HTTP and WebSocket requests must carry a loopback `Host`
+header matching this gateway's port, blocking DNS-rebinding reads of diagnostics.
+Keepalive uses RFC6455 PING/PONG control frames rather than JSON messages, so the
+unchanged addon's transport handles it directly. Absent Blender is reported as a degraded diagnostic warning; it
+does not prevent the host from starting, and no Blender executable is required by the
+front end. This slice provides the Gateway, lifecycle, discovery and diagnostics. The
+Blender tools, jobs, sessions and vision operations are later tickets and are not
+registered by this extension.
+
+In pi, `/blender status` reports the gateway, addon instances, Blender discovery and
+vision defaults; `/blender doctor` reports checks and warnings without changing state.
+`/blender doctor --fix` is deliberately report-only and exits as a notified error after
+saying no changes were made. Unknown actions fail with usage. The bundled defaults stay
+local: vision is `yolov5` / `yolov5n` with automatic model download disabled.
+
+All writable state belongs to `<home>/blender/` in the `pi-blender` home. Startup
+creates the private (`0700`) directories `logs`, `state`, `jobs`, `sessions`, `queue`,
+`cache`, `vision`, `txn`, `snapshots` and `runtime`, takes the exclusive home lock,
+publishes a heartbeat discovery record in `runtime`, and writes a one-time local
+initialization/schema marker `.pi-blender-migration.json`. Repeat starts validate and
+reuse that marker; a corrupt marker fails closed without leaving a lock. This first
+pi-owned Blender host has no earlier pi Blender user-state format to import; the
+one-time record covers the home layout and is never a migration from DSH data. The host
+never reads or
+initializes `~/.dsh`, never shares a DSH root, and imports no DSH or Cordis module.
+The lock is a private directory containing its owner record; it is published complete by
+one atomic rename. A dead owner's lock is quarantined under a content-addressed inert
+tombstone before contenders publish a new owner, so a crash leaves no busy reclaim guard
+or duplicate holder. Stopping removes only its own endpoint record and lock. The retired `blender-bridge.py`,
+old `blender.mjs` and four-tool `blender.ts` slice are not part of this tree.
+
+Configuration is loaded without writes. From lowest to highest priority the layers are
+built-in defaults; `<home>/blender/dsh-blender.config.json`; an optional repository pin
+`<projectRoot>/dsh-blender.config.json`; the file named by `PIA_BLENDER_CONFIG`;
+the JSON object in `PIA_BLENDER_PLUGIN_CONFIG`; and individual `PIA_BLENDER_*`
+environment variables. Invalid layers, ports or plugin JSON produce warnings rather
+than being treated as DSH settings. The adaptation reads only `PIA_*` names:
+`DSH_BLENDER_*`, `DSH_HOME` and `DSH_BLENDER_SHARED_HOME` do not configure it.
+
+| PIA variable | purpose |
+|---|---|
+| `PIA_BLENDER_CONFIG` | Explicit config file, resolved from the launch working directory. |
+| `PIA_BLENDER_PLUGIN_CONFIG` | JSON object layer for plugin-style overrides. |
+| `PIA_BLENDER_GATEWAY_PORT` (alias `PIA_BLENDER_HTTP_PORT`) | Loopback Gateway port; default `29877`. |
+| `PIA_BLENDER_ADDON_HOST`, `PIA_BLENDER_ADDON_PORT` | Reference addon endpoint defaults `127.0.0.1` and `9876`. |
+| `PIA_BLENDER_WORKER_PORT`, `PIA_BLENDER_LAUNCH_AGENT_URL` | Reserved worker/launcher defaults `9879` and `http://127.0.0.1:9878`. |
+| `PIA_BLENDER_HOLDER`, `PIA_BLENDER_LEASE_TTL_MS` | Lease holder `pi-blender` and TTL `600000`. |
+| `PIA_BLENDER_EXE` | Explicit Blender executable; otherwise config files and normal install/PATH detection are used. A missing executable is not fatal. |
+| `PIA_BLENDER_WORKDIR` | Deprecated override accepted with a warning. |
+| `PIA_BLENDER_VISION_MODEL` | Vision model name; backend and model default to YOLOv5 `yolov5n`. |
+
+The effective guard root follows
+`PIA_WORKSPACE` > `PIA_BLENDER_GUARD_ROOT` > `PIA_BLENDER_WORKSPACE` > file
+`guardRoot` > file `workspaceRoot` > launch cwd. Relative `PIA_BLENDER_CONFIG` and
+explicit preset-style paths resolve from cwd; home-owned state never depends on cwd.
+
+`assets/blender/addon/dsh_blender_bridge.zip` and every file under
+`assets/blender/python/dsh_blender_runtime/` are bundled byte-for-byte from the
+read-only reference `third-party/dsh-blender-plugin` at commit
+`b56b892bdcc28e8e8798a30e985b9ecf8329ba6d` (package `3.1.0-alpha.2`, addon `2.1.1`,
+protocol `13`). The addon remains GPL-3.0-or-later with its own `LICENSE` and `NOTICE`;
+the pi-owned host adaptation retains the reference BSD attribution, recorded in
+`assets/blender/NOTICE.md`, and the runtime's upstream notices are retained. The asset
+manifest records SHA-256 digests and byte counts for the archive, runtime files,
+licenses and notices. There is no alternate bridge or MCP server.
+
 ## Copied reference CLI tools
 
 These plain CLI helpers were copied byte-for-byte from the reference checkout
@@ -484,7 +582,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-extension.test.mjs test/blender-front.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule
@@ -550,6 +648,16 @@ asserts the real `sillytavern` command registration, real system prompt content 
 `temperature`/`max_completion_tokens` payload overrides, their absence after a real
 `/sillytavern pause`, and their return after `/sillytavern resume`. It skips only when
 `pi --version` is unavailable and never contacts an external endpoint.
+
+The `blender-*` suites are offline and hermetic. They verify byte-for-byte bundled
+asset provenance and licenses; config layering and isolation from DSH names; Gateway
+discovery, exclusive home ownership, loopback/origin and upgrade gates, protocol 13
+handshake, settings acknowledgement and failure, request correlation, RFC 6455 heartbeat and
+reconnect lifecycle through scripted raw-socket addon connections; crash-safe locking and
+private first-version home initialization with an untouched `~/.dsh` sentinel; `/blender` parsing, completion and status/doctor
+formatting; thin-front dry-run, fail-closed dependency checks, `.env` single sourcing
+and handoff argv; and a real `pi --mode rpc` handoff through a fixture front. The
+real-pi smoke skips cleanly when `pi` is unavailable.
 
 ## Updating the rule engine
 
