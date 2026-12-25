@@ -503,13 +503,15 @@ export function reconcileHomeExtensions(options = {}) {
 		root,
 		capabilities: options.capabilities,
 	});
-	validateSharedPlumbing({
-		root,
-		entries,
-		env: options.env ?? process.env,
-		platform: options.platform,
-		arch: options.arch,
-	});
+	if (options.skipValidation !== true) {
+		validateSharedPlumbing({
+			root,
+			entries,
+			env: options.env ?? process.env,
+			platform: options.platform,
+			arch: options.arch,
+		});
+	}
 	const extensionsDir = join(agentDir, "extensions");
 	const desired = new Map(entries.map((entry) => [entry.linkName, entry]));
 	const actions = [];
@@ -632,6 +634,7 @@ const HELP = [
 	"  --backups <dir>    conflict backup root (default: <root>/backups)",
 	"  --dry-run          inspect and plan without writing any file",
 	"  --permission-off   keep managing the hook link but omit it from the mounted order",
+	"  --skip-validation  reconcile links without requiring full shared plumbing (upgrade only)",
 	"  -h, --help         show this help",
 	"",
 ].join("\n");
@@ -644,6 +647,7 @@ function parseArguments(argv) {
 		backupsRoot: null,
 		dryRun: false,
 		includePermission: true,
+		skipValidation: false,
 		help: false,
 	};
 	const value = (index) => {
@@ -654,6 +658,7 @@ function parseArguments(argv) {
 		const arg = argv[index];
 		if (arg === "-h" || arg === "--help") options.help = true;
 		else if (arg === "--dry-run") options.dryRun = true;
+		else if (arg === "--skip-validation") options.skipValidation = true;
 		else if (arg === "--permission-off") options.includePermission = false;
 		else if (arg === "--root") options.root = resolve(value(index++));
 		else if (arg === "--agent-dir") options.agentDir = resolve(value(index++));

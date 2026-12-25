@@ -1,0 +1,1228 @@
+#!/usr/bin/env zsh
+
+emulate -L zsh
+
+PROG="${0:t}"
+case "$0" in
+    */*)
+        SCRIPT_PATH="${0:A}"
+        ;;
+    *)
+        SCRIPT_PATH="$(command -v -- "$0" 2>/dev/null || print -r -- "$0")"
+        SCRIPT_PATH="${SCRIPT_PATH:A}"
+        ;;
+esac
+SCRIPT_DIR="${SCRIPT_PATH:h}"
+ROOT="${SCRIPT_DIR:h}"
+
+HOMES_ROOT="${PIA_HOME_ROOT:-$ROOT/pi-home}"
+HOMES_ROOT="${HOMES_ROOT:A}"
+BACKUP_ROOT="$ROOT/backups"
+PI_SPEC="@earendil-works/pi-coding-agent@latest"
+PHOTOCRAFT_BIN="${PHOTOCRAFT_CLI:-}"
+PHOTOCRAFT_VERSION="${PHOTOCRAFT_CLI_VERSION:-}"
+MAGPIE_VERSION="${MAGPIE_CLI_VERSION:-}"
+MAGPIE_CLI_PORTABLE="${MAGPIE_CLI_PORTABLE:-1}"
+PHOTOCRAFT_TMP=""
+MAGPIE_TMP=""
+
+MODE=update
+DO_PI=1
+DO_SUBMODULES=1
+DO_BUILD=1
+DO_PHOTOCRAFT=1
+DO_MAGPIE=1
+DO_HOME_LINKS=1
+DFAILED=0
+SUBMODULES_MOVED=0
+SUMMARY=()
+submodule_paths=()
+submodule_names=()
+PI_BEFORE=""
+PI_AFTER=""
+
+usage() {
+    print "Usage: $PROG [options]"
+    print ""
+    cat <<'EOF'
+Explicit preparation and update entry for pi-agent: submodules, locked
+production dependencies, local binaries, external tools, global pi and home
+extension links.
+
+Default run:
+  git submodule update --init + fast-forward every submodule to its branch tip
+  pinned production dependencies for the pinned pi extensions
+  cargo build --release -> bin/ai-bridge, bin/ma   (skipped when the commit stamp matches)
+  photocraft-cli latest release                     (macOS; skipped elsewhere)
+  magpie-cli latest release -> bin/magpie           (macOS/Linux; skipped elsewhere)
+  bin/data -> ../pi-home/magpie                     (magpie's portable config)
+  npm install -g @earendil-works/pi-coding-agent@latest
+  reconcile each home's extensions/ symlinks under pi-home
+
+Options:
+  -n, --check             report only; no fetch, pull, build or install
+      --no-pi             skip the global pi upgrade
+      --no-submodules     skip the submodule init/update
+      --no-build          skip the Rust builds and pinned dependency install
+      --no-photocraft     skip the photocraft-cli check/download
+      --no-magpie         skip the magpie-cli check/download
+      --no-magpie-portable  do not create or maintain the bin/data link
+      --no-home-links     skip home extension-link reconciliation
+  -h, --help              show this help
+
+Environment:
+  PHOTOCRAFT_CLI          local photocraft-cli binary, installed as-is
+  PHOTOCRAFT_CLI_VERSION  photocraft-cli version (default: the latest release)
+  MAGPIE_CLI_VERSION      magpie-cli version (default: the latest release)
+  MAGPIE_CLI_PORTABLE     set 0 to leave bin/data alone; default 1, portable
+                          files in pi-home/magpie
+
+Exit status: 0 all requested steps succeeded (or --check completed);
+1 a step failed; 2 a usage error.
+EOF
+}
+
+err() { print -u2 "$PROG: $*" }
+warn() { print -u2 "$PROG: warning: $*" }
+
+hash_file() {
+    if command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    elif command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    else
+        return 1
+    fi
+}
+
+tool_checksum() {
+    local tool="$1" version="$2" manifest="$ROOT/assets/external-tools-baseline.json"
+    [ -f "$manifest" ] || return 1
+    node -e 'const fs=require("node:fs"); const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const t=m.tools&&m.tools[process.argv[2]]; const v=t&&t[process.argv[3]]; if(typeof v==="string"){process.stdout.write(v);process.exit(0)} process.exit(1)' "$manifest" "$tool" "$version" 2>/dev/null
+}
+
+pi_version() {
+    command -v pi >/dev/null 2>&1 || return 1
+    local line
+    line="$(pi --version 2>/dev/null | head -1)" || return 1
+    [ -n "$line" ] || return 1
+    print -r -- "$line"
+}
+
+collect_submodules() {
+    submodule_paths=()
+    submodule_names=()
+    [ -f "$ROOT/.gitmodules" ] || return 0
+    local entry key
+    while IFS= read -r -d $'\0' entry; do
+        key="${entry%%$'\n'*}"
+        submodule_names+=("${${key#submodule.}%.path}")
+        submodule_paths+=("${entry#*$'\n'}")
+    done < <(git -C "$ROOT" config -z --file .gitmodules --get-regexp '^submodule\..*\.path$')
+}
+
+submodule_branch() {
+    local sub="$1" name="$2" configured branch candidate
+    configured="$(git -C "$ROOT" config --file .gitmodules --get "submodule.$name.branch" 2>/dev/null)" || configured=""
+    if [ "$configured" = "." ]; then
+        configured="$(git -C "$ROOT" symbolic-ref --short -q HEAD 2>/dev/null)" || configured=""
+    fi
+    if [ -z "$configured" ]; then
+        branch="$(git -C "$sub" symbolic-ref --short -q refs/remotes/origin/HEAD 2>/dev/null)" || branch=""
+        configured="${branch#origin/}"
+    fi
+    if [ -z "$configured" ]; then
+        for candidate in main master; do
+            if git -C "$sub" rev-parse --verify -q "refs/remotes/origin/$candidate" >/dev/null 2>&1; then
+                configured="$candidate"
+                break
+            fi
+        done
+    fi
+    print -r -- "$configured"
+}
+
+submodule_state() {
+    local subpath="$1" name="$2" sub="$ROOT/$1" current configured branch upstream behind ahead dirty commit
+    if [ ! -e "$sub/.git" ]; then
+        print "uninitialized"
+        return 0
+    fi
+    dirty="$(git -C "$sub" status --porcelain 2>/dev/null)" || dirty=""
+    if [ -n "$dirty" ]; then
+        print "dirty"
+        return 0
+    fi
+    commit="$(git -C "$sub" rev-parse --short HEAD 2>/dev/null)" || commit="?"
+    current="$(git -C "$sub" symbolic-ref --short -q HEAD 2>/dev/null)" || current=""
+    configured="$(submodule_branch "$sub" "$name")"
+    if [ -n "$current" ] && [ -n "$configured" ] && [ "$current" != "$configured" ]; then
+        print "on '$current', configured '$configured'"
+        return 0
+    fi
+    branch="${current:-$configured}"
+    if [ -z "$branch" ]; then
+        print "detached at $commit (no configured branch)"
+        return 0
+    fi
+    if git -C "$sub" rev-parse --verify -q "refs/remotes/origin/$branch" >/dev/null 2>&1; then
+        upstream="origin/$branch"
+    else
+        upstream="$(git -C "$sub" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)" || upstream=""
+        if [ -z "$upstream" ]; then
+            print "no origin/$branch"
+            return 0
+        fi
+    fi
+    behind="$(git -C "$sub" rev-list --count "HEAD..$upstream" 2>/dev/null)" || behind=0
+    ahead="$(git -C "$sub" rev-list --count "$upstream..HEAD" 2>/dev/null)" || ahead=0
+    behind=${behind:-0}
+    ahead=${ahead:-0}
+    if (( behind > 0 && ahead > 0 )); then
+        print "diverged (ahead $ahead, behind $behind) vs $upstream"
+    elif (( behind > 0 )); then
+        print "behind $behind vs $upstream"
+    elif (( ahead > 0 )); then
+        print "ahead $ahead vs $upstream"
+    else
+        print "current ($branch)"
+    fi
+}
+
+check_submodules() {
+    if ! command -v git >/dev/null 2>&1; then
+        err "git is not on PATH; submodule state cannot be checked."
+        DFAILED=1
+        return 1
+    fi
+    collect_submodules
+    if (( ${#submodule_paths} == 0 )); then
+        print "submodules: none"
+        return 0
+    fi
+    local i subpath state
+    print "submodule state (against the last fetch):"
+    for (( i = 1; i <= ${#submodule_paths}; i++ )); do
+        subpath="${submodule_paths[$i]}"
+        state="$(submodule_state "$subpath" "${submodule_names[$i]}")"
+        print "  $subpath: $state"
+    done
+    print "note: behind/ahead is measured against the last fetch; --check does not fetch."
+}
+
+update_submodules() {
+    if ! command -v git >/dev/null 2>&1; then
+        err "git is not on PATH; submodules were not updated."
+        DFAILED=1
+        return 1
+    fi
+    collect_submodules
+    if (( ${#submodule_paths} == 0 )); then
+        print "submodules: none"
+        return 0
+    fi
+    git -C "$ROOT" submodule sync --recursive >/dev/null 2>&1 \
+        || warn "git submodule sync failed; continuing with the existing URLs."
+    local i subpath name sub status_line old new configured current_branch dirty
+    local updated=0 skipped=0 failed=0 moved=0
+    for (( i = 1; i <= ${#submodule_paths}; i++ )); do
+        subpath="${submodule_paths[$i]}"
+        name="${submodule_names[$i]}"
+        sub="$ROOT/$subpath"
+        status_line="$(git -C "$ROOT" submodule status -- "$subpath" 2>/dev/null)"
+        if [ -z "$status_line" ]; then
+            warn "submodule $subpath is not registered in the index; skipping."
+            failed=$((failed + 1))
+            DFAILED=1
+            continue
+        fi
+        case "$status_line" in
+            -*)
+                print "  init: $subpath"
+                if ! git -C "$ROOT" submodule update --init --recursive -- "$subpath"; then
+                    err "could not initialize submodule $subpath"
+                    failed=$((failed + 1))
+                    DFAILED=1
+                    continue
+                fi
+                ;;
+        esac
+        if [ ! -e "$sub/.git" ]; then
+            err "submodule $subpath is still missing after init"
+            failed=$((failed + 1))
+            DFAILED=1
+            continue
+        fi
+        if [ -f "$sub/.gitmodules" ]; then
+            git -C "$sub" submodule update --init --recursive >/dev/null 2>&1 \
+                || warn "could not initialize nested submodules in $subpath."
+        fi
+        if ! dirty="$(git -C "$sub" status --porcelain 2>/dev/null)"; then
+            warn "could not inspect submodule $subpath; skipping."
+            SUMMARY+=("submodule-status-failed $subpath")
+            failed=$((failed + 1))
+            DFAILED=1
+            continue
+        fi
+        if [ -n "$dirty" ]; then
+            warn "submodule $subpath has local changes; skipping the update."
+            SUMMARY+=("submodule-dirty $subpath")
+            skipped=$((skipped + 1))
+            DFAILED=1
+            continue
+        fi
+        old="$(git -C "$sub" rev-parse HEAD 2>/dev/null)" || old=""
+        configured="$(submodule_branch "$sub" "$name")"
+        if [ -z "$configured" ]; then
+            warn "submodule $subpath has no configured branch; skipping."
+            SUMMARY+=("submodule-no-branch $subpath")
+            skipped=$((skipped + 1))
+            DFAILED=1
+            continue
+        fi
+        current_branch="$(git -C "$sub" symbolic-ref --short -q HEAD 2>/dev/null)" || current_branch=""
+        if [ -n "$current_branch" ] && [ "$current_branch" != "$configured" ]; then
+            warn "submodule $subpath is on '$current_branch', not its configured '$configured'; skipping."
+            SUMMARY+=("submodule-branch $subpath")
+            skipped=$((skipped + 1))
+            DFAILED=1
+            continue
+        fi
+        if ! git -C "$sub" fetch --prune origin >/dev/null 2>&1; then
+            warn "could not fetch submodule $subpath; skipping."
+            SUMMARY+=("submodule-fetch-failed $subpath")
+            failed=$((failed + 1))
+            DFAILED=1
+            continue
+        fi
+        if ! git -C "$sub" rev-parse --verify -q "refs/remotes/origin/$configured" >/dev/null 2>&1; then
+            warn "submodule $subpath has no origin/$configured; skipping."
+            SUMMARY+=("submodule-no-branch $subpath")
+            skipped=$((skipped + 1))
+            DFAILED=1
+            continue
+        fi
+        if ! git -C "$sub" merge-base --is-ancestor HEAD "origin/$configured" 2>/dev/null; then
+            warn "submodule $subpath is at a commit not on origin/$configured; skipping."
+            SUMMARY+=("submodule-diverged $subpath")
+            skipped=$((skipped + 1))
+            DFAILED=1
+            continue
+        fi
+        if ! git -C "$sub" merge --ff-only "origin/$configured" >/dev/null 2>&1; then
+            warn "could not fast-forward submodule $subpath to origin/$configured; skipping."
+            SUMMARY+=("submodule-diverged $subpath")
+            skipped=$((skipped + 1))
+            DFAILED=1
+            continue
+        fi
+        new="$(git -C "$sub" rev-parse HEAD 2>/dev/null)" || new=""
+        if [ "$old" = "$new" ]; then
+            print "  current: $subpath (${new[1,12]})"
+        else
+            print "  updated: $subpath ${old[1,12]} -> ${new[1,12]}"
+            updated=$((updated + 1))
+            moved=1
+            SUMMARY+=("submodule-updated $subpath")
+        fi
+    done
+    print "submodules: $updated updated, $skipped skipped, $failed failed"
+    if (( moved )); then
+        SUBMODULES_MOVED=1
+        print "note: submodule pointers moved; this command never commits."
+    fi
+}
+
+install_dependencies() {
+    print ""
+    print "==> pinned dependencies"
+    if ! command -v node >/dev/null 2>&1; then
+        err "node is not on PATH; pinned dependency install was skipped."
+        SUMMARY+=("dependencies-failed")
+        DFAILED=1
+        return 1
+    fi
+    if [ ! -f "$ROOT/assets/pinned-dependencies.mjs" ]; then
+        err "missing $ROOT/assets/pinned-dependencies.mjs"
+        SUMMARY+=("dependencies-failed")
+        DFAILED=1
+        return 1
+    fi
+    if node "$ROOT/assets/pinned-dependencies.mjs" install --root "$ROOT"; then
+        SUMMARY+=("dependencies-installed")
+        return 0
+    fi
+    err "pinned dependency install failed; previously installed dependencies are kept."
+    SUMMARY+=("dependencies-failed")
+    DFAILED=1
+    return 1
+}
+
+check_dependencies() {
+    print ""
+    print "==> pinned dependencies"
+    if ! command -v node >/dev/null 2>&1; then
+        print "dependencies: unknown (node not on PATH)"
+        return 0
+    fi
+    if [ ! -f "$ROOT/assets/pinned-dependencies.mjs" ]; then
+        print "dependencies: unknown (assets/pinned-dependencies.mjs missing)"
+        return 0
+    fi
+    if node "$ROOT/assets/pinned-dependencies.mjs" check --root "$ROOT"; then
+        print "dependencies: ready"
+    else
+        print "dependencies: not ready"
+    fi
+}
+
+rust_state() {
+    local subdir="$1" name="$2"
+    local sub="$ROOT/third-party/$subdir" bin="$ROOT/bin/$name" stamp="$ROOT/var/build/$name.commit"
+    local commit dirty recorded
+    [ -f "$sub/Cargo.toml" ] || { print "no Cargo.toml"; return 0; }
+    [ -x "$bin" ] || { print "binary missing"; return 0; }
+    commit=$(git -C "$sub" rev-parse HEAD 2>/dev/null) || commit=""
+    [ -n "$commit" ] || { print "no git commit"; return 0; }
+    if ! dirty=$(git -C "$sub" status --porcelain 2>/dev/null); then
+        print "worktree state unknown"
+        return 0
+    fi
+    [ -z "$dirty" ] || { print "worktree dirty"; return 0; }
+    if [ ! -f "$stamp" ]; then
+        print "no build stamp"
+        return 0
+    fi
+    recorded=$(cat "$stamp" 2>/dev/null)
+    if [ "$recorded" != "$commit" ]; then
+        print "commit ${recorded:-unknown} != $commit"
+        return 0
+    fi
+    print "current"
+}
+
+write_rust_stamp() {
+    local stamp="$1" value="$2" tmp
+    mkdir -p "${stamp:h}" 2>/dev/null || return 1
+    tmp="$stamp.tmp.$$"
+    print -r -- "$value" > "$tmp" || return 1
+    mv "$tmp" "$stamp" || return 1
+    return 0
+}
+
+build_rust() {
+    local subdir="$1" name="$2"
+    local sub="$ROOT/third-party/$subdir" bin="$ROOT/bin/$name" stamp="$ROOT/var/build/$name.commit"
+    local state commit dirty stamp_value
+    state=$(rust_state "$subdir" "$name")
+    if [ "$state" = current ]; then
+        print "rust $name: current ($(git -C "$sub" rev-parse --short HEAD 2>/dev/null))"
+        SUMMARY+=("rust-current $name")
+        return 0
+    fi
+    if [ "$MODE" = check ]; then
+        print "rust $name: needs a build ($state)"
+        SUMMARY+=("rust-stale $name: $state")
+        return 0
+    fi
+    if [ ! -f "$sub/Cargo.toml" ]; then
+        err "missing $sub/Cargo.toml — submodule not checked out?"
+        SUMMARY+=("rust-failed $name")
+        DFAILED=1
+        return 1
+    fi
+    if ! command -v cargo >/dev/null 2>&1; then
+        err "cargo not found (rustup.rs) — needed to build $name"
+        SUMMARY+=("rust-failed $name")
+        DFAILED=1
+        return 1
+    fi
+    if ! write_rust_stamp "$stamp" "unknown"; then
+        warn "could not invalidate the build stamp $stamp; a failed build could be mistaken for current."
+    fi
+    print ""
+    print "==> building $name ($state)"
+    if ! cargo build --release --manifest-path "$sub/Cargo.toml"; then
+        err "cargo build failed for $name; the previous binary is kept."
+        SUMMARY+=("rust-failed $name")
+        DFAILED=1
+        return 1
+    fi
+    if [ ! -f "$sub/target/release/$name" ]; then
+        err "cargo reported success, but $sub/target/release/$name is missing."
+        SUMMARY+=("rust-failed $name")
+        DFAILED=1
+        return 1
+    fi
+    if ! install -m 0755 "$sub/target/release/$name" "$bin"; then
+        err "could not install $bin"
+        SUMMARY+=("rust-failed $name")
+        DFAILED=1
+        return 1
+    fi
+    commit=$(git -C "$sub" rev-parse HEAD 2>/dev/null) || commit=""
+    if [ -z "$commit" ]; then
+        stamp_value="unknown"
+    elif ! dirty=$(git -C "$sub" status --porcelain 2>/dev/null); then
+        stamp_value="unknown"
+    elif [ -n "$dirty" ]; then
+        stamp_value="$commit+dirty"
+    else
+        stamp_value="$commit"
+    fi
+    if write_rust_stamp "$stamp" "$stamp_value"; then
+        print "rust $name: built ($stamp_value)"
+        SUMMARY+=("rust-built $name")
+    else
+        err "could not write the build stamp $stamp; the next run will rebuild."
+        SUMMARY+=("rust-built $name (stamp write failed)")
+        DFAILED=1
+    fi
+    print "  cleaning $sub/target"
+    cargo clean --manifest-path "$sub/Cargo.toml" >/dev/null 2>&1 \
+        || warn "cargo clean failed for $name (target/ left in place)."
+    return 0
+}
+
+cleanup_photocraft_tmp() {
+    if [ -n "$PHOTOCRAFT_TMP" ] && [ -d "$PHOTOCRAFT_TMP" ]; then
+        if [ -x "$ROOT/bin/trash" ]; then
+            if ! "$ROOT/bin/trash" "$PHOTOCRAFT_TMP" >/dev/null 2>&1; then
+                warn "could not move $PHOTOCRAFT_TMP to the trash; left under tmp/."
+            fi
+        else
+            warn "bin/trash is missing; left $PHOTOCRAFT_TMP under tmp/."
+        fi
+        PHOTOCRAFT_TMP=""
+    fi
+    return 0
+}
+
+resolve_photocraft_version() {
+    local final
+    final=$(curl -fsSIL --max-time 25 \
+                --retry 3 --retry-delay 2 --retry-all-errors \
+                -o /dev/null -w '%{url_effective}' \
+                "https://github.com/storytold/photocraft/releases/latest" 2>/dev/null) || return 1
+    case "$final" in
+        */releases/tag/v[0-9]*) printf '%s\n' "${final##*/releases/tag/v}" ;;
+        *) return 1 ;;
+    esac
+}
+
+photocraft_failed() {
+    err "$1"
+    SUMMARY+=("photocraft-failed")
+    DFAILED=1
+    cleanup_photocraft_tmp
+    return 1
+}
+
+install_photocraft() {
+    local want="$PHOTOCRAFT_VERSION" have="" os url found expected actual
+    os=$(uname -s)
+    if [ -n "$PHOTOCRAFT_BIN" ]; then
+        if [ ! -f "$PHOTOCRAFT_BIN" ] || [ ! -x "$PHOTOCRAFT_BIN" ]; then
+            err "PHOTOCRAFT_CLI=$PHOTOCRAFT_BIN is not an executable file"
+            SUMMARY+=("photocraft-failed")
+            DFAILED=1
+            return 1
+        fi
+        if [ -f "$ROOT/bin/photocraft-cli" ] && [ "$PHOTOCRAFT_BIN" -ef "$ROOT/bin/photocraft-cli" ]; then
+            print "photocraft-cli: already installed from PHOTOCRAFT_CLI"
+            SUMMARY+=("photocraft-current")
+            return 0
+        fi
+        if [ "$MODE" = check ]; then
+            print "photocraft-cli: would install from PHOTOCRAFT_CLI=$PHOTOCRAFT_BIN (--check)"
+            SUMMARY+=("photocraft-local")
+            return 0
+        fi
+        print "photocraft-cli: installing from PHOTOCRAFT_CLI=$PHOTOCRAFT_BIN"
+        if ! install -m 0755 "$PHOTOCRAFT_BIN" "$ROOT/bin/photocraft-cli"; then
+            err "could not install bin/photocraft-cli from $PHOTOCRAFT_BIN"
+            SUMMARY+=("photocraft-failed")
+            DFAILED=1
+            return 1
+        fi
+        print "photocraft-cli -> bin/photocraft-cli ($("$ROOT/bin/photocraft-cli" --version 2>/dev/null || print 'version unknown'))"
+        SUMMARY+=("photocraft-installed")
+        return 0
+    fi
+    if [ -x "$ROOT/bin/photocraft-cli" ]; then
+        have=$("$ROOT/bin/photocraft-cli" --version 2>/dev/null | awk '{print $2}') || have=""
+    fi
+    if [ "$os" != "Darwin" ]; then
+        if [ -n "$have" ]; then
+            print "photocraft-cli: $have present (no upstream $os build — leaving it as is)"
+        elif [ -e "$ROOT/bin/photocraft-cli" ]; then
+            warn "bin/photocraft-cli does not run on $os — upstream ships a macOS-only CLI"
+        else
+            print "photocraft-cli: no $os build upstream — skipped (optional: PHOTOCRAFT_CLI=/path/to/photocraft-cli)"
+        fi
+        SUMMARY+=("photocraft-skipped")
+        return 0
+    fi
+    if [ "$MODE" = check ]; then
+        print "photocraft-cli: ${have:-not installed} (latest check skipped in --check)"
+        SUMMARY+=("photocraft-${have:-missing}")
+        return 0
+    fi
+    if [ -z "$want" ]; then
+        print "photocraft-cli: resolving the latest release"
+        want=$(resolve_photocraft_version) || {
+            err "could not resolve the latest photocraft release — set PHOTOCRAFT_CLI_VERSION=x.y.z and re-run"
+            SUMMARY+=("photocraft-failed")
+            DFAILED=1
+            return 1
+        }
+    fi
+    if [ "$have" = "$want" ]; then
+        print "photocraft-cli: $want already installed"
+        SUMMARY+=("photocraft-current")
+        return 0
+    fi
+    if ! command -v curl >/dev/null 2>&1; then
+        err "curl not found"
+        SUMMARY+=("photocraft-failed")
+        DFAILED=1
+        return 1
+    fi
+    if ! command -v unzip >/dev/null 2>&1; then
+        err "unzip not found"
+        SUMMARY+=("photocraft-failed")
+        DFAILED=1
+        return 1
+    fi
+    if ! mkdir -p "$ROOT/tmp"; then
+        err "could not create $ROOT/tmp for the download"
+        SUMMARY+=("photocraft-failed")
+        DFAILED=1
+        return 1
+    fi
+    PHOTOCRAFT_TMP=$(mktemp -d "$ROOT/tmp/photocraft.XXXXXX") || {
+        err "could not create a scratch directory under $ROOT/tmp"
+        SUMMARY+=("photocraft-failed")
+        DFAILED=1
+        return 1
+    }
+    url="https://github.com/storytold/photocraft/releases/download/v${want}/photocraft-cli-${want}-macos-universal.zip"
+    print "photocraft-cli: fetching $want"
+    if ! curl -fL --progress-bar \
+            --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 \
+            "$url" -o "$PHOTOCRAFT_TMP/pc.zip"; then
+        photocraft_failed "could not fetch $url — put a photocraft-cli ${want} binary at bin/photocraft-cli and re-run"
+        return 1
+    fi
+    if ! unzip -q "$PHOTOCRAFT_TMP/pc.zip" -d "$PHOTOCRAFT_TMP/x"; then
+        photocraft_failed "could not unzip the photocraft-cli release archive"
+        return 1
+    fi
+    found=$(find "$PHOTOCRAFT_TMP/x" -type f -name 'photocraft-cli' -perm -u+x | head -1)
+    [ -n "$found" ] || found=$(find "$PHOTOCRAFT_TMP/x" -type f -name 'photocraft-cli' | head -1)
+    if [ -z "$found" ]; then
+        photocraft_failed "photocraft-cli not found inside the release zip"
+        return 1
+    fi
+    expected=$(tool_checksum photocraft-cli "$want") || {
+        photocraft_failed "no pinned checksum for photocraft-cli $want in assets/external-tools-baseline.json; refusing an unverified download"
+        return 1
+    }
+    actual=$(hash_file "$found") || {
+        photocraft_failed "no sha256 tool on PATH; refusing to install an unverified photocraft-cli"
+        return 1
+    }
+    if [ "$actual" != "$expected" ]; then
+        photocraft_failed "checksum mismatch for photocraft-cli $want (expected $expected, got ${actual:-nothing}); the previous bin/photocraft-cli is kept"
+        return 1
+    fi
+    if ! install -m 0755 "$found" "$ROOT/bin/photocraft-cli.new"; then
+        photocraft_failed "could not stage bin/photocraft-cli.new"
+        return 1
+    fi
+    if ! mv -f "$ROOT/bin/photocraft-cli.new" "$ROOT/bin/photocraft-cli"; then
+        photocraft_failed "could not replace bin/photocraft-cli"
+        return 1
+    fi
+    print "photocraft-cli -> bin/photocraft-cli ($("$ROOT/bin/photocraft-cli" --version 2>/dev/null || print 'version unknown'))"
+    SUMMARY+=("photocraft-installed")
+    cleanup_photocraft_tmp
+    return 0
+}
+
+cleanup_magpie_tmp() {
+    if [ -n "$MAGPIE_TMP" ] && [ -d "$MAGPIE_TMP" ]; then
+        if [ -x "$ROOT/bin/trash" ]; then
+            if ! "$ROOT/bin/trash" "$MAGPIE_TMP" >/dev/null 2>&1; then
+                warn "could not move $MAGPIE_TMP to the trash; left under tmp/."
+            fi
+        else
+            warn "bin/trash is missing; left $MAGPIE_TMP under tmp/."
+        fi
+        MAGPIE_TMP=""
+    fi
+    return 0
+}
+
+magpie_asset() {
+    local os arch
+    os=$(uname -s 2>/dev/null) || return 1
+    arch=$(uname -m 2>/dev/null) || return 1
+    case "$os" in
+        Darwin) os=darwin ;;
+        Linux) os=linux ;;
+        *) return 1 ;;
+    esac
+    case "$arch" in
+        x86_64|amd64) arch=amd64 ;;
+        arm64|aarch64) arch=arm64 ;;
+        *) return 1 ;;
+    esac
+    print -r -- "magpie-cli-$os-$arch"
+}
+
+resolve_magpie_version() {
+    local final tag
+    final=$(curl -fsSIL --max-time 25 \
+                --retry 3 --retry-delay 2 --retry-all-errors \
+                -o /dev/null -w '%{url_effective}' \
+                "https://github.com/yetone/magpie/releases/latest" 2>/dev/null) || return 1
+    case "$final" in
+        */releases/tag/v[0-9]*)
+            tag="${final##*/releases/tag/}"
+            print -r -- "${tag#v}"
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+magpie_version_at() {
+    local bin="$1" out
+    [ -x "$bin" ] || return 1
+    out=$("$bin" --version 2>/dev/null) || return 1
+    out="${out%%$'\n'*}"
+    out="${out##* }"
+    out="${out#v}"
+    [ -n "$out" ] || return 1
+    print -r -- "$out"
+}
+
+magpie_version_ok() {
+    [[ "$1" =~ '^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z.]+)?(\+[0-9A-Za-z.]+)?$' ]]
+}
+
+magpie_portable_state() {
+    local data="$ROOT/bin/data" target="$HOMES_ROOT/magpie" link
+    if [ -L "$data" ]; then
+        if [ -d "$target" ] && [ "$data" -ef "$target" ]; then
+            print -r -- linked
+        else
+            link=$(readlink "$data" 2>/dev/null)
+            case "$link" in
+                ../pi-home/magpie|"$target") print -r -- dangling ;;
+                *) print -r -- conflict ;;
+            esac
+        fi
+    elif [ -e "$data" ]; then
+        print -r -- conflict
+    elif [ "$MAGPIE_CLI_PORTABLE" = 0 ]; then
+        print -r -- disabled
+    else
+        print -r -- missing
+    fi
+}
+
+ensure_magpie_portable() {
+    local data="$ROOT/bin/data" target="$HOMES_ROOT/magpie" state
+    if [ "$MAGPIE_CLI_PORTABLE" = 0 ]; then
+        print "magpie-cli: portable config not managed"
+        return 0
+    fi
+    state=$(magpie_portable_state)
+    case "$state" in
+        linked)
+            print "magpie-cli: config -> pi-home/magpie"
+            return 0
+            ;;
+        conflict)
+            warn "bin/data is not the pi-home/magpie link; leaving magpie's current data folder alone."
+            SUMMARY+=("magpie-portable-conflict")
+            return 1
+            ;;
+    esac
+    if ! mkdir -p "$target"; then
+        err "could not create $target for magpie's portable config"
+        SUMMARY+=("magpie-portable-failed")
+        return 1
+    fi
+    chmod 700 "$target" 2>/dev/null || warn "could not chmod 700 $target"
+    if [ "$state" = dangling ]; then
+        print "magpie-cli: config -> pi-home/magpie (link repaired)"
+        return 0
+    fi
+    if ln -s ../pi-home/magpie "$data"; then
+        print "magpie-cli: config -> pi-home/magpie (bin/data)"
+        return 0
+    fi
+    err "could not link bin/data to pi-home/magpie"
+    SUMMARY+=("magpie-portable-failed")
+    return 1
+}
+
+magpie_failed() {
+    err "$1"
+    SUMMARY+=("magpie-failed")
+    DFAILED=1
+    cleanup_magpie_tmp
+    return 1
+}
+
+discard_magpie_new() {
+    [ -e "$ROOT/bin/magpie.new" ] || [ -L "$ROOT/bin/magpie.new" ] || return 0
+    if [ -x "$ROOT/bin/trash" ]; then
+        "$ROOT/bin/trash" "$ROOT/bin/magpie.new" >/dev/null 2>&1 \
+            || warn "could not move bin/magpie.new to the trash."
+    else
+        warn "bin/trash is missing; left bin/magpie.new in place."
+    fi
+    return 0
+}
+
+install_magpie() {
+    local asset have want url expected actual got
+    asset=$(magpie_asset) || {
+        warn "magpie-cli: no release asset for $(uname -s 2>/dev/null)/$(uname -m 2>/dev/null); skipping."
+        SUMMARY+=("magpie-skipped")
+        return 0
+    }
+    have=$(magpie_version_at "$ROOT/bin/magpie") || have=""
+    want="$MAGPIE_VERSION"
+    case "$want" in
+        v[0-9]*) want="${want#v}" ;;
+    esac
+    if [ -n "$want" ] && ! magpie_version_ok "$want"; then
+        magpie_failed "MAGPIE_CLI_VERSION=$MAGPIE_VERSION is not a plain version."
+        return 1
+    fi
+
+    if [ "$MODE" = check ]; then
+        if [ -z "$have" ]; then
+            print "magpie-cli: not installed (latest check skipped in --check; $asset)"
+            SUMMARY+=("magpie-missing")
+        else
+            print "magpie-cli: $have (latest check skipped in --check; $asset)"
+            SUMMARY+=("magpie-${have:+present}")
+        fi
+        case "$(magpie_portable_state)" in
+            linked) print "magpie-cli: config -> pi-home/magpie" ;;
+            dangling) print "magpie-cli: config -> pi-home/magpie (target missing)" ;;
+            conflict) print "magpie-cli: config -> bin/data (not the pi-home/magpie link)" ;;
+            disabled) print "magpie-cli: portable config not managed" ;;
+            missing) print "magpie-cli: portable config not set up (bin/data -> pi-home/magpie)" ;;
+        esac
+        return 0
+    fi
+
+    if [ -z "$want" ]; then
+        if ! command -v curl >/dev/null 2>&1; then
+            magpie_failed "curl not found; it is needed to fetch magpie-cli."
+            return 1
+        fi
+        print "magpie-cli: resolving the latest release"
+        want=$(resolve_magpie_version) || {
+            magpie_failed "could not resolve the latest magpie release — set MAGPIE_CLI_VERSION=x.y.z and re-run"
+            return 1
+        }
+    fi
+    if [ -z "$want" ] || ! magpie_version_ok "$want"; then
+        magpie_failed "magpie version '${want:-empty}' is not a plain version."
+        return 1
+    fi
+
+    if ! ensure_magpie_portable; then
+        DFAILED=1
+    fi
+
+    if [ "$have" = "$want" ]; then
+        print "magpie-cli: $want already installed"
+        SUMMARY+=("magpie-current")
+        return 0
+    fi
+
+    if ! command -v curl >/dev/null 2>&1; then
+        magpie_failed "curl not found"
+        return 1
+    fi
+    if ! mkdir -p "$ROOT/tmp"; then
+        magpie_failed "could not create $ROOT/tmp for the download"
+        return 1
+    fi
+    MAGPIE_TMP=$(mktemp -d "$ROOT/tmp/magpie.XXXXXX") || {
+        magpie_failed "could not create a scratch directory under $ROOT/tmp"
+        return 1
+    }
+
+    url="https://github.com/yetone/magpie/releases/download/v${want}/${asset}"
+    print "magpie-cli: fetching $want ($asset)"
+    if ! curl -fL --progress-bar \
+            --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 \
+            "$url" -o "$MAGPIE_TMP/$asset"; then
+        magpie_failed "could not fetch $url — set MAGPIE_CLI_VERSION to a published version and re-run"
+        return 1
+    fi
+    expected=$(tool_checksum magpie "$want") || {
+        magpie_failed "no pinned checksum for magpie $want in assets/external-tools-baseline.json; refusing an unverified download"
+        return 1
+    }
+    actual=$(hash_file "$MAGPIE_TMP/$asset") || {
+        magpie_failed "no sha256 tool on PATH; refusing to install an unverified magpie-cli."
+        return 1
+    }
+    if [ "$actual" != "$expected" ]; then
+        magpie_failed "checksum mismatch for $asset (expected $expected, got ${actual:-nothing})"
+        return 1
+    fi
+    if ! install -m 0755 "$MAGPIE_TMP/$asset" "$ROOT/bin/magpie.new"; then
+        discard_magpie_new
+        magpie_failed "could not stage bin/magpie.new; quit any running magpie and re-run"
+        return 1
+    fi
+    got=$(magpie_version_at "$ROOT/bin/magpie.new") || got=""
+    if [ -z "$got" ] || [ "$got" != "$want" ]; then
+        discard_magpie_new
+        magpie_failed "the downloaded magpie binary did not run as $want (got '${got:-nothing}'); the previous bin/magpie is kept."
+        return 1
+    fi
+    if ! mv -f "$ROOT/bin/magpie.new" "$ROOT/bin/magpie"; then
+        discard_magpie_new
+        magpie_failed "could not replace bin/magpie; quit any running magpie and re-run"
+        return 1
+    fi
+    print "magpie-cli -> bin/magpie (magpie $got)"
+    SUMMARY+=("magpie-installed $want")
+    cleanup_magpie_tmp
+    return 0
+}
+
+upgrade_global_pi() {
+    PI_BEFORE="$(pi_version || true)"
+    print ""
+    print "==> global pi"
+    if ! command -v npm >/dev/null 2>&1; then
+        err "npm is not on PATH; the global pi upgrade was skipped."
+        SUMMARY+=("pi-failed")
+        DFAILED=1
+        return 1
+    fi
+    print "==> upgrading pi: npm install -g $PI_SPEC"
+    if ! npm install -g "$PI_SPEC"; then
+        err "pi upgrade failed; the previous pi installation is kept."
+        SUMMARY+=("pi-failed")
+        DFAILED=1
+        return 1
+    fi
+    PI_AFTER="$(pi_version || true)"
+    if [ -z "$PI_AFTER" ]; then
+        err "npm reported success but pi is not runnable on PATH."
+        SUMMARY+=("pi-failed")
+        DFAILED=1
+        return 1
+    fi
+    print "pi: ${PI_BEFORE:-not installed} -> $PI_AFTER"
+    SUMMARY+=("pi-upgraded")
+    return 0
+}
+
+check_global_pi() {
+    local have
+    have="$(pi_version || true)"
+    if command -v npm >/dev/null 2>&1; then
+        print "pi: ${have:-not installed} (global npm present; latest not checked in --check)"
+    else
+        print "pi: ${have:-not installed} (npm not on PATH; global install unavailable)"
+    fi
+}
+
+home_link_dirs() {
+    local home_dir name
+    for home_dir in "$HOMES_ROOT"/*(N/); do
+        name="${home_dir:t}"
+        [ "$name" = "magpie" ] && continue
+        print -r -- "$home_dir"
+    done
+}
+
+summarize_home_link_actions() {
+    local mode="$1"
+    node -e '
+let raw = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => { raw += chunk; });
+process.stdin.on("end", () => {
+  try {
+    const value = JSON.parse(raw);
+    const actions = Array.isArray(value.actions) ? value.actions : [];
+    const changed = actions.filter((action) => action.state !== "unchanged");
+    if (changed.length === 0) {
+      process.stdout.write(`home links: ${value.home}: complete (${actions.length} managed links)\n`);
+    } else {
+      const names = changed.map((action) => `${action.entry}:${action.state}${action.backup ? `:${action.backup}` : ""}`).join(", ");
+      process.stdout.write(`home links: ${value.home}: ${process.argv[1] === "dry" ? "incomplete" : "changed"} (${names})\n`);
+    }
+  } catch (error) {
+    process.exit(1);
+  }
+});
+' "$mode"
+}
+
+check_home_links() {
+    if ! command -v node >/dev/null 2>&1; then
+        print "home links: unknown (node not on PATH)"
+        return 0
+    fi
+    if [ ! -f "$ROOT/assets/home-extensions.mjs" ]; then
+        print "home links: unknown (assets/home-extensions.mjs missing)"
+        return 0
+    fi
+    local home_dir name out
+    local -a homes
+    homes=()
+    for home_dir in "$HOMES_ROOT"/*(N/); do
+        name="${home_dir:t}"
+        [ "$name" = "magpie" ] && continue
+        homes+=("$home_dir")
+    done
+    if (( ${#homes} == 0 )); then
+        print "home links: no home directories under $HOMES_ROOT"
+        return 0
+    fi
+    print "home links:"
+    for home_dir in "${homes[@]}"; do
+        name="${home_dir:t}"
+        if out="$(node "$ROOT/assets/home-extensions.mjs" --root "$ROOT" --agent-dir "$home_dir" --home "$name" --backups "$BACKUP_ROOT" --dry-run --skip-validation 2>/dev/null)"; then
+            print -r -- "$out" | summarize_home_link_actions dry || print "home links: $name: unreadable result"
+        else
+            print "home links: $name: cannot inspect (reconciliation would fail)"
+        fi
+    done
+}
+
+reconcile_home_links() {
+    print ""
+    print "==> home links"
+    if ! command -v node >/dev/null 2>&1; then
+        err "node is not on PATH; home link reconciliation was skipped."
+        SUMMARY+=("home-links-failed")
+        DFAILED=1
+        return 1
+    fi
+    if [ ! -f "$ROOT/assets/home-extensions.mjs" ]; then
+        err "missing $ROOT/assets/home-extensions.mjs"
+        SUMMARY+=("home-links-failed")
+        DFAILED=1
+        return 1
+    fi
+    local home_dir name out
+    local -a homes
+    homes=()
+    for home_dir in "$HOMES_ROOT"/*(N/); do
+        name="${home_dir:t}"
+        [ "$name" = "magpie" ] && continue
+        homes+=("$home_dir")
+    done
+    if (( ${#homes} == 0 )); then
+        print "home links: no home directories under $HOMES_ROOT"
+        return 0
+    fi
+    for home_dir in "${homes[@]}"; do
+        name="${home_dir:t}"
+        if out="$(node "$ROOT/assets/home-extensions.mjs" --root "$ROOT" --agent-dir "$home_dir" --home "$name" --backups "$BACKUP_ROOT" --skip-validation)"; then
+            print -r -- "$out" | summarize_home_link_actions update || print "home links: $name: reconciled"
+            SUMMARY+=("home-links-ok $name")
+        else
+            err "home link reconciliation failed for $name"
+            SUMMARY+=("home-links-failed $name")
+            DFAILED=1
+        fi
+    done
+    return 0
+}
+
+print_baseline_summary() {
+    local line
+    if [ -f "$ROOT/assets/reviewed-baseline.mjs" ]; then
+        line="$(node "$ROOT/assets/reviewed-baseline.mjs" --root "$ROOT" --summary 2>/dev/null)" || line=""
+        print -r -- "${line:-reviewed baseline: unavailable}"
+    else
+        print "reviewed baseline: unavailable (assets/reviewed-baseline.mjs missing)"
+    fi
+}
+
+print_baseline_report() {
+    if [ -f "$ROOT/assets/reviewed-baseline.mjs" ]; then
+        node "$ROOT/assets/reviewed-baseline.mjs" --root "$ROOT" || true
+    else
+        print "reviewed baseline: unavailable (assets/reviewed-baseline.mjs missing)"
+    fi
+}
+
+while (( $# )); do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        -n|--check) MODE=check ;;
+        --no-pi) DO_PI=0 ;;
+        --no-submodules) DO_SUBMODULES=0 ;;
+        --no-build) DO_BUILD=0 ;;
+        --no-photocraft) DO_PHOTOCRAFT=0 ;;
+        --no-magpie) DO_MAGPIE=0 ;;
+        --no-magpie-portable) MAGPIE_CLI_PORTABLE=0 ;;
+        --no-home-links) DO_HOME_LINKS=0 ;;
+        --)
+            shift
+            if (( $# )); then
+                err "unexpected argument '$1'"
+                usage >&2
+                exit 2
+            fi
+            break
+            ;;
+        -*)
+            err "unknown option '$1'"
+            usage >&2
+            exit 2
+            ;;
+        *)
+            err "unexpected argument '$1'"
+            usage >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+if (( ! DO_PI && ! DO_SUBMODULES && ! DO_BUILD && ! DO_PHOTOCRAFT && ! DO_MAGPIE && ! DO_HOME_LINKS )); then
+    err "nothing to do: every step is disabled"
+    exit 2
+fi
+
+trap 'cleanup_photocraft_tmp; cleanup_magpie_tmp' EXIT
+
+if [ "$MODE" = check ]; then
+    print "pi-upgrade --check (report only; no fetch, pull, build or install)"
+    print ""
+    if (( DO_PI )); then
+        check_global_pi
+    else
+        print "pi: skipped (--no-pi)"
+    fi
+    if (( DO_SUBMODULES )); then
+        check_submodules
+    else
+        print "submodules: skipped (--no-submodules)"
+    fi
+    print ""
+    print_baseline_report
+    if (( DO_BUILD )); then
+        check_dependencies
+        print ""
+        print "==> local binaries"
+        build_rust ai-bridge ai-bridge
+        build_rust micro-agent ma
+    else
+        print "build: skipped (--no-build)"
+    fi
+    if (( DO_PHOTOCRAFT )); then
+        print ""
+        print "==> photocraft-cli"
+        install_photocraft
+    else
+        print "photocraft-cli: skipped (--no-photocraft)"
+    fi
+    if (( DO_MAGPIE )); then
+        print ""
+        print "==> magpie-cli"
+        install_magpie
+    else
+        print "magpie-cli: skipped (--no-magpie)"
+    fi
+    if (( DO_HOME_LINKS )); then
+        print ""
+        check_home_links
+    else
+        print "home links: skipped (--no-home-links)"
+    fi
+    print ""
+    print "=== $PROG summary ==="
+    print_baseline_summary
+    print -l -- "${SUMMARY[@]}"
+    if (( DFAILED )); then
+        exit 1
+    fi
+    exit 0
+fi
+
+mkdir -p "$ROOT/var/build" 2>/dev/null || warn "could not create $ROOT/var/build"
+
+if (( DO_SUBMODULES )); then
+    print ""
+    print "==> submodules"
+    update_submodules
+else
+    print "submodules: skipped (--no-submodules)"
+fi
+
+if (( DO_BUILD )); then
+    install_dependencies
+    build_rust ai-bridge ai-bridge
+    build_rust micro-agent ma
+else
+    print "build: skipped (--no-build)"
+fi
+
+if (( DO_PHOTOCRAFT )); then
+    print ""
+    print "==> photocraft-cli"
+    install_photocraft
+else
+    print "photocraft-cli: skipped (--no-photocraft)"
+fi
+
+if (( DO_MAGPIE )); then
+    print ""
+    print "==> magpie-cli"
+    install_magpie
+else
+    print "magpie-cli: skipped (--no-magpie)"
+fi
+
+if (( DO_PI )); then
+    upgrade_global_pi
+else
+    print "pi: skipped (--no-pi)"
+fi
+
+if (( DO_HOME_LINKS )); then
+    reconcile_home_links
+else
+    print "home links: skipped (--no-home-links)"
+fi
+
+print ""
+print "=== $PROG summary ==="
+if (( DO_PI )); then
+    print "pi:     ${PI_BEFORE:-not installed} -> ${PI_AFTER:-unknown}"
+else
+    print "pi:     skipped (--no-pi)"
+fi
+print "homes:  $HOMES_ROOT"
+print_baseline_summary
+print -l -- "${SUMMARY[@]}"
+if (( SUBMODULES_MOVED )); then
+    print "note: submodule pointers moved by this run are not committed."
+fi
+
+if (( DFAILED )); then
+    exit 1
+fi
+exit 0

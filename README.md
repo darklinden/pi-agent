@@ -55,6 +55,7 @@ Not the goal: forking pi or keeping DSH installed as a runtime. Historical decis
 ```
 bin/pi-agent          target zsh/pi launcher for macOS, Linux and WSL2
 bin/pi-agent.ps1      retained experimental PowerShell entry; not wired to this mount and not verified
+bin/pi-upgrade        explicit preparation/update entry (submodules, dependencies, builds, tools, pi, home links)
 bin/trash             copied reference OS-trash helper
 bin/ai-bridge-with-log, ai-speed-test, ai-write, ccc, comment-remover, commit,
 bin/deepseek-asr, deepseek-tts, gen-img-grsai, pull-all, push-all
@@ -65,6 +66,8 @@ assets/pi-permission.ts        the extension that enforces the table
 assets/home-extensions.mjs     validates shared plumbing and reconciles managed extension links
 assets/prepare-extension-runtime.mjs  offline compiler step for the pinned pi-tui-kit runtime
 assets/prepare-home.mjs        writes models.json / settings.json / home-owned mcp.json rows
+assets/reviewed-baseline.mjs   report-only drift check against the tracked security-reviewed baseline
+assets/external-tools-baseline.json  pinned checksums for photocraft-cli and magpie
 third-party/pi-permission-rules/  rule engine submodule (MIT; PROVENANCE.md inside)
 third-party/narumiruna-pi-extensions/  pinned plan-mode source and its workspace packages
 third-party/yandy-pi-packages/  pinned sandbox extension and native runtime dependencies
@@ -73,6 +76,7 @@ test/smoke.mjs        rule-table + prepare-home checks, no network needed
 test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and launcher tests
 test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
 test/reference-cli-tools.test.mjs  copied-script manifest, retirement and offline help/smoke checks
+test/pi-upgrade.test.mjs  hermetic upgrade lifecycle, flag, failure-recovery and drift tests
 pi-home/              gitignored runtime state, one directory per home
 backups/              gitignored: replaced home files, AGENTS.md content and conflicting extension entries
 tmp/                  gitignored scratch
@@ -91,6 +95,9 @@ tmp/                  gitignored scratch
 - The copied Python helpers require Python 3. The zsh helpers require `zsh`; `ai-speed-test`
   additionally needs `curl` and `jq` when actually run, and `ai-write` needs `curl` and
   `jq` for its default API engine.
+- `bin/pi-upgrade` uses `git`, `node`, `cargo` (only when a Rust build is needed), `npm`
+  for the global pi upgrade, and `curl`, `unzip`, `shasum`/`sha256sum` for the external
+  tools. A missing command fails only its own step; independent steps still run.
 - The target launcher is the zsh entry. Native Windows PowerShell is retained as an
   experimental path, is not updated by this slice and remains not yet verified; WSL2 does
   not count as native Windows acceptance.
@@ -270,12 +277,12 @@ were not copied. `bin/pi-agent.ps1` was left untouched as the experimental Windo
 
 | helper | purpose and actual prerequisites |
 |---|---|
-| `ai-bridge-with-log` | Runs the prepared sibling `bin/ai-bridge` and writes daily logs on launch. Help/list delegates to that artifact; built binaries arrive with ticket 04, so offline tests use a double only. |
+| `ai-bridge-with-log` | Runs the prepared sibling `bin/ai-bridge` and writes daily logs on launch. Help/list delegates to that artifact; `bin/pi-upgrade` produces the built binary (ticket 04), so offline tests use a double only. |
 | `ai-speed-test` | Measures streaming TTFB and tokens/sec with one API request. Needs `zsh`, `curl`, `jq`, a configured endpoint/model and credentials; no live request is run offline. |
-| `ai-write` | Streams model-generated prose to a file. Needs `zsh`, `curl`, `jq`, upstream credentials (DDD_* or the unchanged DSH_WRITE_* compatibility overrides), and prompt assets. The default prompt asset directory `assets/ai-write/` is not delivered by this ticket; pass `DSH_WRITE_ASSETS` to a trusted asset directory. The unchanged default output directory is `dsh-home/writings`; `DSH_WRITE_OUT` or `--out` selects another location. `--engine ma` needs the ticket-04 `ma` artifact on PATH. |
+| `ai-write` | Streams model-generated prose to a file. Needs `zsh`, `curl`, `jq`, upstream credentials (DDD_* or the unchanged DSH_WRITE_* compatibility overrides), and prompt assets. The default prompt asset directory `assets/ai-write/` is not delivered by this ticket; pass `DSH_WRITE_ASSETS` to a trusted asset directory. The unchanged default output directory is `dsh-home/writings`; `DSH_WRITE_OUT` or `--out` selects another location. `--engine ma` needs the `bin/pi-upgrade`-built `ma` artifact on PATH. |
 | `ccc` | Configures the external Claude client from `CCC_BASE_URL`, `CCC_AUTH_TOKEN` and `CCC_MODEL`, then runs `claude --verbose`. It has no built-in help; offline tests cover the unconfigured error and mapping through a synthetic client double. No live client or service is verified. |
 | `comment-remover` | Reports comments by default with Node built-ins; `--write` rewrites files atomically. Pre-write syntax checks use optional installed language commands and skip absent ones. `--help` is read-only. |
-| `commit` | Delegates staged or full-repository commit drafting to sibling `bin/ma`. Needs `zsh`, `git` and the ticket-04 `ma` artifact. Only its read-only help is exercised here; actual invocation may create commits. |
+| `commit` | Delegates staged or full-repository commit drafting to sibling `bin/ma`. Needs `zsh`, `git` and the `bin/pi-upgrade`-built `ma` artifact. Only its read-only help is exercised here; actual invocation may create commits. |
 | `deepseek-asr` | Transcribes local media through the DeepSeek API. Needs Python 3, `DEEPSEEK_API_KEY`, `ffmpeg` and `ffprobe`, input media and network. Only offline help is verified here. |
 | `deepseek-tts` | Synthesizes text through the DeepSeek API. Needs Python 3, `DEEPSEEK_API_KEY`, `ffmpeg` and `ffprobe` (plus the requested encoder), a writable output location and network. Only offline help is verified here. |
 | `gen-img-grsai` | Submits and polls GrsAI image tasks and publishes results. Needs Python 3, `GRSAI_API_KEY`, writable output paths and network. Only offline help is verified here. |
@@ -289,6 +296,44 @@ are compatibility names from the reference tool, not DSH runtime invocation.
 backend. No copied script invokes a DSH launcher or references a retired pi path.
 Capabilities that need external services, credentials, built artifacts or remote history
 were not fabricated as successful live calls; their prerequisites remain visible above.
+
+## Explicit preparation and upgrade
+
+`bin/pi-upgrade` is the sole explicit preparation/update entry (ADR-0011). It never runs
+at startup. In order it: initializes missing submodules and fast-forwards every tracked
+submodule to its branch tip (`--ff-only`, nothing is stashed, merged, reset or committed);
+reinstalls the pinned pi extensions' locked production dependencies through
+`assets/pinned-dependencies.mjs`; `cargo build --release`s `third-party/ai-bridge` and
+`third-party/micro-agent` into `bin/ai-bridge` and `bin/ma` unless `var/build/<name>.commit`
+already matches the submodule commit with a clean worktree and an executable binary;
+obtains checksum-verified `photocraft-cli` (macOS only) and `magpie` (macOS/Linux only)
+plus `bin/data -> ../pi-home/magpie` for magpie's portable config; runs
+`npm install -g @earendil-works/pi-coding-agent@latest`; reconciles each home's
+`extensions/` symlink set, backing up non-symlink conflicts under `backups/` and
+reporting them; and prints the summary. A conflicting real `bin/data` path is left
+untouched and reported.
+
+Flags: `-n, --check`, `--no-pi`, `--no-submodules`, `--no-build`, `--no-photocraft`,
+`--no-magpie`, `--no-magpie-portable`, `--no-home-links`, `-h, --help`. Environment
+overrides: `PHOTOCRAFT_CLI`, `PHOTOCRAFT_CLI_VERSION`, `MAGPIE_CLI_VERSION`,
+`MAGPIE_CLI_PORTABLE=0`. Exit status is 0 for a completed run or `--check`, 1 when a
+requested step failed, and 2 for a usage error. Steps fail independently: a failed step
+keeps the previous binaries and links, later independent steps still run, and the final
+exit is 1. No step uses sudo, edits shell configuration, rewrites history, builds a TUI
+or runs pnpm profile logic. Copied CLI scripts are tracked files and are never
+network-refreshed.
+
+`--check` reports without fetching, pulling, building or installing: installed/available
+global `pi`, submodule ahead/behind relative to the last fetch, pinned dependency
+readiness, `ai-bridge`/`ma` presence and commit stamp, `photocraft`/`magpie` state and
+home-link completeness. Both `--check` and the summary also report drift between the
+checked-out submodule commits and lockfiles and the tracked security-reviewed baseline
+(`assets/third-party-baseline.json`, via `assets/reviewed-baseline.mjs`). Matching
+revisions say match; any stale commit or lockfile is reported as DRIFT/unreviewed and
+never labeled security-accepted. The report does not change the fast-forward contract.
+External tool downloads are verified against `assets/external-tools-baseline.json` before
+atomic installation; a missing checksum or mismatch refuses the download and keeps the
+previous artifact.
 
 ## Current launch-contract differences from dsh-agent
 
@@ -308,7 +353,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No network, no TTY and no model call are needed. The smoke script exercises the rule
@@ -328,6 +373,14 @@ double cases, and `pull-all`/`push-all` get syntax-only checks. Tests report a s
 the required zsh or Python interpreter is absent. Fixtures are moved to the real OS trash
 for cleanup by the copied helper inside each fixture. Runtime smoke evidence is recorded
 in the migration ticket rather than run by the default suite.
+
+The `pi-upgrade` suite is hermetic: temp git repos and fixture homes cover report-only
+`--check` (no mutation and no network), submodule fast-forward, a pinned dependency
+stub, a failed cargo build preserving the old binary and its stamp, checksum mismatch
+and install for the external tools, a real `bin/data` conflict, conflict backup for home
+links and exit codes. It also covers matching and stale/unreviewed reviewed-baseline
+state. External downloads and commands are doubles on a fixture `PATH`; no real updater
+run happens in the unit suite.
 
 ## Updating the rule engine
 
