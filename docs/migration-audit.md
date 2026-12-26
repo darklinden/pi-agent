@@ -41,10 +41,12 @@ migration audit: INCOMPLETE (needs-info)
 16/17 checks passed; 1 blocked; 5 unverified reference entries; 0/28 matrix cells verified
 ```
 
-Without `--runtime-evidence`, no matrix cell is promoted: all 28 remain
-`not yet verified`. With the recorded macOS evidence, six macOS home rows are
-`supported and tested`; `pi-upgrade-and-delivery` and every Linux, WSL2 and Native
-Windows cell remain `not yet verified`.
+No matrix cell is promoted: all 28 remain `not yet verified`. The recorded
+macOS evidence is rejected because its subject digest is not bound to the current
+shipped surface, including after the ticket 28 host adapters and inventory update.
+The recorded macOS, Linux, WSL2 and Native Windows cells therefore all remain
+`not yet verified`; ticket 28's fixture evidence is operation-level and does not
+promote the platform matrix.
 
 ### Passing mechanical evidence
 
@@ -52,10 +54,10 @@ Windows cell remain `not yet verified`.
 | --- | --- |
 | `isolation.shared-plumbing` | Permission, plan-mode and sandbox entries and installed runtime dependencies validate for all six homes. |
 | `isolation.homes` | All six homes resolve to the three shared entries plus only approved owned capability/skill entries. |
-| `isolation.runtime-references` | 130 tracked shipped source files had no forbidden DSH import, state path or command. Three pinned non-runtime mentions (two in copied `bin/ai-write`, one diagnostic in `assets/blender/gateway.mjs`) are explicitly classified below. |
+| `isolation.runtime-references` | 132 tracked shipped source files had no forbidden DSH import, state path or command. Three pinned non-runtime mentions (two in copied `bin/ai-write`, one diagnostic in `assets/blender/gateway.mjs`) are explicitly classified below. |
 | `isolation.dry-run.<home>` | Six launchers emitted the exact ordered argv with 3 extensions for `pi-agent`, `pi-photocraft`, `pi-unity` and 4 for `pi-blender`, `pi-jailbreak`, `pi-sillytavern`; `pi-jailbreak` also emitted `--no-skills`; byte-level snapshots of the entire disposable root were identical before and after each launch, including the current home path itself remaining absent. |
 | `manifests.redteam` | 64 unique implemented tools, 0 pending; 23 bundled skills match manifest byte sizes and SHA-256; all 23 compare byte-for-byte with the pinned upstream; six purge/redteam license and notice files are present and nonempty. |
-| `manifests.blender` | Reviewed inventory totals 9 components, 212 file records, 36 families and 239 operations; declared byte sizes where present and every SHA-256 match; every delivered operation maps one-to-one to a fixture for the same operation, fixture inventory equals 201 delivered rows, and pending rows claim no delivered evidence. Reviewed SHA-256 pins cover `manifest.json`, `op-coverage.json` and `op-fixtures.json`: `ac8b04c5…0fdb9`, `6eeb8456…78fc` and `84a3f2eb…d1bfb`. A consistent shrink, growth or relabelled operation is inventory drift and fails both Blender integrity and coverage parity until reviewed. |
+| `manifests.blender` | Reviewed inventory totals 9 components, 212 file records, 36 families and 239 operations; declared byte sizes where present and every SHA-256 match; every delivered operation maps one-to-one to a fixture for the same operation, fixture inventory equals 208 delivered rows, and pending rows claim no delivered evidence. Reviewed SHA-256 pins cover `manifest.json`, `op-coverage.json` and `op-fixtures.json`: `ac8b04c5…0fdb9`, `3e6051d7…248a5` and `3a41a343…6c1b1`. A consistent shrink, growth or relabelled operation is inventory drift and fails both Blender integrity and coverage parity until reviewed. |
 | `security.reviewed-baseline` | The third-party review digest matches `docs/security/third-party-plugins.md`; 8/8 sources, 4/4 lockfiles and installed trees `pi-plan-mode` 4/4 and `pi-sandbox` 3/3 match. |
 | `security.adapted-review` | The tracked `docs/security/adapted-plugins.md` matches its auditor-pinned SHA-256. It separately records verified controls and the maintainer's accepted residual risks; admission is not a claim that those risks were eliminated. |
 | `security.digest-coverage` | The adapted review records the exact basenames and SHA-256 values for `external-tools-baseline.json`, `requirements.lock` and `model-pins.json`. |
@@ -67,8 +69,8 @@ The reference commit is pinned in the auditor to
 (`dsh-stop`, `dsh-pi-tui-build`) or ADR-0010 (`wrong-cmd`, `wrong-cmd-subcmd`,
 `wrong-cmd.d`).
 
-The remaining blocked check is `parity.blender-coverage` (38 pending operations
-owned by tickets 15 and 28–35). Ticket 26 is resolved with explicit maintainer
+The remaining blocked check is `parity.blender-coverage` (31 pending operations
+owned by tickets 15 and 29–35). Ticket 26 is resolved with explicit maintainer
 risk acceptance recorded in `docs/security/adapted-plugins.md`; accepted risks
 remain disclosed and do not promote the unverified migration cells.
 
@@ -94,7 +96,7 @@ substring). The same line number retaining `~/.dsh` but changing from guidance i
 actual access expression is rejected.
 In `bin/ai-write`, line 79 is help text and line 268 is the byte-identical reference
 helper's legacy default output root, overridden by `DSH_WRITE_OUT`; the helper invokes
-no DSH runtime or user DSH state. In `assets/blender/gateway.mjs`, line 412 is diagnostic
+no DSH runtime or user DSH state. In `assets/blender/gateway.mjs`, line 446 is diagnostic
 guidance telling the operator not to point pi at DSH state; the host never reads or
 writes it. Any new line or changed use is reported as forbidden until reviewed. The
 immutable bundled Python runtime under
@@ -106,7 +108,7 @@ digests.
 
 | Blocker | Current evidence and exit condition |
 | --- | --- |
-| `parity.blender-coverage` | 38 of 239 operations remain pending (201 delivered). Ownership: ticket 15 has 3 low-level QC bridge operations, and tickets 28–35 have 7, 4, 10, 8, 2, 2, 1 and 1. The first four pending names are `qc_align_rotate`, `qc_mask_auto`, `qc_metrics`, `qc_profile`. Close each with fixture-backed delivery evidence; do not mark them delivered from a manifest edit alone. |
+| `parity.blender-coverage` | 31 of 239 operations remain pending (208 delivered). Ownership: ticket 15 has 3 low-level QC bridge operations, and tickets 29–35 have 4, 10, 8, 2, 2, 1 and 1. The first four pending names are `qc_align_rotate`, `qc_mask_auto`, `qc_metrics`, `qc_profile`. Close each with fixture-backed delivery evidence; do not mark them delivered from a manifest edit alone. |
 
 A stale baseline digest, source pin, lockfile, installed tree, missing manifest file or
 changed byte makes the corresponding mechanical check fail closed. The adapted-review

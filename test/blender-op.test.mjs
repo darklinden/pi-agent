@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -241,7 +241,7 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 			assert.equal(row.route.timeout_ms, entry.route.timeoutMs);
 		}
 		if (row.status === "delivered") {
-			assert.ok([14, 15, 16, 27].includes(row.owner_ticket));
+			assert.ok([14, 15, 16, 27, 28].includes(row.owner_ticket));
 			assert.equal(typeof row.fixture, "string");
 			const behavior = fixtures.fixtures[row.fixture];
 			assert.ok(behavior, `${row.full_name} requires a behavioral fixture`);
@@ -275,7 +275,7 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 		}
 	}
 	assert.equal(coverage.counts.delivered, delivered.length);
-	assert.equal(delivered.length, 201);
+	assert.equal(delivered.length, 208);
 	assert.deepEqual(delivered.filter((row) => row.owner_ticket === 14).map((row) => row.full_name).sort(), ["fix_decimate", "fix_help", "fix_repair", "fix_selftest"]);
 	assert.equal(delivered.filter((row) => row.owner_ticket === 15).length, 94);
 	const unimplemented = coverage.ops.filter((row) => ["surface_blend", "surface_offset", "surface_fit"].includes(row.full_name));
@@ -290,7 +290,10 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 	assert.equal(delivered.filter((row) => row.owner_ticket === 27).length, 8);
 	assert.equal(delivered.filter((row) => row.owner_ticket === 27).every((row) => row.status === "delivered" && row.fixture === `t27-vision-${row.op}` && row.delivered_evidence === "observed-host-local-vision"), true);
 	assert.equal(coverage.tickets[27].status, "delivered");
-	const splitOwners = { 28: 7, 29: 4, 30: 10, 31: 8, 32: 2, 33: 2, 34: 1, 35: 1 };
+	assert.equal(delivered.filter((row) => row.owner_ticket === 28).length, 7);
+	assert.equal(delivered.filter((row) => row.owner_ticket === 28).every((row) => row.status === "delivered" && row.fixture === `t28-${row.family.replaceAll("_", "-")}-${row.op.replaceAll("_", "-")}` && row.delivered_evidence === (row.family === "ext" ? "observed-host-local-ext-runtime" : "observed-live-gui-render-guard")), true);
+	assert.equal(coverage.tickets[28].status, "delivered");
+	const splitOwners = { 29: 4, 30: 10, 31: 8, 32: 2, 33: 2, 34: 1, 35: 1 };
 	for (const [owner, count] of Object.entries(splitOwners)) {
 		const rows = coverage.ops.filter((row) => row.owner_ticket === Number(owner));
 		assert.equal(rows.length, count, owner);
@@ -301,7 +304,7 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 33).every((row) => ["blockout_turntable", "gate_deliver"].includes(row.full_name)), true);
 	assert.deepEqual(coverage.ops.filter((row) => row.owner_ticket === 34).map((row) => row.full_name), ["help"]);
 	assert.deepEqual(coverage.ops.filter((row) => row.owner_ticket === 35).map((row) => row.full_name), ["asm_repair"]);
-	assert.equal(coverage.counts.pending, 38);
+	assert.equal(coverage.counts.pending, 31);
 	assert.equal(Object.keys(fixtures.fixtures).length, delivered.length);
 	const ownerCounts = { 14: 0, 15: 0, 16: 0, 27: 0, 28: 0, 29: 0, 30: 0, 31: 0, 32: 0, 33: 0, 34: 0, 35: 0 };
 	for (const row of coverage.ops) ownerCounts[row.owner_ticket] += 1;
@@ -813,7 +816,7 @@ test("ticket 16 receipts preserve observed assembly, policy and render evidence 
 	assert.equal(manifest.observed.ticket16_real_runtime_captures, 95);
 	assert.deepEqual(Object.keys(manifest.observed.ticket16_excluded_observations).sort(), ["t16-asm-repair", "t16-help-montage"]);
 	assert.equal(manifest.observed.ticket16_excluded_real_responses, undefined);
-	assert.equal(Object.keys(manifest.fixtures).length, 201);
+	assert.equal(Object.keys(manifest.fixtures).length, 208);
 	for (const key of ["t16-blockout-turntable", "t16-gate-deliver", "t16-contract-evidence", "t16-contract-ledger", "t16-asm-repair", "t16-help-montage"]) assert.equal(manifest.fixtures[key], undefined);
 	for (const key of Object.keys(manifest.fixtures).filter((name) => name.startsWith("t16-"))) {
 		assert.equal(JSON.stringify(manifest.fixtures[key].response).includes(projectRoot), false, key);
@@ -876,7 +879,7 @@ test("delivered vertical family fixtures exercise every manifest entry through b
 	const coverage = JSON.parse(readFileSync(join(assetRoot, "op-coverage.json"), "utf8"));
 	const manifest = JSON.parse(readFileSync(join(assetRoot, "op-fixtures.json"), "utf8"));
 	const delivered = coverage.ops.filter((row) => row.status === "delivered");
-	assert.equal(delivered.length, 201);
+	assert.equal(delivered.length, 208);
 	for (const row of delivered) {
 		const behavior = manifest.fixtures[row.fixture];
 		const h = fakeGateway({ planAction: (_caller, body) => ({ ok: true, op: body.op, result: structuredClone(behavior.response) }) });
@@ -1165,6 +1168,146 @@ test("live Gateway routes ticket-16 alias, render and montage families to the bu
 		assert.equal(response.json.retryable, false, pendingOp);
 		assert.equal(addon.executes.length, beforeMontage + 1, pendingOp);
 	}
+});
+
+test("live Gateway serves ticket-28 external validators and render guard through host-local runtimes", async () => {
+	const paths = fixture("ticket28-host-local");
+	const extDir = join(paths.agentDir, "blender/runtime/ext");
+	const validatorDir = join(extDir, "node_modules/gltf-validator");
+	mkdirSync(validatorDir, { recursive: true });
+	writeFileSync(join(validatorDir, "package.json"), JSON.stringify({ name: "gltf-validator", version: "2.0.0-fixture", main: "index.js" }));
+	writeFileSync(
+		join(validatorDir, "index.js"),
+		[
+			"exports.validateBytes = async () => ({",
+			"  issues: { numErrors: 0, numWarnings: 1, numInfos: 0, numHints: 0, messages: [{ code: \"FIXTURE\", severity: 2, pointer: \"/asset\", message: \"fixture report\" }] },",
+			"  validatorVersion: \"2.0.0-fixture\",",
+			"  info: { version: \"2.0\", generator: \"fixture\", drawCallCount: 1, totalVertexCount: 3, totalTriangleCount: 1, maxUVs: 0 },",
+			"});",
+		].join("\n"),
+	);
+	const fakePython = join(extDir, "venv/bin/python");
+	mkdirSync(dirname(fakePython), { recursive: true });
+	writeFileSync(
+		fakePython,
+		["#!/bin/sh", "echo 'EXT {\"ok\":true,\"tool\":\"open3d\",\"version\":\"fixture\",\"vertices\":8,\"triangles\":12,\"watertight\":true}'"].join("\n"),
+	);
+	chmodSync(fakePython, 0o755);
+	const glbPath = join(paths.root, "fixture.glb");
+	writeFileSync(glbPath, "glTF fixture bytes");
+	const gateway = makeGateway(paths);
+	await gateway.start();
+	const port = gateway.port;
+	const gltf = await post(port, "/plan", { op: "gltf_validate", args: { path: glbPath } });
+	assert.equal(gltf.status, 200);
+	assert.equal(gltf.json.ok, true);
+	assert.equal(gltf.json.result.ok, true, JSON.stringify(gltf.json.result));
+	assert.equal(gltf.json.result.tool, "gltf-validator");
+	assert.equal(gltf.json.result.path, glbPath);
+	assert.equal(gltf.json.result.validatorVersion, "2.0.0-fixture");
+	assert.deepEqual(gltf.json.result.messages, [{ code: "FIXTURE", severity: 2, pointer: "/asset", message: "fixture report" }]);
+	assert.equal(gltf.json.result.used.includes("gltf-validate-runner.mjs"), true);
+	const mesh = await post(port, "/plan", { op: "ext_mesh_check", args: { path: "fixture.stl" } });
+	assert.equal(mesh.status, 200);
+	assert.equal(mesh.json.ok, true);
+	assert.equal(mesh.json.result.ok, true);
+	assert.equal(mesh.json.result.tool, "open3d");
+	assert.equal(mesh.json.result.vertices, 8);
+	assert.equal(mesh.json.result.triangles, 12);
+	assert.equal(mesh.json.result.watertight, true);
+	assert.equal(mesh.json.result.used.includes("venv/bin/python"), true);
+	const idle = await post(port, "/plan", { op: "render_state", args: {} });
+	assert.equal(idle.status, 200);
+	assert.equal(idle.json.result.ok, true);
+	assert.equal(idle.json.result.busy, false);
+	assert.equal(idle.json.result.stale, false);
+	assert.equal(idle.json.result.flag, null);
+	assert.equal(idle.json.result.flagPath, join(paths.agentDir, "blender/snapshots/renders/render_state.json"));
+	const flagPath = gateway.renderGuard.flagPath;
+	mkdirSync(dirname(flagPath), { recursive: true });
+	writeFileSync(flagPath, JSON.stringify({ state: "rendering", since: Date.now() / 1000 - 3600, pid: 7 }));
+	const stale = await post(port, "/plan", { op: "render_state", args: {} });
+	assert.equal(stale.status, 200);
+	assert.equal(stale.json.result.busy, false);
+	assert.equal(stale.json.result.stale, true);
+	assert.equal(stale.json.result.flag.pid, 7);
+	const waited = await post(port, "/plan", { op: "render_wait", args: { timeout_ms: 1000 } });
+	assert.equal(waited.status, 200);
+	assert.equal(waited.json.result.ok, true);
+	assert.equal(waited.json.result.idle, true);
+	assert.equal(waited.json.result.stale_cleared, true);
+	assert.equal(existsSync(flagPath), false);
+	let remote = { ok: true };
+	const addon = await connectScriptedAddon(gateway, (params) => {
+		if (params.code.includes('K.api("render.render_guard")')) return { value: structuredClone(remote) };
+		return { value: { ok: true } };
+	});
+	writeFileSync(flagPath, JSON.stringify({ state: "rendering", since: Date.now() / 1000, pid: 9 }));
+	const denied = await post(port, "/plan", { op: "render_reset", args: { why: "denied" } });
+	assert.equal(denied.json.ok, false);
+	assert.equal(denied.status >= 400, true);
+	assert.equal(existsSync(flagPath), true);
+	const attached = gateway.sessions.attach(MAIN, { instanceId: "inst-op" });
+	assert.equal(attached.ok, true);
+	const sessionId = attached.session.id;
+	const executesBeforeReset = addon.executes.length;
+	const busyPlan = await post(port, "/plan", { op: "render_help", args: {}, sessionId });
+	assert.equal(busyPlan.status, 409);
+	assert.equal(busyPlan.json.ok, false);
+	assert.equal(busyPlan.json.code, "render_busy");
+	assert.match(busyPlan.json.message, /^BUSY_RENDER/);
+	assert.match(busyPlan.json.next_action, /render_wait/);
+	assert.match(busyPlan.json.next_action, /kind="render".*GUI 主线程/);
+	assert.match(busyPlan.json.next_action, /kind="headless"/);
+	assert.equal(addon.executes.length, executesBeforeReset);
+	const busyAct = await post(port, "/act", { code: "1 + 1", sessionId, timeoutMs: 1000 });
+	assert.equal(busyAct.status, 409);
+	assert.equal(busyAct.json.ok, false);
+	assert.equal(busyAct.json.code, "render_busy");
+	assert.equal(busyAct.json.stage, "render_guard");
+	assert.equal(busyAct.json.busy, true);
+	assert.equal(busyAct.json.errorKind, "render_busy");
+	assert.equal(busyAct.json.retryable, true);
+	assert.match(busyAct.json.error, /^BUSY_RENDER/);
+	assert.match(busyAct.json.next_action, /kind="render".*GUI 主线程/);
+	assert.equal(addon.executes.length, executesBeforeReset);
+	await assert.rejects(
+		gateway.send("execute_code", { code: "1 + 1" }, { instanceId: "inst-op", timeoutMs: 1000 }),
+		(error) => error.code === "render_busy" && error.stage === "render_guard" && /^BUSY_RENDER/.test(error.message) && /kind="render".*GUI 主线程/.test(error.message) && /kind="headless"/.test(error.message),
+	);
+	assert.equal(addon.executes.length, executesBeforeReset);
+	assert.equal(existsSync(flagPath), true);
+	remote = { ok: true, cleared: 1 };
+	const reset = await post(port, "/plan", { op: "render_reset", args: { why: "crashed" }, sessionId });
+	assert.equal(reset.status, 200);
+	assert.equal(reset.json.ok, true);
+	assert.equal(reset.json.result.ok, true);
+	assert.equal(reset.json.result.cleared, true);
+	assert.equal(reset.json.result.previous.pid, 9);
+	assert.deepEqual(reset.json.result.blender, remote);
+	assert.equal(existsSync(flagPath), false);
+	assert.equal(addon.executes.length, executesBeforeReset + 1);
+	assert.ok(addon.executes.at(-1).code.includes('K.api("render.render_guard")["dispatch"]("clear"'));
+	assert.ok(addon.executes.at(-1).code.includes('\\"why\\":\\"crashed\\"'));
+	remote = { ok: true, state: "idle" };
+	const probe = await post(port, "/plan", { op: "render_state", args: { probe: true } });
+	assert.equal(probe.status, 200);
+	assert.deepEqual(probe.json.result.blender, remote);
+	assert.equal(addon.executes.length, executesBeforeReset + 2);
+	assert.ok(addon.executes.at(-1).code.includes('K.api("render.render_guard")["dispatch"]("state"'));
+	remote = { ok: true, installed: true, added: ["render_init"] };
+	const install = await post(port, "/plan", { op: "render_guard_install", args: { force: true }, sessionId });
+	assert.equal(install.status, 200);
+	assert.deepEqual(install.json.result, { ok: true, install: remote, flagPath });
+	const installCode = addon.executes.at(-1).code;
+	assert.ok(installCode.includes(`K.paths.render_flag_win = ${JSON.stringify(gateway.renderGuard.runtimeFlagPath)}`));
+	assert.ok(installCode.includes('["dispatch"]("install"'));
+	assert.ok(installCode.includes("force"));
+	remote = { ok: true, checks: 6, installed: true };
+	const selftest = await post(port, "/plan", { op: "render_guard_selftest", args: {}, sessionId });
+	assert.equal(selftest.status, 200);
+	assert.deepEqual(selftest.json.result, remote);
+	assert.ok(addon.executes.at(-1).code.includes('["dispatch"]("selftest"'));
 });
 
 test("live Gateway hands render jobs to the queue without executing or claiming completion", async () => {
@@ -1529,10 +1672,17 @@ test("live Gateway returns structured host-local and transport failures without 
 	assert.equal(visionWorker.json.ok, false);
 	assert.equal(visionWorker.json.code, "vision_unavailable");
 	assert.equal(visionWorker.json.retryable, false);
-	const ext = await post(port, "/plan", { op: "gltf_validate", args: {} });
-	assert.equal(ext.status, 503);
-	assert.equal(ext.json.ok, false);
-	assert.equal(ext.json.code, "host_local_unavailable");
+	const ext = await post(port, "/plan", { op: "gltf_validate", args: { path: "missing.glb" } });
+	assert.equal(ext.status, 200);
+	assert.equal(ext.json.ok, true);
+	assert.equal(ext.json.op, "gltf_validate");
+	assert.equal(ext.json.result.ok, false);
+	assert.equal(ext.json.result.code, "validator_unavailable");
+	assert.equal(ext.json.result.installed, false);
+	assert.equal(ext.json.result.tool, "gltf-validator");
+	assert.equal(ext.json.result.path, "missing.glb");
+	assert.equal(ext.json.result.tried.length, 1);
+	assert.match(ext.json.result.install, /gltf-validator/);
 	const searchArgs = {
 		objective: "aabb_err",
 		params: { dx_mm: { values: [1, 2] } },

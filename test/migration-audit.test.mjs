@@ -52,15 +52,15 @@ test("the current repository passes mechanical isolation and manifest checks but
 		assert.equal(dryRun.argv.filter((token) => token === "--extension").length, home === "pi-agent" || home === "pi-photocraft" || home === "pi-unity" ? 3 : 4);
 	}
 	assert.equal(checks.get("isolation.runtime-references").forbidden.length, 0);
-	assert.deepEqual(checks.get("isolation.runtime-references").reviewedCompatibility.map((entry) => `${entry.file}:${entry.line}`), ["assets/blender/gateway.mjs:412", "bin/ai-write:79", "bin/ai-write:268"]);
+	assert.deepEqual(checks.get("isolation.runtime-references").reviewedCompatibility.map((entry) => `${entry.file}:${entry.line}`), ["assets/blender/gateway.mjs:446", "bin/ai-write:79", "bin/ai-write:268"]);
 	assert.equal(checks.get("manifests.redteam").tools, 64);
 	assert.equal(checks.get("manifests.redteam").skills, 23);
 	assert.deepEqual(checks.get("manifests.blender").counts, {
 		components: 9,
 		files: 212,
 		ops: 239,
-		delivered: 201,
-		pending: 38,
+		delivered: 208,
+		pending: 31,
 		families: 36,
 	});
 	assert.equal(checks.get("security.adapted-review").status, "pass");
@@ -68,9 +68,9 @@ test("the current repository passes mechanical isolation and manifest checks but
 	assert.equal(checks.get("security.digest-coverage").status, "pass");
 	assert.equal(checks.get("parity.blender-coverage").status, "blocked");
 	assert.deepEqual(checks.get("parity.blender-coverage").pendingOpNames.slice(0, 4), ["qc_align_rotate", "qc_mask_auto", "qc_metrics", "qc_profile"]);
-	assert.equal(checks.get("parity.blender-coverage").pendingOpNames.length, 38);
+	assert.equal(checks.get("parity.blender-coverage").pendingOpNames.length, 31);
 	assert.equal(checks.get("parity.blender-coverage").pendingOwners["15"], 3);
-	assert.equal(Object.values(checks.get("parity.blender-coverage").pendingOwners).reduce((total, count) => total + count, 0), 38);
+	assert.equal(Object.values(checks.get("parity.blender-coverage").pendingOwners).reduce((total, count) => total + count, 0), 31);
 	assert.ok(report.gaps.some((gap) => gap.id === "parity.blender-coverage"));
 	assert.equal(report.platformMatrix.cells.macOS["pi-agent"].state, "not yet verified");
 	assert.equal(report.platformMatrix.cells.macOS["pi-upgrade-and-delivery"].state, "not yet verified");

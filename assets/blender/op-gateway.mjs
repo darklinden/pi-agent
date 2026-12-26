@@ -80,6 +80,28 @@ function extractLoopResult(raw) {
 	return { ok: false, error: `addon returned no parseable LOOP result: ${text.slice(0, 240)}` };
 }
 
+export const RENDER_BUSY_NEXT_ACTION =
+	'Blender 仍在渲染；用 blender_op(op="render_wait", args={timeout_ms:…}) 等空闲后再发。blender_run(kind="render") 仍走 GUI 主线程，不能绕过此门禁；若任务适合无头，可改用 blender_run(action="submit", kind="headless")。';
+
+export async function renderGuardModuleCall(gateway, modOp, payload = {}, options = {}) {
+	const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 120000;
+	const argsJson = JSON.stringify(plain(payload) ? payload : {});
+	const code = [
+		`K.paths.render_flag_win = ${JSON.stringify(gateway.renderGuard?.runtimeFlagPath ?? "")}`,
+		`print("LOOP " + K.api("render.render_guard")["dispatch"](${JSON.stringify(modOp)}, ${JSON.stringify(argsJson)}))`,
+	].join("\n");
+	const raw = await sendRuntimeCode(gateway, code, timeoutMs, options.instanceId);
+	const parsed = extractLoopResult(raw);
+	if (parsed.ok) return parsed.value;
+	return {
+		ok: false,
+		code: "addon_result_invalid",
+		stage: "addon",
+		error: parsed.error,
+		raw: raw?.result ?? raw,
+	};
+}
+
 function pyString(value) {
 	return JSON.stringify(String(value));
 }
@@ -281,6 +303,19 @@ function shapeSearchTransport(gateway, gate) {
 function transportFailure(error, op) {
 	const rawMessage = error instanceof Error ? error.message : String(error);
 	const message = redactValue(rawMessage);
+	if (error?.code === "render_busy" && error?.stage === "render_guard") {
+		return {
+			ok: false,
+			op,
+			code: "render_busy",
+			stage: "render_guard",
+			busy: true,
+			error: message,
+			message,
+			retryable: true,
+			next_action: RENDER_BUSY_NEXT_ACTION,
+		};
+	}
 	return {
 		ok: false,
 		op,
@@ -412,6 +447,22 @@ export async function planAction(gateway, caller, rawBody = {}) {
 				};
 			}
 			return { ok: true, op: entry.fullName ?? op, result };
+		}
+		if (entry.route.handler === "ext" && gateway.extCheck && typeof gateway.extCheck.op === "function") {
+			try {
+				const result = await gateway.extCheck.op(entry.fullName ?? op, args);
+				return { ok: true, op: entry.fullName ?? op, result };
+			} catch (error) {
+				return transportFailure(error, op);
+			}
+		}
+		if (entry.route.handler === "render_guard" && gateway.renderGuard && typeof gateway.renderGuard.op === "function") {
+			try {
+				const result = await gateway.renderGuard.op(entry.fullName ?? op, args, { instanceId: gate.instanceId });
+				return { ok: true, op: entry.fullName ?? op, result };
+			} catch (error) {
+				return transportFailure(error, op);
+			}
 		}
 		const code = entry.route.handler === "vision" ? "vision_unavailable" : "host_local_unavailable";
 		return {
@@ -602,7 +653,7 @@ export function opHttpStatus(result) {
 	if (result?.ok === true) return 200;
 	if (["invalid_params", "caller_identity_required", "path_outside_guard"].includes(result?.code)) return 400;
 	if (result?.code === "session_not_found") return 404;
-	if (["session_ambiguous", "session_in_use", "session_not_ready"].includes(result?.code)) return 409;
+	if (["session_ambiguous", "session_in_use", "session_not_ready", "render_busy"].includes(result?.code)) return 409;
 	if (["vision_unavailable", "host_local_unavailable", "orchestration_unavailable", "worker_unavailable", "session_unavailable"].includes(result?.code)) return 503;
 	if (result?.code === "route_unimplemented") return 501;
 	if (["addon_timeout", "addon_unreachable", "addon_send_failed", "addon_result_invalid", "gateway_unreachable"].includes(result?.code)) return 503;

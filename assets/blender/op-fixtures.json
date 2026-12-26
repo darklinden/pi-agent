@@ -26279,6 +26279,289 @@
         "verdict": "pass",
         "isError": false
       }
+    },
+    "t28-ext-gltf-validate": {
+      "op": "gltf_validate",
+      "family": "ext",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t28-ext-gltf-validate",
+      "args": {
+        "path": "tmp/ticket28/fixtures/triangle-valid.gltf"
+      },
+      "response": {
+        "ok": true,
+        "tool": "gltf-validator",
+        "validatorVersion": "2.0.0-dev.3.10",
+        "path": "tmp/ticket28/fixtures/triangle-valid.gltf",
+        "errors": 0,
+        "warnings": 0,
+        "infos": 0,
+        "hints": 0,
+        "messages": [],
+        "used": "node assets/blender/ext/gltf-validate-runner.mjs",
+        "info": {
+          "version": "2.0",
+          "generator": "ticket28-real-fixture",
+          "drawCallCount": 1,
+          "totalVertexCount": 3,
+          "totalTriangleCount": 1,
+          "maxUVs": 0
+        },
+        "note": "规则码（messages[].code）可直接写进 gate spec 的 pass_if；numErrors==0 才算过"
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t28-ext-ext-mesh-check": {
+      "op": "ext_mesh_check",
+      "family": "ext",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t28-ext-ext-mesh-check",
+      "args": {
+        "path": "tmp/ticket28/fixtures/closed-cube.obj"
+      },
+      "response": {
+        "tool": "open3d",
+        "used": "tmp/ticket28/real-gui-fdpiqr/operator-home/pi-blender/blender/runtime/ext/venv/bin/python assets/blender/python/dsh_blender_runtime/export/open3d_check.py",
+        "tried": [
+          {
+            "cmd": "tmp/ticket28/real-gui-fdpiqr/operator-home/pi-blender/blender/runtime/ext/venv/bin/python assets/blender/python/dsh_blender_runtime/export/open3d_check.py",
+            "status": 0,
+            "err": null
+          }
+        ],
+        "ok": true,
+        "version": "0.20.0",
+        "path": "tmp/ticket28/fixtures/closed-cube.obj",
+        "vertices": 8,
+        "triangles": 12,
+        "watertight": true,
+        "edge_manifold": true,
+        "vertex_manifold": true,
+        "orientable": true,
+        "self_intersecting": false,
+        "self_intersecting_triangles": 0,
+        "volume_units3": 8,
+        "aabb_extent": [
+          2,
+          2,
+          2
+        ],
+        "note": "OBJ 无单位：这里的长度是模型单位；与插件侧结论对照时只看布尔与计数"
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t28-render-guard-render-state": {
+      "op": "render_state",
+      "family": "render_guard",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t28-render-guard-render-state",
+      "args": {},
+      "response": {
+        "ok": true,
+        "busy": true,
+        "stale": false,
+        "ageMs": 1,
+        "flag": {
+          "state": "rendering",
+          "since": 1798300073.99506,
+          "since_iso": "2026-12-26T07:47:53",
+          "scene": "Scene",
+          "frame": 1,
+          "pid": 67896,
+          "engine": "BLENDER_EEVEE_NEXT"
+        },
+        "flagPath": "tmp/ticket28/real-gui-fdpiqr/operator-home/pi-blender/blender/snapshots/renders/render_state.json",
+        "staleMs": 900000,
+        "note": "busy=true ⇒ 主线程命令会被秒拒；用 op=\"render_wait\" 等它，或 op=\"render_reset\" 清陈标记"
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t28-render-guard-render-wait": {
+      "op": "render_wait",
+      "family": "render_guard",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t28-render-guard-render-wait",
+      "args": {
+        "timeout_ms": 5000
+      },
+      "response": {
+        "ok": true,
+        "idle": true,
+        "waitedMs": 804,
+        "stale_cleared": false,
+        "last": null
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t28-render-guard-render-reset": {
+      "op": "render_reset",
+      "family": "render_guard",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t28-render-guard-render-reset",
+      "args": {
+        "why": "ticket28-stale-recovery"
+      },
+      "response": {
+        "ok": true,
+        "cleared": true,
+        "previous": {
+          "state": "rendering",
+          "since": 1798296476.279,
+          "since_iso": "2026-12-26T06:47:56",
+          "scene": "Scene",
+          "frame": 1,
+          "pid": 67896,
+          "engine": "BLENDER_EEVEE_NEXT"
+        },
+        "blender": {
+          "ok": true,
+          "installed": true,
+          "local": {
+            "state": "idle",
+            "since": null,
+            "scene": null,
+            "frame": null,
+            "pid": null,
+            "cleared_by": "ticket28-stale-recovery"
+          },
+          "flag_path": "tmp/ticket28/real-gui-fdpiqr/operator-home/pi-blender/blender/snapshots/renders/render_state.json",
+          "flag": null,
+          "age_ms": null,
+          "stale": false,
+          "in_sync": true,
+          "handlers": {
+            "render_init": 1,
+            "render_complete": 1,
+            "render_cancel": 1,
+            "load_post": 2
+          }
+        },
+        "note": "只在\"标记是陈的/渲染其实已崩\"时用；真在渲染时清了会让写命令排队"
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t28-render-guard-render-guard-install": {
+      "op": "render_guard_install",
+      "family": "render_guard",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t28-render-guard-render-guard-install",
+      "args": {
+        "force": false
+      },
+      "response": {
+        "ok": true,
+        "install": {
+          "ok": true,
+          "installed": true,
+          "added": [],
+          "flag_path": "tmp/ticket28/real-gui-fdpiqr/operator-home/pi-blender/blender/snapshots/renders/render_state.json",
+          "handlers": {
+            "render_init": 1,
+            "render_complete": 1,
+            "render_cancel": 1,
+            "load_post": 2
+          }
+        },
+        "flagPath": "tmp/ticket28/real-gui-fdpiqr/operator-home/pi-blender/blender/snapshots/renders/render_state.json"
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t28-render-guard-render-guard-selftest": {
+      "op": "render_guard_selftest",
+      "family": "render_guard",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t28-render-guard-render-guard-selftest",
+      "args": {},
+      "response": {
+        "ok": true,
+        "evidence": {
+          "install": {
+            "ok": true,
+            "installed": true,
+            "added": [],
+            "flag_path": "tmp/ticket28/real-gui-fdpiqr/operator-home/pi-blender/blender/snapshots/renders/render_state.json",
+            "handlers": {
+              "render_init": 1,
+              "render_complete": 1,
+              "render_cancel": 1,
+              "load_post": 2
+            }
+          },
+          "flag_path": "tmp/ticket28/real-gui-fdpiqr/operator-home/pi-blender/blender/snapshots/renders/render_state.json",
+          "after_mark_exists": true,
+          "flag_content": {
+            "state": "rendering",
+            "since": 1798300073.89436,
+            "since_iso": "2026-12-26T07:47:53",
+            "scene": "Scene",
+            "frame": 1,
+            "pid": 67896,
+            "engine": "BLENDER_EEVEE_NEXT"
+          },
+          "state_while_marked": {
+            "state": "rendering",
+            "age_ms": 0,
+            "stale": false,
+            "handlers": {
+              "render_init": 1,
+              "render_complete": 1,
+              "render_cancel": 1,
+              "load_post": 2
+            }
+          },
+          "after_clear_exists": false
+        }
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
     }
   },
   "observed": {
@@ -26299,15 +26582,6 @@
     "ticket16_real_runtime_captures": 95,
     "ticket16_capture_mode": "Blender 4.5.4 LTS --background --factory-startup; bundled dsh_blender_runtime dispatch via kernel API",
     "ticket16_split_pending_not_fixture_backed": {
-      "28": [
-        "ext_gltf_validate",
-        "ext_ext_mesh_check",
-        "render_guard_render_state",
-        "render_guard_render_wait",
-        "render_guard_render_reset",
-        "render_guard_render_guard_install",
-        "render_guard_render_guard_selftest"
-      ],
       "29": [
         "gui_frame",
         "gui_shading",
@@ -26404,6 +26678,229 @@
       "non-macOS assembly and worker execution",
       "onnxruntime/GPU backend (not installed; opencv+cpu verified)",
       "real Blender GUI addon execution (host-local vision does not require it)"
-    ]
+    ],
+    "ticket28_real_gateway_plan_captures": 23,
+    "ticket28_real_flag_writer_calls": 6,
+    "ticket28_capture_mode": "macOS arm64 loopback Gateway /plan and authorized GUI session -> real Blender 4.5.4 LTS GUI with bundled dsh_blender_bridge 2.1.1; ext validators executed as isolated host-local tools; render-guard probe/install/selftest/reset crossed the live addon bridge; mark and clear were emitted by the bundled dsh_blender_runtime render.render_guard flag writer in that Blender process. Workspace-root absolute paths were normalized to relative workspace paths; executable labels in fixtures are normalized; raw receipts remain task-local under tmp/ticket28.",
+    "ticket28_runtime_prerequisites": {
+      "platform": "macOS arm64",
+      "node": "v26.15.0",
+      "blender": "4.5.4 LTS GUI",
+      "addon": "dsh_blender_bridge 2.1.1 protocol 13",
+      "gltfValidator": "2.0.0-dev.3.10",
+      "open3d": "0.20.0",
+      "python": "3.11",
+      "installScope": "task-local ignored directories under pi-home/pi-blender/blender/runtime/ext; no tracked dependency bytes",
+      "open3dLocalRepair": "The arm64 open3d wheel's libOpen3D dylib referenced a missing Homebrew libusb path. The ignored task-local venv was repaired with the official Homebrew libusb 1.0.28 arm64 bottle dylib, a loader-relative install name, and ad-hoc codesign. This was not a system-wide installation."
+    },
+    "ticket28_real_ext_validator_results": {
+      "gltf_valid": {
+        "ok": true,
+        "tool": "gltf-validator",
+        "validatorVersion": "2.0.0-dev.3.10",
+        "errors": 0,
+        "warnings": 0,
+        "infos": 0,
+        "hints": 0,
+        "messageCodes": []
+      },
+      "gltf_broken": {
+        "ok": false,
+        "tool": "gltf-validator",
+        "validatorVersion": "2.0.0-dev.3.10",
+        "errors": 1,
+        "warnings": 0,
+        "infos": 1,
+        "hints": 0,
+        "messageCodes": [
+          "UNRESOLVED_REFERENCE",
+          "NODE_EMPTY"
+        ]
+      },
+      "mesh_closed": {
+        "ok": true,
+        "tool": "open3d",
+        "version": "0.20.0",
+        "vertices": 8,
+        "triangles": 12,
+        "watertight": true,
+        "edge_manifold": true,
+        "vertex_manifold": true,
+        "orientable": true,
+        "volume_units3": 8
+      },
+      "mesh_open": {
+        "ok": true,
+        "tool": "open3d",
+        "version": "0.20.0",
+        "vertices": 8,
+        "triangles": 10,
+        "watertight": false,
+        "edge_manifold": true,
+        "vertex_manifold": true,
+        "orientable": true,
+        "volume_units3": null
+      },
+      "mesh_no_triangles": {
+        "ok": false,
+        "tool": "open3d",
+        "error": "读不到三角形（OBJ/PLY 路径对吗？）"
+      },
+      "fixtureSha256": {
+        "triangle-valid.gltf": "5afc2291d64cd7dea06b08ac64f42b8c8ef48f22acc88dd891992656887a31ec",
+        "reference-missing.gltf": "990a244f2800a1c4f98efc900b9eaadf7c70735f71c549aaccb3747231b114f0",
+        "closed-cube.obj": "07d711cb820e5ba3860624ec640391148414f5b6678a007a76effd8f0029f037",
+        "open-cube.obj": "ecb2a774b5e3a8e445ec94250ec737d50f5957f6c50c9c7982f223abb510c4b9",
+        "no-triangles.obj": "1452eeee9dbf479c08208c3f0ff7b75e4cfdb5a42534f5a2781fc4d421cd7584"
+      },
+      "note": "gltf_broken is a successful validator run reporting real model errors. mesh_open is a readable surface whose watertight check is false. mesh_no_triangles returns ok=false with the bundled script's explicit triangle-read error and no validator_unavailable code or installed=false field; this is malformed input rather than a missing dependency."
+    },
+    "ticket28_live_render_guard_evidence": {
+      "install": {
+        "ok": true,
+        "installed": true,
+        "added": [],
+        "handlers": {
+          "render_init": 1,
+          "render_complete": 1,
+          "render_cancel": 1,
+          "load_post": 2
+        }
+      },
+      "selftest": {
+        "ok": true,
+        "after_mark_exists": true,
+        "after_clear_exists": false,
+        "state_while_marked": {
+          "state": "rendering",
+          "age_ms": 0,
+          "stale": false,
+          "handlers": {
+            "render_init": 1,
+            "render_complete": 1,
+            "render_cancel": 1,
+            "load_post": 2
+          }
+        },
+        "flag_content": {
+          "state": "rendering",
+          "scene": "Scene",
+          "frame": 1,
+          "engine": "BLENDER_EEVEE_NEXT"
+        }
+      },
+      "absent": {
+        "busy": false,
+        "stale": false,
+        "ageMs": null
+      },
+      "live_mark": {
+        "writer_ok": true,
+        "busy": true,
+        "stale": false,
+        "ageMs": 1,
+        "state": "rendering",
+        "scene": "Scene",
+        "frame": 1,
+        "engine": "BLENDER_EEVEE_NEXT"
+      },
+      "main_thread_while_busy": {
+        "httpStatus": 409,
+        "ok": false,
+        "code": "render_busy",
+        "stage": "render_guard",
+        "busy": true,
+        "error": "BUSY_RENDER：Blender 正在渲染（0 s，scene=Scene）—— 主线程命令会排队到超时；用 blender_op(op=\"render_wait\") 等它，或等渲染完再发。blender_run(kind=\"render\") 仍走 GUI 主线程，不能绕过此门禁；若任务适合无头，可改用 blender_run(action=\"submit\", kind=\"headless\")。",
+        "retryable": true
+      },
+      "wait_while_busy": {
+        "ok": false,
+        "idle": false,
+        "timeout": true,
+        "waitedMs": 1205,
+        "hint": "仍在渲染：用 render_wait 等待完成。blender_run(kind=\"render\") 仍走 GUI 主线程，不能绕过此门禁；若任务适合无头，可改用 blender_run(action=\"submit\", kind=\"headless\")。"
+      },
+      "live_clear": {
+        "writer_ok": true,
+        "local_state": "idle",
+        "cleared_by": "ticket28-live-complete",
+        "flag": null,
+        "in_sync": true
+      },
+      "wait_until_idle": {
+        "ok": true,
+        "idle": true,
+        "waitedMs": 804,
+        "stale_cleared": false,
+        "last": null
+      },
+      "after_writer_clear_probe": {
+        "busy": false,
+        "stale": false,
+        "ageMs": null,
+        "flag": null,
+        "probe_ok": true,
+        "remote_state": "idle",
+        "remote_cleared_by": "ticket28-live-complete",
+        "in_sync": true
+      },
+      "active_reset_recovery": {
+        "ok": true,
+        "cleared": true,
+        "remote_ok": true,
+        "remote_cleared_by": "ticket28-active-recovery",
+        "in_sync": true
+      },
+      "aged_marker": {
+        "busy": false,
+        "stale": true,
+        "ageMs": 3600001,
+        "state": "rendering",
+        "timestamp_adjusted_for_stale": true,
+        "since_matches_iso": true
+      },
+      "reset_stale": {
+        "ok": true,
+        "cleared": true,
+        "previous_state": "rendering",
+        "remote_ok": true,
+        "remote_state": "idle",
+        "remote_cleared_by": "ticket28-stale-recovery",
+        "in_sync": true
+      },
+      "after_reset_probe": {
+        "busy": false,
+        "stale": false,
+        "ageMs": null,
+        "probe_ok": true,
+        "probe_state": "idle",
+        "in_sync": true
+      },
+      "write_gate": {
+        "reset_without_session": {
+          "httpStatus": 503,
+          "ok": false,
+          "code": "session_unavailable"
+        },
+        "reset_after_addon_stopped": {
+          "httpStatus": 409,
+          "ok": false,
+          "code": "session_in_use"
+        },
+        "selftest_after_addon_stopped": {
+          "httpStatus": 409,
+          "ok": false,
+          "code": "session_in_use"
+        }
+      }
+    },
+    "ticket28_unverified": [
+      "Linux, WSL2, native Windows and Windows-to-WSL path-mapped validator execution were not exercised on this macOS host; native and WSL path candidates are covered by deterministic platform-simulated tests only, and the Windows taskkill tree-cleanup branch has not executed on Windows",
+      "real Blender render-engine start/completion events from a long running GUI render were not timed; the bundled writer marked and cleared the flag in-process, with clear invoked asynchronously from a scheduled Blender timer, and the selftest exercised its write/clear handlers",
+      "missing gltf-validator/Open3D and path candidate fallbacks are covered by deterministic unit and Gateway tests with synthetic dependencies, not by destructive changes to the task-local real installs",
+      "the stopped-addon receipts document the Gateway session gate's structured 409 refusal; direct missing callBlender fallback code is covered by unit tests"
+    ],
+    "ticket28_real_writer_completion_simulation": "A fresh real writer mark was held busy while an HTTP main-thread command was rejected with render_busy. Clear was then invoked asynchronously by the same bundled writer from a timer registered inside the real Blender process, and render_wait observed the host flag disappear. This exercises the real writer and guard pipeline, not a Blender render-engine completion event.",
+    "ticket28_real_flag_writer_call_scope": "Counts the six actual bundled writer dispatch calls during capture: explicit mark receipts for the live, second and aged-stale markers (3), the timer callback clear receipt (1), and the clear performed by each successful reset recovery (2). flag_writer_completion_scheduled records registration of that same clear and is not counted as another call; install/selftest internal handler checks are also excluded."
   }
 }

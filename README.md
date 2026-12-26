@@ -980,8 +980,9 @@ front end. This slice provides the Gateway, lifecycle, discovery and diagnostics
 `blender_session`, `blender_py`, `blender_see`, `blender_run` and `blender_inspect`
 model tools provide session ownership/transactions, the persistent Python kernel, GUI
 observation, render/headless jobs and read-only addon inspection. Delivered catalog
-operations, including the eight `vision_*` operations, are exposed through
-`blender_op`; remaining catalog tickets are tracked in the migration issue map.
+operations, including the eight `vision_*`, two external-validator and five
+render-guard operations, are exposed through `blender_op`; remaining catalog
+tickets are tracked in the migration issue map.
 
 Vision uses a real host-local Python worker and needs a separately installed runtime;
 the Gateway never downloads or installs prerequisites on startup or on an op call.
@@ -1002,6 +1003,25 @@ then check `vision_status` / `vision_selftest`. Without a runtime, `vision_statu
 `vision_help` and pure-JS `vision_pass` still work, while worker-backed operations
 return structured `vision_unavailable`. Status re-verifies the installed model hash
 and real OpenCV/NumPy imports instead of trusting a stale install record.
+
+The host-local validator operations `gltf_validate` and `ext_mesh_check` run Node or
+Python as bounded asynchronous child processes; they do not block Gateway traffic.
+They require separately installed `gltf-validator` and Open3D modules in the host's
+external-tools directory. Nothing is downloaded or installed automatically: missing
+prerequisites return structured `validator_unavailable` with an explicit install hint,
+while a launched process that times out, overflows output or emits no report returns
+`validator_failed`. These operations were verified on macOS arm64 only; their packages
+and local dependency repairs are not committed.
+
+The `render_guard_*` operations read, wait for, clear or install the bundled runtime's
+render-state flag. A fresh marker makes the Gateway reject main-thread commands with
+HTTP 409 and structured `render_busy` before they reach Blender; `render_wait` waits for
+completion and clears a marker older than the fixed 15-minute stale threshold.
+`render_reset`, `render_guard_install` and `render_guard_selftest` require an authorized,
+ready GUI session and report structured failures when the bundled pipeline is absent or
+errors. A live macOS arm64 GUI session verified writer marks, busy rejection, stale
+reset and a scheduled in-process writer clear; real render-engine completion timing and
+other platforms remain unverified.
 
 `blender_session` (registered by the same extension) exposes the reference session
 lifecycle: `list`, `status`, `doctor`, `attach`/`claim`, `detach`, `release`, `grant`,

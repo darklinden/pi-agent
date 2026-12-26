@@ -28,7 +28,9 @@ import { createJobExecutor } from "./job-executors.mjs";
 import { jobFailure } from "./job-model.mjs";
 import { JobQueue, QueueError } from "./job-queue.mjs";
 import { JobStore } from "./job-store.mjs";
-import { loopAction, opHttpStatus, optAction, planAction, presetAction } from "./op-gateway.mjs";
+import { loopAction, opHttpStatus, optAction, planAction, presetAction, RENDER_BUSY_NEXT_ACTION, renderGuardModuleCall } from "./op-gateway.mjs";
+import { createExtCheckRuntime } from "./ext-check.mjs";
+import { createRenderGuardRuntime } from "./render-guard.mjs";
 import { createVisionRuntime } from "./vision/runtime.mjs";
 import { buildPythonInvocation, clampFrameSize, parseActOutput, PY_DEFAULT_TIMEOUT_MS, PY_FRAME_TIMEOUT_MS } from "./python-kernel.mjs";
 import {
@@ -77,6 +79,17 @@ import {
 
 const ASSET_ROOT = dirname(fileURLToPath(import.meta.url));
 const ENDPOINT_HEARTBEAT_MS = 5000;
+const RENDER_GUARDED_COMMANDS = new Set([
+	"execute_code",
+	"get_scene_info",
+	"get_object_info",
+	"get_viewport_screenshot",
+	"describe_node_type",
+	"bpy_api_lookup",
+	"get_activity_state",
+	"get_selection",
+	"send_selection_to_dsh",
+]);
 
 export class GatewayChannelError extends Error {
 	constructor(stage, code, message, instanceIds = []) {
@@ -196,6 +209,27 @@ export class BlenderGateway {
 		this.counters = { connectionsOpened: 0, handshakesAccepted: 0, requestsSent: 0, handshakesRejected: 0 };
 		this.runtimePackageDir = join(ASSET_ROOT, "python", "dsh_blender_runtime");
 		this.archivePath = join(ASSET_ROOT, "addon", "dsh_blender_bridge.zip");
+		this.extCheck = Object.prototype.hasOwnProperty.call(options, "extCheckRuntime")
+			? options.extCheckRuntime
+			: createExtCheckRuntime({
+					extDir: join(this.paths.dirs.runtime, "ext"),
+					gltfRunner: join(ASSET_ROOT, "ext", "gltf-validate-runner.mjs"),
+					open3dRunner: join(this.runtimePackageDir, "export", "open3d_check.py"),
+					platform: this.platform,
+		});
+		const renderFlagPath = join(this.paths.dirs.snapshots, "renders", "render_state.json");
+		this.renderGuard = Object.prototype.hasOwnProperty.call(options, "renderGuardRuntime")
+			? options.renderGuardRuntime
+			: createRenderGuardRuntime({
+					flagPath: renderFlagPath,
+					runtimeFlagPath: toBlenderPath(renderFlagPath, {
+						platform: this.platform,
+						env: this.env,
+						blenderExe: this.config.blenderExe,
+					}),
+					now: this.clock,
+					callBlender: (modOp, payload, callOptions = {}) => renderGuardModuleCall(this, modOp, payload, callOptions),
+				});
 		this.virtualGuiOptions = options.virtualGui && typeof options.virtualGui === "object" && !Array.isArray(options.virtualGui) ? options.virtualGui : {};
 		this.virtualGuiPermission = options.virtualGuiPermission && typeof options.virtualGuiPermission.allowed === "function" ? options.virtualGuiPermission : createVirtualGuiPermission(false, this.clock);
 		const virtualGuiOptions = this.virtualGuiOptions;
@@ -1013,6 +1047,18 @@ export class BlenderGateway {
 	}
 
 	async send(type, params = {}, options = {}) {
+		if (RENDER_GUARDED_COMMANDS.has(type) && typeof this.renderGuard?.readFlag === "function") {
+			const flag = this.renderGuard.readFlag();
+			if (flag?.present && !flag.stale) {
+				const seconds = Math.max(0, Math.round(Number(flag.ageMs || 0) / 1000));
+				const scene = String(flag.info?.scene ?? "?").slice(0, 80);
+				throw new GatewayChannelError(
+					"render_guard",
+					"render_busy",
+					`BUSY_RENDER：Blender 正在渲染（${seconds} s，scene=${scene}）—— 主线程命令会排队到超时；用 blender_op(op="render_wait") 等它，或等渲染完再发。blender_run(kind="render") 仍走 GUI 主线程，不能绕过此门禁；若任务适合无头，可改用 blender_run(action="submit", kind="headless")。`,
+				);
+			}
+		}
 		const { view, connection } = this.resolveInstance(options.instanceId);
 		const requestId = `req-${randomUUID()}`;
 		const timeoutMs = options.timeoutMs ?? 120000;
@@ -1231,7 +1277,7 @@ export class BlenderGateway {
 	}
 
 	executionError(error, started, session, file) {
-		return {
+		const failure = {
 			ok: false,
 			ms: Math.max(0, Math.round(Date.now() - started)),
 			mainThreadMs: null,
@@ -1247,6 +1293,18 @@ export class BlenderGateway {
 			sessionId: session?.id ?? null,
 			instanceId: session?.instanceId ?? null,
 		};
+		if (error instanceof GatewayChannelError && error.code === "render_busy" && error.stage === "render_guard") {
+			return {
+				...failure,
+				code: "render_busy",
+				stage: "render_guard",
+				busy: true,
+				message: failure.error,
+				retryable: true,
+				next_action: RENDER_BUSY_NEXT_ACTION,
+			};
+		}
+		return failure;
 	}
 
 	async runPythonCall(caller, body = {}, forceReset = false, signal = null) {

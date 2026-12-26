@@ -136,9 +136,9 @@ const REVIEWED_NON_RUNTIME_REFERENCES = [
 	{
 		file: "assets/blender/gateway.mjs",
 		kind: "dsh-state-path",
-		lines: [412],
+		lines: [446],
 		lineSha256: {
-			412: "86ac030f1bd02b5e2b5c53cc991f1d1b066982269a2a2cf042da5d9173a3e9db",
+			446: "86ac030f1bd02b5e2b5c53cc991f1d1b066982269a2a2cf042da5d9173a3e9db",
 		},
 		reason: "pinned diagnostic guidance tells the operator not to point pi at DSH state; this host never reads or writes that path",
 	},
@@ -163,11 +163,11 @@ const PLATFORM_NOTES = {
 	WSL2: "Deferred; no WSL2 runtime evidence is claimed.",
 	"Native Windows": "Deferred; native Windows runtime and pi-sandbox workspace confinement are unsupported/unverified. The experimental PowerShell launcher is not accepted by this audit.",
 };
-const BLENDER_REVIEWED_COUNTS = { components: 9, files: 212, ops: 239, delivered: 201, pending: 38, families: 36 };
+const BLENDER_REVIEWED_COUNTS = { components: 9, files: 212, ops: 239, delivered: 208, pending: 31, families: 36 };
 const BLENDER_REVIEWED_SHA256 = {
 	"assets/blender/manifest.json": "ac8b04c5ba95cb8b4be247f41ca826935f54c3a8e99f909b009a32d14c90fdb9",
-	"assets/blender/op-coverage.json": "6eeb8456834a4bb283260decddd2d88a7f8e83b4cc16b9ee81144269b21678fc",
-	"assets/blender/op-fixtures.json": "84a3f2ebb485d7e93f4ee45737dc468eadd08f667de89a1bf58e7a17dc7d1bfb",
+	"assets/blender/op-coverage.json": "3e6051d7d14b0148e523f4a39677fe233c36f97de4bcfd44ecd5a19dc78248a5",
+	"assets/blender/op-fixtures.json": "3a41a343c3b20288f1eed15f69bd2112d1934b7e05fc90aee811e0dc5ce6c1b1",
 };
 const PINNED_ADAPTED_SECURITY_REVIEW = { path: "docs/security/adapted-plugins.md", sha256: "19c348f9591dc85056f0647a33a08e4581ea0e720d904ffa876ef70c186b37ba" };
 const PINNED_TICKET26_CLOSURE = { path: `${ISSUE}/26-security-verification-and-adversarial-review.md`, sha256: "f059ee19c06cdb3a24dcbd17905195e155db9f11ae73df0d86d2f4b4ec87e145" };

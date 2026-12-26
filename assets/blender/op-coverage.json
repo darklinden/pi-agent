@@ -27,8 +27,8 @@
     "families": 36,
     "ops": 239,
     "unique_op_names": 238,
-    "delivered": 201,
-    "pending": 38,
+    "delivered": 208,
+    "pending": 31,
     "by_owner_ticket": {
       "14": 4,
       "15": 97,
@@ -70,7 +70,7 @@
     "28": {
       "title": "Blender op specialized format and render-guard adapters",
       "scope": "ext_gltf_validate/ext_mesh_check validators and render_state/render_wait/render_reset/render_guard_install/render_guard_selftest integration with the live render pipeline and flag writer.",
-      "status": "pending"
+      "status": "delivered"
     },
     "29": {
       "title": "Blender op interactive GUI view operations",
@@ -2951,8 +2951,8 @@
       "op": "gltf_validate",
       "full_name": "gltf_validate",
       "owner_ticket": 28,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t28-ext-gltf-validate",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2966,15 +2966,15 @@
       "route": {
         "kind": "host-local"
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-host-local-ext-runtime"
     },
     {
       "family": "ext",
       "op": "ext_mesh_check",
       "full_name": "ext_mesh_check",
       "owner_ticket": 28,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t28-ext-ext-mesh-check",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": false,
@@ -2988,7 +2988,7 @@
       "route": {
         "kind": "host-local"
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-host-local-ext-runtime"
     },
     {
       "family": "face",
@@ -4645,8 +4645,8 @@
       "op": "render_state",
       "full_name": "render_state",
       "owner_ticket": 28,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t28-render-guard-render-state",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -4660,15 +4660,15 @@
       "route": {
         "kind": "host-local"
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-live-gui-render-guard"
     },
     {
       "family": "render_guard",
       "op": "render_wait",
       "full_name": "render_wait",
       "owner_ticket": 28,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t28-render-guard-render-wait",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -4682,15 +4682,15 @@
       "route": {
         "kind": "host-local"
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-live-gui-render-guard"
     },
     {
       "family": "render_guard",
       "op": "render_reset",
       "full_name": "render_reset",
       "owner_ticket": 28,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t28-render-guard-render-reset",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4704,15 +4704,15 @@
       "route": {
         "kind": "host-local"
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-live-gui-render-guard"
     },
     {
       "family": "render_guard",
       "op": "render_guard_install",
       "full_name": "render_guard_install",
       "owner_ticket": 28,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t28-render-guard-render-guard-install",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4726,15 +4726,15 @@
       "route": {
         "kind": "host-local"
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-live-gui-render-guard"
     },
     {
       "family": "render_guard",
       "op": "render_guard_selftest",
       "full_name": "render_guard_selftest",
       "owner_ticket": 28,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t28-render-guard-render-guard-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4748,7 +4748,7 @@
       "route": {
         "kind": "host-local"
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-live-gui-render-guard"
     },
     {
       "family": "vision",
@@ -6386,11 +6386,14 @@
     "ticket15_status": "incomplete at coverage level: 94 of its 97 mapped ops are delivered; the other three are upstream pure-Python refusals retained as pending",
     "delivered_fixture_origin": "92 delivered op responses captured from the real bundled runtime in Blender 4.5.4 LTS --background --factory-startup; shape_search is a deterministic local orchestration fixture; GUI-only sculpt_filter is a contract fixture from the reference success branch",
     "automated_transport": "scripted addon replays each declared response through blender_op plan handling; host orchestration, transport failures and platform bootstrap are additionally covered by deterministic unit tests",
-    "pending_behavior": "46 pending ops have no delivered claim or behavioral fixture: ticket 27 vision (8), ticket 28 ext validators/render_guard (7), ticket 29 interactive GUI view (4), ticket 30 motion (10), ticket 31 low-level JSON-boundary QC arrays (8), ticket 32 contract evidence/ledger (2), ticket 33 turntable MP4/gate delivery runtime blockers (2), ticket 34 montage help duplicate routing (1), ticket 35 assembly safe-repair clearance delta (1), plus surface_blend/surface_offset/surface_fit owned by ticket 15 (3).",
+    "pending_behavior": "31 pending ops have no delivered claim or behavioral fixture: ticket 29 interactive GUI view (4), ticket 30 motion (10), ticket 31 low-level JSON-boundary QC arrays (8), ticket 32 contract evidence/ledger (2), ticket 33 turntable MP4/gate delivery runtime blockers (2), ticket 34 montage help duplicate routing (1), ticket 35 assembly safe-repair clearance delta (1), plus surface_blend/surface_offset/surface_fit owned by ticket 15 (3).",
     "gui_only_residual": "sculpt_filter requires a real VIEW_3D context; headless background execution is not a supported capture path",
     "ticket16_status": "delivered scope: 95 fixture-backed operations are delivered; 43 residual ops are assigned to pending tickets 27-35 and are not claimed. Two observed candidate responses were deliberately excluded after review: assembly repair clearance mismatch (35) and unreachable montage help routing (34); only their observed defects are recorded, not delivered fixture data.",
     "ticket16_fixture_origin": "95 delivered ticket-16 op responses and their actual planned arguments were captured from the bundled dsh_blender_runtime in Blender 4.5.4 LTS --background --factory-startup on macOS; workspace-root absolute paths were normalized to relative workspace paths. Captures include real headless renders, PNG/GLB/FBX/OBJ artifacts, measured assembly classifications, policy refusals and runtime limitation responses. The t16-asm-repair and t16-help-montage observed responses are excluded from fixture data; only their observed defects are noted for tickets 35 and 34.",
     "ticket16_route_coverage": "dispatch routes cover audit/qc/pipe/assembly/eval/calib/visualreport/gate/animation/plan/contract; deliver aliases cover export.deliver; render routes cover render.qc_render subaliases; qc-render covers render.qc_render dispatch; montage direct invocation strictly validates alias/path/option types and returns normalized kwargs. asJob handoff applies only to qc_render_views or blockout_turntable and never claims job completion; qc_render_catalog with asJob remains catalog lookup rather than a render job.",
-    "gui_and_platform_boundaries": "Real interactive GUI addon execution, render.opengl evidence capture in background mode, and Linux/WSL2/native Windows runtime validation remain unverified. Headless captures do not establish GUI behavior."
+    "gui_and_platform_boundaries": "Ticket 28 verified one real macOS arm64 interactive GUI addon path for execute_code driven render-guard install/selftest/probe/mark/clear, BUSY_RENDER rejection of a real HTTP main-thread command while fresh, and separate host-local validator processes. The writer clear was scheduled inside Blender as a completion simulation, not a render-engine event. Real timed render events, and Linux/WSL2/native Windows runtime validation remain unverified. Earlier headless captures do not themselves establish GUI behavior.",
+    "ticket28_fixture_origin": "The seven ticket-28 fixtures are normalized responses from a real loopback Gateway on macOS arm64. gltf_validate and ext_mesh_check ran the real Node/Python validators in the ignored task-local runtime ext directory. The five render_guard fixtures came from a real GUI Blender 4.5.4 LTS process with the bundled addon attached; mark and clear were emitted by the bundled render.render_guard module and observed through Gateway /plan. To exercise the fixed 15-minute stale threshold without waiting, the real writer's marker was then aged by changing since and recomputing the matching since_iso; no test-only clock override was used and render_state reported it stale before reset. Absolute workspace prefixes and host executable locations were normalized; dynamic measured values and validator outputs are otherwise real.",
+    "ticket28_unverified": "See assets/blender/op-fixtures.json observed.ticket28_unverified for the concrete residual boundaries.",
+    "ticket28_session_cap_semantics": "The render_guard family's raw catalog requires_session:false and write_scope:\"none\" are reference inventory fields retained for parity. The policy-derived caps mark render_state and render_wait read-only, and render_reset, render_guard_install and render_guard_selftest as write:true. The Gateway requires an authorized ready GUI session for those writers; real HTTP receipts and deterministic integration tests exercise the rejections."
   }
 }
