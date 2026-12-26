@@ -37,8 +37,10 @@ function parameterSchema(parameters = {}) {
   return { type: 'object', properties, ...(required.length > 0 ? { required } : {}) }
 }
 import { ROLE_TITLES, ROLE_ORDER, PLANNER_ROLE } from "./redteam/store-core.mjs";
+import { ROLE_PROMPT_ROLES } from "./redteam/roles.mjs";
 import { EvidenceLedger, UnknownRegistry } from "./redteam/evidence-ledger.mjs";
 import { readFileSync } from "node:fs";
+import { createRedteamOrchestrator } from "./redteam/orchestrator.mjs";
 
 const defineTool = (tool) => tool;
 const text = (value) => [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }];
@@ -69,8 +71,12 @@ function compactAsset(asset) {
   };
 }
 
-function resolveEngagement(store, explicit) {
+function resolveEngagement(store, explicit, exec, orchestrator) {
   if (typeof explicit === "string" && explicit.length > 0) return explicit;
+  if (orchestrator && typeof orchestrator.resolveBoundEngagement === "function") {
+    const bound = orchestrator.resolveBoundEngagement(exec);
+    if (bound !== undefined) return bound;
+  }
   if (typeof store.activeEngagementId === "function") {
     const active = store.activeEngagementId();
     if (active !== undefined) return active;
@@ -94,9 +100,9 @@ function withStructuredErrors(tool) {
   const inner = tool.execute;
   if (typeof inner !== "function") return tool;
   return Object.assign({}, tool, {
-    async execute(args, exec) {
+    async execute(args, exec, signal, piContext) {
       try {
-        return await inner(args, exec);
+        return await inner(args, exec, signal, piContext);
       } catch (error) {
         const message = error && error.message ? error.message : String(error);
         const kind = /非法|invalid|required|不能为空|not found|不存在/i.test(message) ? "bad_input" : "failed";
@@ -115,6 +121,17 @@ function withStructuredErrors(tool) {
 
 export function createRedteamToolDefinitions(store, options = {}) {
   if (!store || typeof store.listEngagements !== "function") throw new Error("createRedteamToolDefinitions requires a RedteamStore");
+  const orchestrator = options.orchestrator ?? createRedteamOrchestrator({
+    store,
+    driver: options.driver ?? null,
+    env: options.env ?? process.env,
+    agentDir: options.agentDir ?? store.agentDir,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.connectImpl ? { connectImpl: options.connectImpl } : {}),
+    ...(options.skillRoot ? { skillRoot: options.skillRoot } : {}),
+    ...(options.skills ? { skills: options.skills } : {}),
+  });
+  const includePiTools = options.includePiTools ?? (options.driver !== undefined || options.orchestrator !== undefined);
   const rawTools = [];
   const ctx = { tools: { register(tool) { rawTools.push(withStructuredErrors(tool)); } } };
 
@@ -181,7 +198,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const asset = {
         ip: args.ip, state: args.state, primary_name: args.primary_name,
         provenance: args.provenance, tool: args.tool,
@@ -215,7 +232,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.importBundle(id, {
         edges: [{
           src_kind: args.src_kind, src_id: args.src_id,
@@ -245,7 +262,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const limit = Math.min(Number(args.limit) || 50, 200)
       const result = store.listAssets(id, {
         cidr: args.cidr, port: args.port, service: args.service,
@@ -268,7 +285,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const asset = store.getAsset(id, args.id)
       if (asset === undefined) return JSON.stringify({ ok: false, error: 'asset not found' })
       return JSON.stringify({ ok: true, asset }, null, 2)
@@ -281,7 +298,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     parameters: { engagement: { type: 'string' } },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       return JSON.stringify({ ok: true, engagement: id, stats: store.stats(id), segments: store.listSegments(id) }, null, 2)
     },
   }))
@@ -296,7 +313,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const maxNodes = Math.min(Number(args.maxNodes) || 300, 1000)
       const graph = store.graph(id, { cidr: args.cidr })
       if (graph.nodes.length > maxNodes) {
@@ -326,7 +343,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.updateAssetTest(id, { ...args, engagement: undefined })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -353,7 +370,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.addVuln(id, { ...args, engagement: undefined, agent: agentOf(args), found_by_agent: args.found_by_agent || args.agent || 'vuln-scan' })
       return JSON.stringify({ ok: true, engagement: id, ...result, stats: store.vulnStats(id) }, null, 2)
     },
@@ -374,7 +391,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.listVulns(id, { ...args, engagement: undefined, limit: Math.min(Number(args.limit) || 50, 200) })
       return JSON.stringify({ ok: true, engagement: id, total: result.total, items: result.items, stats: store.vulnStats(id) }, null, 2)
     },
@@ -395,7 +412,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.updateVuln(id, args.id, { status: args.status, severity: args.severity, evidence: args.evidence, confidence: args.confidence, gained: args.gained, title: args.title })
       return JSON.stringify({ ok: result.updated, engagement: id, ...result, stats: store.vulnStats(id) }, null, 2)
     },
@@ -422,7 +439,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.addCredential(id, { ...args, engagement: undefined, agent: agentOf(args) })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -448,7 +465,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.addShot(id, { ...args, engagement: undefined, agent: agentOf(args) })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -465,7 +482,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       return JSON.stringify({ ok: true, engagement: id, ...store.listShots(id, {
         point_code: args.point_code, hit_id: args.hit_id, asset_id: args.asset_id,
       }) }, null, 2)
@@ -481,7 +498,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const eng = resolveEngagement(store, args.engagement)
+      const eng = resolveEngagement(store, args.engagement, exec, orchestrator)
       return JSON.stringify({ ok: true, engagement: eng, ...store.deleteShot(eng, args.id) }, null, 2)
     },
   }))
@@ -496,7 +513,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       return JSON.stringify({ ok: true, engagement: id, items: store.listCredentials(id, { host: args.host, username: args.username }) }, null, 2)
     },
   }))
@@ -517,7 +534,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.addAccess(id, { ...args, engagement: undefined })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -532,7 +549,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       return JSON.stringify({ ok: true, engagement: id, items: store.listAccess(id, { host: args.host }) }, null, 2)
     },
   }))
@@ -543,7 +560,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     parameters: { engagement: { type: 'string' } },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const summary = store.sessionSummary(id)
       return JSON.stringify({
         ok: true, engagement: id, totals: summary.totals,
@@ -579,7 +596,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.addWebshell(id, { ...args, engagement: undefined, status: 'online', agent: agentOf(args) })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -595,7 +612,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       return JSON.stringify({ ok: true, engagement: id, items: store.listWebshells(id, args) }, null, 2)
     },
   }))
@@ -613,7 +630,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const eng = resolveEngagement(store, args.engagement)
+      const eng = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.updateWebshell(eng, args.id, args)
       return JSON.stringify({ ok: true, engagement: eng, ...result }, null, 2)
     },
@@ -639,7 +656,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.addTunnel(id, { ...args, engagement: undefined, status: 'active', agent: agentOf(args) })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -654,7 +671,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       return JSON.stringify({ ok: true, engagement: id, items: store.listTunnels(id, args) }, null, 2)
     },
   }))
@@ -675,7 +692,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const eng = resolveEngagement(store, args.engagement)
+      const eng = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.updateTunnel(eng, args.id, args)
       return JSON.stringify({ ok: true, engagement: eng, ...result }, null, 2)
     },
@@ -691,7 +708,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const maxNodes = Math.min(Number(args.maxNodes) || 400, 1500)
       const graph = store.attackGraph(id, { cidr: args.cidr })
       if (graph.nodes.length > maxNodes) {
@@ -720,7 +737,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.listWeb(id, { cidr: args.cidr, limit: args.limit })
       return JSON.stringify({
         ok: true, engagement: id, total: result.total,
@@ -740,7 +757,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     parameters: { engagement: { type: 'string' } },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       return JSON.stringify({ ok: true, engagement: id, items: store.domainIndex(id) }, null, 2)
     },
   }))
@@ -752,7 +769,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     parameters: { engagement: { type: 'string' } },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.listScorePoints(id, {})
       const groups = (result.ruleGroups || []).map((g) => ({
         category: g.name,
@@ -815,7 +832,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.addScoreHit(id, { ...args, engagement: undefined })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -836,7 +853,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.saveScorePoint(id, { ...args, engagement: undefined })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -856,7 +873,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.assessAsset(id, { ...args, engagement: undefined })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -881,7 +898,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.addHttpEvidence(id, { ...args, engagement: undefined })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -912,7 +929,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.addChainStep(id, { ...args, engagement: undefined, agent: agentOf(args), recorded_by: args.recorded_by || args.agent })
       const hints = []
       if (!args.tool) hints.push('这一步没写 `tool`（实际命令）：报告里"怎么做的"会变成空白，建议补一条步骤把命令写上。')
@@ -928,7 +945,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     parameters: { engagement: { type: 'string' } },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       return JSON.stringify({ ok: true, engagement: id, items: store.listChain(id) }, null, 2)
     },
   }))
@@ -951,7 +968,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.addAttackFile(id, { ...args, engagement: undefined })
       return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
     },
@@ -966,7 +983,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       if (args.target) return JSON.stringify({ ok: true, engagement: id, items: store.listAttackFiles(id, { target: args.target }) }, null, 2)
       return JSON.stringify({ ok: true, engagement: id, folders: store.attackFileTree(id) }, null, 2)
     },
@@ -981,7 +998,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.reportTargets(id, {})
       const picked = args.target ? result.targets.filter((t) => t.key === args.target || t.label === args.target) : result.targets
       return JSON.stringify({
@@ -997,7 +1014,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     parameters: { engagement: { type: 'string' } },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const chain = store.scoreChain(id)
       return JSON.stringify({
         ok: true, engagement: id,
@@ -1029,7 +1046,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const r = store.scoreReport(id, { limit: args.limit })
       if (args.markdown === false) {
         return JSON.stringify({ ok: true, engagement: id, summary: r.summary,
@@ -1046,7 +1063,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     parameters: { engagement: { type: 'string' } },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = store.report(id)
       return JSON.stringify({ ok: true, engagement: id, generated_at: result.generated_at, stats: result.stats, markdown: result.markdown }, null, 2)
     },
@@ -1079,7 +1096,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = ledgerOf(id).record({
         operation: args.operation,
         parameters: args.parameters ?? {},
@@ -1112,7 +1129,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = ledgerOf(id).verify({
         operation: args.operation,
         parameters: args.parameters ?? {},
@@ -1137,7 +1154,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = ledgerOf(id).upgrade({
         claimed_ev_id: args.claimed_ev_id,
         verified_result: args.verified_result,
@@ -1159,7 +1176,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const items = ledgerOf(id).list({
         operation: args.operation,
         confidence: args.confidence,
@@ -1177,7 +1194,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     parameters: { engagement: { type: 'string' } },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const count = ledgerOf(id).countUnresolvedClaims(id)
       return JSON.stringify({
         ok: true, engagement: id, unverified_count: count,
@@ -1199,7 +1216,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = unknownsOf(id).record({
         question: args.question,
         severity: args.severity ?? 'medium',
@@ -1224,7 +1241,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const result = unknownsOf(id).resolve(args.unk_id, args.disposition, args.resolution, agentOf(args))
       return JSON.stringify({ ok: result.ok, engagement: id, ...result }, null, 2)
     },
@@ -1241,7 +1258,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const items = unknownsOf(id).list({
         status: args.status ?? 'open',
         severity: args.severity,
@@ -1438,7 +1455,7 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
-      const id = resolveEngagement(store, args.engagement)
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
       const data = store.discoveryTimeline(id, { limit: args.limit })
       return JSON.stringify({
         ok: true, engagement: id,
@@ -1454,14 +1471,174 @@ export function createRedteamToolDefinitions(store, options = {}) {
     },
   }))
 
+  ctx.tools.register(defineTool({
+    name: 'redteam_engagement_open',
+    description: '打开或创建一次攻防演练靶标（按单位名称），并把**当前会话**绑定到该靶标（子智能体会自动继承）。后续所有资产工具默认作用于它。若靶标已存在则复用其资产库。写入的是本会话的绑定，不会改动其它会话正在用的靶标。',
+    parameters: {
+      target: { type: 'string', required: true, description: '靶标单位名称，例如「示例科技有限公司」' },
+      scope: { type: 'array', description: '授权范围 CIDR 列表（可选：用户没给就不用问，按公开可见资产面自主推进）', items: { type: 'string' } },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args, exec) {
+      return JSON.stringify(orchestrator.openEngagement(args, exec), null, 2)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'redteam_session_bind',
+    description: '把一个**已经存在**的靶标绑定到当前会话（多会话并行时用：每个会话绑自己的靶标，互不串写）。可用靶标 id 或单位名称，省略则列出可绑定的靶标。',
+    parameters: {
+      engagement: { type: 'string', description: '靶标 id 或单位名称；省略只列出候选' },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args, exec) {
+      return JSON.stringify(orchestrator.bindEngagement(args, exec), null, 2)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'redteam_session_info',
+    description: '查看**当前会话绑定的是哪个靶标**（会话 id、父会话、根会话、绑定链）。多会话同时开工时，先跑它确认自己没串到别人的靶标上。',
+    parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(_args, exec) {
+      return JSON.stringify(orchestrator.sessionInfo(exec), null, 2)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'redteam_preflight',
+    description: '【开工前必须跑一次】平台技能与资源自检：逐个检查红队技能的必需环境变量（如 FOFA 测绘的 FOFA_KEY）、本机工具与二进制（suo5 / fscan / gogo / frp / 冰蝎 / 哥斯拉 / nmap / nuclei…）、外部基础设施（反弹 Shell 用的 VPS）。返回 available/broken 清单与每个坏掉的技能"缺什么、怎么补"。**缺 key / 缺 VPS 时直接向用户要，或改用替代方案，不要假装能跑。**',
+    parameters: {
+      include: { type: 'string', description: '只检查这些技能（逗号分隔）；省略则检查全部红队技能' },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args) {
+      return JSON.stringify(orchestrator.preflight(args), null, 2)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'redteam_agent_slot',
+    description: '【主会话派活前后用】执行智能体的并发闸门：同一靶标**最多同时 3 个**在跑（可用 REDTEAM_MAX_AGENTS 配置）。action=status 看还剩几个名额与谁在跑；action=acquire 占一个名额（满了会直接拒绝，**不要重试硬塞**）；action=release 释放（子智能体结束时服务端也会自动释放）。',
+    parameters: {
+      action: { type: 'string', required: true, enum: ['status', 'acquire', 'release'], description: 'status 查看 / acquire 占用 / release 释放' },
+      label: { type: 'string', description: 'acquire 时的任务标签，例如「信息收集：主域与 C 段」' },
+      key: { type: 'string', description: 'release 时指定要释放的键（省略则释放最早的一个预留）' },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args, exec) {
+      return JSON.stringify(orchestrator.slotAction(args, exec), null, 2)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'redteam_role_prompt',
+    description: '取出某个红队角色当前生效的系统提示词，只供查看。role 可取 plan（主会话指挥）、recon、assess、vuln-scan、exploit、internal；派活时不要把全文抄进任务，在子会话 prompt 第一行写 redteamRole: <code>，执行角色稿会进入子会话系统提示词。',
+    parameters: {
+      engagement: { type: 'string' },
+      role: { type: 'string', required: true, enum: [...ROLE_PROMPT_ROLES] },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args, exec) {
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
+      const prompt = orchestrator.readRolePrompt(id, args.role)
+      return JSON.stringify({
+        ok: true, engagement: id, role: prompt.role, title: prompt.title,
+        updated_at: prompt.updated_at, prompt: prompt.content, is_default: prompt.is_default,
+      }, null, 2)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'redteam_roles',
+    description: '列出全部六个红队角色及其职责标题：plan（主会话指挥）、recon（信息收集）、assess（资产梳理）、vuln-scan（漏洞发现）、exploit（漏洞利用）、internal（内网渗透）。',
+    parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute() {
+      return JSON.stringify({ ok: true, roles: Object.entries(ROLE_TITLES).map(([role, title]) => ({ role, title })) }, null, 2)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'redteam_role_prompt_reset',
+    description: '把角色系统提示词恢复为内置默认（新版模板）。role 可取 plan、recon、assess、vuln-scan、exploit、internal；省略 role 则全部六个角色重置。',
+    parameters: {
+      engagement: { type: 'string' },
+      role: { type: 'string', enum: [...ROLE_PROMPT_ROLES] },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args, exec) {
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
+      return JSON.stringify({ ok: true, engagement: id, ...orchestrator.resetRolePrompts(id, args.role) }, null, 2)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'redteam_session_check',
+    description: '实测本靶标全部 WebShell 与隧道的连通性（由 host 侧真实发起 HTTP / TCP 连接），并把在线/离线状态回写数据库。读取全部记录不截断；开工前和长时间任务后各跑一次。',
+    parameters: {
+      engagement: { type: 'string' },
+      timeoutMs: { type: 'number', description: '单次探测超时，默认 6000ms' },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args, exec) {
+      const id = resolveEngagement(store, args.engagement, exec, orchestrator)
+      const result = await orchestrator.probeSessions(id, { timeoutMs: args.timeoutMs })
+      return JSON.stringify({ ok: true, engagement: id, ...result }, null, 2)
+    },
+  }))
+
+  if (includePiTools) {
+    ctx.tools.register(defineTool({
+      name: 'redteam_delegate',
+      description: '【pi 原生委派】仅指挥官根会话可调用：把一个自包含任务派给真正的 pi 子会话（新的会话文件，继承同一 home、权限 hook、sandbox 与当前靶标绑定）。role 只能是 recon / assess / vuln-scan / exploit / internal；执行角色是叶子，禁止再委派。同一靶标最多 3 个并发子会话，完成/中止/报错自动释放槽位。返回子会话最终文本报告、child_id 与会话文件。',
+      parameters: {
+        role: { type: 'string', required: true, enum: [...ROLE_ORDER], description: '执行角色 code；不能派发 plan' },
+        task: { type: 'string', required: true, description: '自包含任务：授权范围、已知资产/入口、已测清单、期望产出与落库要求；并说明对方是叶子节点不得委派' },
+        slot: { type: 'string', description: '可选：先前 redteam_agent_slot acquire 得到的具体预留 key；省略时优先消费本靶标最早预留，否则自动占位' },
+      },
+      output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+      async execute(args, exec, signal, piContext) {
+        return JSON.stringify(await orchestrator.delegate(args, { exec, signal, piContext }), null, 2)
+      },
+    }))
+    ctx.tools.register(defineTool({
+      name: 'redteam_children',
+      description: '【pi 原生查询】查看当前靶标的执行子会话：正在运行的子会话、槽位占用与最近完成/失败/中止的历史输出。只返回编排层记录，不读取或改写其它靶标的子会话。',
+      parameters: {
+        status: { type: 'string', enum: ['starting', 'running', 'completed', 'failed', 'aborted'], description: '只看某一种已结束状态的历史' },
+        limit: { type: 'number', description: '历史条数上限，默认 20，最大 100' },
+      },
+      output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+      async execute(args, exec) {
+        return JSON.stringify(orchestrator.childrenStatus(args, exec), null, 2)
+      },
+    }))
+  }
+
   return rawTools.map((rawTool) => ({
     name: rawTool.name,
     label: rawTool.name,
     description: rawTool.description,
     parameters: parameterSchema(rawTool.parameters),
     async execute(toolCallId, params, signal, onUpdate, piContext) {
-      const exec = typeof options.resolveExec === "function" ? await options.resolveExec({ toolCallId, params, signal, onUpdate, piContext }) : {};
-      const value = await rawTool.execute(params || {}, exec);
+      const resolvedExec = typeof options.resolveExec === "function" ? await options.resolveExec({ toolCallId, params, signal, onUpdate, piContext }) : {};
+      const exec = Object.assign({}, resolvedExec);
+      if (piContext && typeof piContext === "object" && !exec.agent?.session?.id && !exec.session?.id) {
+        const manager = piContext.sessionManager;
+        const id = manager?.getSessionId?.() ?? piContext.sessionId;
+        if (id !== undefined && id !== null && String(id) !== "") {
+          const header = manager?.getHeader?.() ?? {};
+          const sessionFile = manager?.getSessionFile?.();
+          const existingAgent = exec.agent && typeof exec.agent === "object" ? exec.agent : {};
+          exec.agent = { ...existingAgent, session: { id: String(id), header, ...(sessionFile ? { sessionFile } : {}) } };
+        }
+        if (exec.cwd === undefined && typeof piContext.cwd === "string") exec.cwd = piContext.cwd;
+        if (!exec.model && !exec.modelRef && piContext.model && typeof piContext.model === "object") exec.model = piContext.model;
+      }
+      if (signal !== undefined && exec.signal === undefined) exec.signal = signal;
+      const value = await rawTool.execute(params || {}, exec, signal, piContext);
       const output = typeof value === "string" ? value : JSON.stringify(value, null, 2);
       let details;
       try { details = JSON.parse(output); } catch { details = { text: output }; }
@@ -1483,6 +1660,12 @@ export function registerRedteamTools(pi, store, options = {}) {
   const definitions = createRedteamToolDefinitions(store, options);
   for (const definition of definitions) pi.registerTool(definition);
   return definitions.map((definition) => definition.name);
+}
+
+export const PI_REDTEAM_TOOL_NAMES = Object.freeze(["redteam_delegate", "redteam_children"]);
+
+export function createRedteamDelegationTools(store, options = {}) {
+  return createRedteamToolDefinitions(store, { ...options, includePiTools: true }).filter((tool) => PI_REDTEAM_TOOL_NAMES.includes(tool.name));
 }
 
 export const REDTEAM_TOOL_CATALOG = JSON.parse(readFileSync(new URL("./redteam/catalog.json", import.meta.url), "utf8"));

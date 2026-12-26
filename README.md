@@ -88,9 +88,9 @@ assets/purge-skills.mjs  personal skill library: bounded folder/ZIP/TAR/TGZ vali
 assets/purge-commands.mjs  /purge command controller, preset and other formatters, purge_backups tool and interactive TUI prompt/preset/rule/skill/backup bridges
 assets/purge/LICENSE, assets/purge/NOTICE.md  MIT attribution for adapted reference policy, persona, retry and import-validation approaches
 assets/redteam-store.mjs  private home-local SQLite RedteamStore plus the evidence-ledger exports
-assets/redteam-tools.mjs  pi tool adapter for the implemented data/query/report tools; not mounted by the launcher
-assets/redteam/catalog.json  authoritative 64-tool name/schema/semantics coverage manifest: 55 implemented, 9 pending ticket 23
-assets/redteam/*.mjs  adapted schema, asset/vulnerability/session/PoC/scoring/report semantics, evidence ledger and OS-trash seam
+assets/redteam-tools.mjs  pi tool adapter for all 64 redteam tools plus optional pi-native delegation/query tools; not mounted by the launcher
+assets/redteam/catalog.json  authoritative 64-tool name/schema/semantics coverage manifest: 64 implemented, 0 pending
+assets/redteam/*.mjs  adapted store semantics, role prompts and defaults, preflight, session probe, RPC child driver and orchestrator
 assets/redteam/LICENSE, UPSTREAM-LICENSE, DISCLOSURE, NOTICE.md  retained MIT and dual-use notices with provenance
 assets/pi-blender.ts   thin pi extension entry mounted only in the pi-blender home
 assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, WebSocket and Gateway
@@ -459,9 +459,9 @@ unrestricted persona presets driven by `/purge preset`. `unrestricted` is a
 pi-native prompt persona only: it adds no tools, changes no host files and never
 overrides pi-permission deny/ask, plan approval, pi-sandbox workspace-write or OS
 permissions. It is not redteam mode; this extension neither mounts redteam tools nor
-opens a redteam store. The separate data layer below is a library only until tickets
-23 and 24 supply orchestration and explicit mode activation; commander roles, preflight
-and the full 64-tool experience are not yet available. The reference installer,
+opens a redteam store. The separate data and orchestration libraries below are not
+mounted by the launcher; ticket 24 still owns explicit mode activation, bundled skills
+and the complete mode experience. The reference installer,
 self-update, host patch, anchor and
 `dsh-go` surfaces and any Web panel are outside this pi-native slice.
 
@@ -785,25 +785,97 @@ HTTP replay evidence, credentials, accesses, WebShell/tunnel records, shot captu
 attack files and chain steps, scoring points/hits/chains, PoC full-text entries and
 reuse counters, target/legacy reports, score-repro reports, and the evidence and residual
 unknown ledgers. `assets/redteam/catalog.json` is the coverage authority: 64 reference
-names and schemas in source order, `coverage: implemented` for 55 data/query/report tools
-and `pending` ticket 23 for `redteam_engagement_open`, `redteam_session_bind`,
-`redteam_session_info`, `redteam_preflight`, `redteam_agent_slot`, `redteam_role_prompt`,
-`redteam_roles`, `redteam_role_prompt_reset` and `redteam_session_check`.
+names and schemas in source order and `coverage: implemented` for all 64 tools.
 `createRedteamToolDefinitions(store)` (also exported as `createRedteamTools`) and
-`registerRedteamTools(pi, store)` expose only those 55 implemented definitions. Their
+`registerRedteamTools(pi, store)` expose those 64 definitions. Their
 manifest schemas and semantics match the runtime definitions; reference JSON is wrapped
 as pi text/details results with structured failures as `details.ok === false` plus
 `isError: true`. An omitted `engagement` resolves to the store's active engagement, the
 sole engagement when unambiguous, or a structured error. Per-target reports include their
 markdown body, and PoC search can filter configured local templates by query and category.
 
-This is not complete redteam parity. Ticket 23 owns the pi child-session driver, role
-prompts/default prompt payloads or writers, slots, preflight, session binding and the remaining nine
-tools; ticket 24 owns the opt-in mode, skills and complete 64-tool activation. Ticket 25's
-platform matrix and ticket 26's adversarial security review are also still open. The
-evidence here is synthetic SQLite/fixture coverage on macOS with no live target network,
-no real engagement or credential, and no claim about those other platforms or the full
-suite. Retained attribution and dual-use terms are in `assets/redteam/NOTICE.md`.
+`assets/redteam/orchestrator.mjs` exports `RedteamOrchestrator` and
+`createRedteamOrchestrator`. It adds the nine process tools to the same definitions:
+`redteam_engagement_open` and `redteam_session_bind` bind only the calling root session
+(or bind an existing target); `redteam_session_info` reports lineage; bindings are
+inherited by child sessions through pi's `parentSession` header, session-file aliases or
+recorded parent ids. A leaf child cannot open or rebind a target: those calls fail with
+`REDTEAM_LEAF_ONLY` before changing storage. A different root cannot silently inherit or
+write into a target already bound to another session. `redteam_role_prompt`, `redteam_roles`
+and `redteam_role_prompt_reset` read, customize or reset the six built-in role prompts
+(`plan` plus the five execution roles) under the engagement's private `agents/` directory;
+both role-prompt tool schemas accept all six codes, while delegation accepts only the five
+execution codes. `redteam_agent_slot` reserves or releases per-target slots; `delegate`
+holds the fifth built-in `plan` boundary in prompt text and refuses `plan` as a child role.
+`redteam_preflight` checks only home-local skills and resources under the owning redteam
+home, reports missing paths including tools incompatible with the current platform or
+architecture, and never returns environment values. `redteam_session_check` probes every
+recorded WebShell and tunnel and writes back status; tests inject the HTTP and TCP
+primitives so they run offline.
+
+Orchestrator bindings, parent links, reservations and running children are coordinated in
+a private (`0600`) SQLite ledger at `<redteam-root>/orchestration.db`, not in process-local
+maps. Transactions bound one target across orchestrator instances and separate processes
+that share the same home on one host; a binding made in one is inherited or refused
+consistently in the other. An unbound root claiming the global active target does the
+bound recheck, holder check and root-binding write in one `BEGIN IMMEDIATE` transaction,
+so concurrent roots cannot both claim it. On POSIX the RPC driver starts a detached Node
+supervisor as the direct child (`handle.pid`); the supervisor writes its own PID into the
+ledger and confirms that update changed its reserved row before launching the real `pi`
+process in that same process group. If registration cannot be published, it exits without
+starting pi. It therefore self-registers even if the orchestrator is killed before the
+handle is published. The driver signals the whole group: after the SIGTERM grace it sends
+SIGKILL and waits for the group to disappear even if the supervisor leader already exited
+while a descendant ignored SIGTERM. When slots or children are inspected, a
+dead owner's stale reservation is pruned, but an active child row is retained while its
+recorded supervisor PID or any member of that recorded POSIX process group is alive, and
+removed after the group exits even if its leader died first. A fresh row whose
+owner died before any self-registration is held for a 15-second registration grace,
+then pruned conservatively. An orphan child cannot escape capacity accounting on the
+verified POSIX host.
+Coordination is home-local, not a distributed lock across machines sharing a network
+filesystem. Completed/failed/aborted child history remains orchestrator-instance-local
+and bounded; `redteam_children` merges shared live running records for the current target
+with that local history.
+
+`assets/redteam/rpc-child-driver.mjs` is the pi-owned child driver. On POSIX its direct
+child is the small detached `assets/redteam/child-bootstrap.mjs` supervisor, which
+confirms its PID registration in the orchestration ledger before spawning the real
+`pi --mode rpc` process in the same process group; failed registration exits without
+starting pi, and termination targets the whole group through bounded escalation and
+exit waiting. The child uses
+the same `agentDir` and an explicit extension list containing the
+installed `00-pi-permission.ts` and `20-pi-sandbox.ts` hooks, writes a private native
+session header with `parentSession`, and passes the selected role draft through pi's
+`--append-system-prompt` file argument. It consumes RPC JSONL itself, returns the final
+assistant text on `agent_settled`, propagates prompt/model/early-exit failures and sends
+RPC `abort` with bounded process termination on cancellation. An ignored SIGTERM escalates
+to SIGKILL, and completion/abort settlement waits for the child process to exit. No
+third-party subagent runtime is used. The extension code itself is not OS-fenced; custom redteam tools keep
+state inside the owning home and model shell/file work remains under the loaded sandbox
+and permission extensions.
+
+Passing a `driver` or `orchestrator` to the factory also exposes the optional pi-native
+`redteam_delegate` and `redteam_children` tools (also available through
+`createRedteamDelegationTools`); `env`/`fetchImpl`/`connectImpl`/`skillRoot`/`skills`
+configure orchestration. The default plain-store factory keeps the reference 64-tool
+surface. A root may delegate only
+`recon`, `assess`, `vuln-scan`, `exploit` or `internal`; each child is a leaf and is
+refused if it attempts to delegate. Limits are per target, default 3, configurable from
+1 to 10 with `REDTEAM_MAX_AGENTS` or `maxAgents`. A child receives a self-contained task,
+the target binding and the current role draft; completion, failure and abort release its
+slot only after the child settles, and record bounded local history. Tests use an injected
+fake driver for these boundaries,
+and a separate real offline smoke runs an isolated real pi RPC child against a loopback
+synthetic OpenAI-compatible server only. That smoke verifies the appended role reaches
+the model request, a configured permission deny returns its rule-specific message, and
+the sandbox-replaced `bash` schema (with `sandbox_permissions`/`justification`) is active.
+
+This is not complete redteam parity. Ticket 24 still owns the opt-in mode, bundled skills
+and complete mode activation; ticket 25's platform matrix and ticket 26's adversarial
+security review are also still open. The evidence is synthetic offline coverage on macOS
+with no live target network or real engagement/credential. Retained attribution and
+dual-use terms are in `assets/redteam/NOTICE.md`.
 
 ## Blender host on pi
 

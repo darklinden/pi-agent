@@ -91,7 +91,7 @@ const EXPECTED_NAMES = [
 	"redteam_asset_timeline",
 ];
 
-const PENDING_NAMES = [
+const PROCESS_NAMES = [
 	"redteam_engagement_open",
 	"redteam_session_bind",
 	"redteam_session_info",
@@ -130,18 +130,20 @@ function resultOf(toolResult) {
 	return JSON.parse(toolResult.content[0].text);
 }
 
-test("catalog keeps every reference tool name and marks the nine ticket-23 tools pending", () => {
+test("catalog keeps every reference tool name and marks all sixty-four implemented", () => {
 	assert.deepEqual(REDTEAM_TOOL_NAMES, EXPECTED_NAMES);
 	assert.equal(new Set(REDTEAM_TOOL_NAMES).size, 64);
 	assert.equal(REDTEAM_TOOL_CATALOG.total, 64);
 	assert.deepEqual(REDTEAM_TOOL_CATALOG.tools.map((tool) => tool.name), EXPECTED_NAMES);
 	const pending = REDTEAM_TOOL_CATALOG.tools.filter((tool) => tool.coverage === "pending");
-	assert.deepEqual(pending.map((tool) => tool.name), PENDING_NAMES);
-	assert.equal(pending.length, 9);
-	assert.equal(pending.every((tool) => tool.ticket === 23), true);
+	assert.deepEqual(pending, []);
+	assert.equal(REDTEAM_TOOL_CATALOG.implemented, 64);
+	assert.equal(REDTEAM_TOOL_CATALOG.pending, 0);
 	const implemented = REDTEAM_TOOL_CATALOG.tools.filter((tool) => tool.coverage === "implemented");
-	assert.equal(implemented.length, 55);
-	assert.equal(implemented.every((tool) => tool.ticket === 22), true);
+	assert.equal(implemented.length, 64);
+	assert.equal(implemented.filter((tool) => tool.ticket === 22).length, 55);
+	assert.equal(implemented.filter((tool) => tool.ticket === 23).length, 9);
+	assert.deepEqual(implemented.filter((tool) => tool.ticket === 23).map((tool) => tool.name), PROCESS_NAMES);
 });
 
 test("catalog names and count match the pinned reference source when it is present", {
@@ -196,15 +198,12 @@ test("implemented manifest schemas and semantics match the definitions exposed t
 	}
 });
 
-test("pi factory registers only implemented tools and wraps reference results as pi tool results", async (t) => {
+test("pi factory registers all implemented tools and wraps reference results as pi tool results", async (t) => {
 	const { store } = fixture(t, "factory");
 	const id = store.openEngagement("Synthetic Tool Fixture", ["10.23.0.0/24"]).id;
 	const definitions = createRedteamToolDefinitions(store);
-	assert.equal(definitions.length, 55);
-	assert.deepEqual(
-		definitions.map((tool) => tool.name),
-		EXPECTED_NAMES.filter((name) => !PENDING_NAMES.includes(name)),
-	);
+	assert.equal(definitions.length, 64);
+	assert.deepEqual(definitions.map((tool) => tool.name).sort(), [...EXPECTED_NAMES].sort());
 	for (const tool of definitions) {
 		assert.equal(typeof tool.execute, "function");
 		assert.equal(tool.parameters.type, "object");
@@ -213,7 +212,7 @@ test("pi factory registers only implemented tools and wraps reference results as
 	const pi = { registerTool(tool) { this.registered.push(tool); }, registered: [] };
 	const registered = registerRedteamTools(pi, store);
 	assert.deepEqual(registered, definitions.map((tool) => tool.name));
-	assert.equal(pi.registered.length, 55);
+	assert.equal(pi.registered.length, 64);
 	const tools = new Map(registered.map((name) => [name, pi.registered.find((tool) => tool.name === name)]));
 	const added = await tools.get("redteam_asset_add").execute(
 		"synthetic-call-1",
