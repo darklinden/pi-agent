@@ -27,8 +27,8 @@
     "families": 36,
     "ops": 239,
     "unique_op_names": 238,
-    "delivered": 4,
-    "pending": 235,
+    "delivered": 98,
+    "pending": 141,
     "by_owner_ticket": {
       "14": 4,
       "15": 97,
@@ -45,7 +45,7 @@
     },
     "15": {
       "title": "Blender op families for modeling, measurement and parametric surfaces",
-      "status": "pending",
+      "status": "incomplete",
       "scope": "Primitive and mesh modeling, image/geometry measurement, material/generator and parametric surfaces."
     },
     "16": {
@@ -422,8 +422,8 @@
       "op": "scan",
       "full_name": "sculpt_scan",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sculpt-scan",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -440,15 +440,15 @@
         "sub_op": "scan",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "sculpt",
       "op": "setup",
       "full_name": "sculpt_setup",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sculpt-setup",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -465,15 +465,15 @@
         "sub_op": "setup",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "sculpt",
       "op": "apply",
       "full_name": "sculpt_apply",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sculpt-apply",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -490,15 +490,15 @@
         "sub_op": "apply",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "sculpt",
       "op": "filter",
       "full_name": "sculpt_filter",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sculpt-filter",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -515,15 +515,15 @@
         "sub_op": "filter",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "contract-fixture-gui-only"
     },
     {
       "family": "sculpt",
       "op": "mask",
       "full_name": "sculpt_mask",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sculpt-mask",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -540,15 +540,15 @@
         "sub_op": "mask",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "sculpt",
       "op": "remesh",
       "full_name": "sculpt_remesh",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sculpt-remesh",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -565,15 +565,15 @@
         "sub_op": "remesh",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "sculpt",
       "op": "selftest",
       "full_name": "sculpt_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sculpt-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -590,15 +590,15 @@
         "sub_op": "selftest",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "sculpt",
       "op": "help",
       "full_name": "sculpt_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sculpt-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -615,7 +615,7 @@
         "sub_op": "help",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "fix",
@@ -722,8 +722,8 @@
       "op": "stats",
       "full_name": "uv_stats",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-uv-stats",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -740,15 +740,15 @@
         "sub_op": "stats",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "uv",
       "op": "smart_project",
       "full_name": "uv_smart_project",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-uv-smart-project",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -765,15 +765,15 @@
         "sub_op": "smart_project",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "uv",
       "op": "unwrap",
       "full_name": "uv_unwrap",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-uv-unwrap",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -790,15 +790,15 @@
         "sub_op": "unwrap",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "uv",
       "op": "project",
       "full_name": "uv_project",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-uv-project",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -815,15 +815,15 @@
         "sub_op": "project",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "uv",
       "op": "pack",
       "full_name": "uv_pack",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-uv-pack",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -840,15 +840,15 @@
         "sub_op": "pack",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "uv",
       "op": "selftest",
       "full_name": "uv_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-uv-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -865,15 +865,15 @@
         "sub_op": "selftest",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "uv",
       "op": "help",
       "full_name": "uv_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-uv-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -890,15 +890,15 @@
         "sub_op": "help",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "print",
       "op": "walls",
       "full_name": "print_walls",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-print-walls",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -915,15 +915,15 @@
         "sub_op": "walls",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "print",
       "op": "overhang",
       "full_name": "print_overhang",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-print-overhang",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -940,15 +940,15 @@
         "sub_op": "overhang",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "print",
       "op": "report",
       "full_name": "print_report",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-print-report",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -965,15 +965,15 @@
         "sub_op": "report",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "print",
       "op": "selftest",
       "full_name": "print_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-print-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -990,15 +990,15 @@
         "sub_op": "selftest",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "print",
       "op": "help",
       "full_name": "print_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-print-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -1015,15 +1015,15 @@
         "sub_op": "help",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "sweep",
       "op": "analyze",
       "full_name": "sweep_analyze",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sweep-analyze",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -1040,15 +1040,15 @@
         "sub_op": "analyze",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "sweep",
       "op": "build",
       "full_name": "sweep_build",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sweep-build",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -1065,15 +1065,15 @@
         "sub_op": "build",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "sweep",
       "op": "selftest",
       "full_name": "sweep_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sweep-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -1090,15 +1090,15 @@
         "sub_op": "selftest",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "sweep",
       "op": "help",
       "full_name": "sweep_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-sweep-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -1115,7 +1115,7 @@
         "sub_op": "help",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "audit",
@@ -2119,8 +2119,8 @@
       "op": "draft",
       "full_name": "shape_draft",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-draft",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2137,15 +2137,15 @@
         "sub_op": "draft",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shape",
       "op": "draft_check",
       "full_name": "shape_draft_check",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-draft-check",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2162,15 +2162,15 @@
         "sub_op": "draft_check",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shape",
       "op": "plan",
       "full_name": "shape_plan",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-plan",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2187,15 +2187,15 @@
         "sub_op": "plan",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shape",
       "op": "sections",
       "full_name": "shape_sections",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-sections",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2212,15 +2212,15 @@
         "sub_op": "sections",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shape",
       "op": "loft",
       "full_name": "shape_loft",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-loft",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2237,15 +2237,15 @@
         "sub_op": "loft",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shape",
       "op": "fit",
       "full_name": "shape_fit",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-fit",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2262,15 +2262,15 @@
         "sub_op": "fit",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shape",
       "op": "search",
       "full_name": "shape_search",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-search",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2284,15 +2284,15 @@
       "route": {
         "kind": "host-orchestration"
       },
-      "delivered_evidence": null
+      "delivered_evidence": "orchestrated-transport-fixture"
     },
     {
       "family": "shape",
       "op": "regions",
       "full_name": "shape_regions",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-regions",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2309,15 +2309,15 @@
         "sub_op": "regions",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shape",
       "op": "panels",
       "full_name": "shape_panels",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-panels",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2334,15 +2334,15 @@
         "sub_op": "panels",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shape",
       "op": "revolve",
       "full_name": "shape_revolve",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-revolve",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2359,15 +2359,15 @@
         "sub_op": "revolve",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shape",
       "op": "selftest",
       "full_name": "shape_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2384,15 +2384,15 @@
         "sub_op": "selftest",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shape",
       "op": "help",
       "full_name": "shape_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shape-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2409,15 +2409,15 @@
         "sub_op": "help",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "vehicle",
       "op": "spec",
       "full_name": "vehicle_spec",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-vehicle-spec",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2434,15 +2434,15 @@
         "sub_op": "spec",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "vehicle",
       "op": "package",
       "full_name": "vehicle_package",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-vehicle-package",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2459,15 +2459,15 @@
         "sub_op": "package",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "vehicle",
       "op": "sections",
       "full_name": "vehicle_sections",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-vehicle-sections",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2484,15 +2484,15 @@
         "sub_op": "sections",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "vehicle",
       "op": "loft",
       "full_name": "vehicle_loft",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-vehicle-loft",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2509,15 +2509,15 @@
         "sub_op": "loft",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "vehicle",
       "op": "panels",
       "full_name": "vehicle_panels",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-vehicle-panels",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2534,15 +2534,15 @@
         "sub_op": "panels",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "vehicle",
       "op": "regions",
       "full_name": "vehicle_regions",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-vehicle-regions",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2559,15 +2559,15 @@
         "sub_op": "regions",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "vehicle",
       "op": "fit",
       "full_name": "vehicle_fit",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-vehicle-fit",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2584,15 +2584,15 @@
         "sub_op": "fit",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "vehicle",
       "op": "base",
       "full_name": "vehicle_base",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-vehicle-base",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2609,15 +2609,15 @@
         "sub_op": "base",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "vehicle",
       "op": "selftest",
       "full_name": "vehicle_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-vehicle-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2634,15 +2634,15 @@
         "sub_op": "selftest",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "vehicle",
       "op": "help",
       "full_name": "vehicle_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-vehicle-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2659,15 +2659,15 @@
         "sub_op": "help",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "clearance",
       "op": "check",
       "full_name": "clear_check",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-clear-check",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2684,15 +2684,15 @@
         "sub_op": "check",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "clearance",
       "op": "selftest",
       "full_name": "clear_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-clear-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2709,15 +2709,15 @@
         "sub_op": "selftest",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "clearance",
       "op": "help",
       "full_name": "clear_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-clear-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2734,15 +2734,15 @@
         "sub_op": "help",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "human",
       "op": "base",
       "full_name": "human_base",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-human-base",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2759,15 +2759,15 @@
         "sub_op": "base",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "human",
       "op": "measure",
       "full_name": "human_measure",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-human-measure",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2784,15 +2784,15 @@
         "sub_op": "measure",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "human",
       "op": "spec",
       "full_name": "human_spec",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-human-spec",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2809,15 +2809,15 @@
         "sub_op": "spec",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "human",
       "op": "head",
       "full_name": "human_head",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-human-head",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2834,15 +2834,15 @@
         "sub_op": "head",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "human",
       "op": "selftest",
       "full_name": "human_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-human-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2859,15 +2859,15 @@
         "sub_op": "selftest",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "human",
       "op": "help",
       "full_name": "human_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-human-help",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -2884,7 +2884,7 @@
         "sub_op": "help",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "ext",
@@ -2935,8 +2935,8 @@
       "op": "ratios",
       "full_name": "face_ratios",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-face-ratios",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2953,15 +2953,15 @@
         "sub_op": "ratios",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "face",
       "op": "compare",
       "full_name": "face_compare",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-face-compare",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -2978,15 +2978,15 @@
         "sub_op": "compare",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "face",
       "op": "selftest",
       "full_name": "face_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-face-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -3003,15 +3003,15 @@
         "sub_op": "selftest",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "face",
       "op": "help",
       "full_name": "face_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-face-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -3028,15 +3028,15 @@
         "sub_op": "help",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "scan",
       "full_name": "img_scan",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-scan",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -3053,15 +3053,15 @@
         "sub_op": "scan",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "rectify",
       "full_name": "img_rectify",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-rectify",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -3078,15 +3078,15 @@
         "sub_op": "rectify",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "crop",
       "full_name": "img_crop",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-crop",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -3103,15 +3103,15 @@
         "sub_op": "crop",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "annotate",
       "full_name": "img_annotate",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-annotate",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -3128,15 +3128,15 @@
         "sub_op": "annotate",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "diff",
       "full_name": "img_diff",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-diff",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -3153,15 +3153,15 @@
         "sub_op": "diff",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "digest",
       "full_name": "img_digest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-digest",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -3178,15 +3178,15 @@
         "sub_op": "digest",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "probe",
       "full_name": "img_probe",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-probe",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -3203,15 +3203,15 @@
         "sub_op": "probe",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "measure",
       "full_name": "img_measure",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-measure",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -3228,15 +3228,15 @@
         "sub_op": "measure",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "calib",
       "full_name": "img_calib",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-calib",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -3253,15 +3253,15 @@
         "sub_op": "calib",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "selftest",
       "full_name": "img_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -3278,15 +3278,15 @@
         "sub_op": "selftest",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "img",
       "op": "help",
       "full_name": "img_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-img-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -3303,7 +3303,7 @@
         "sub_op": "help",
         "timeout_ms": 300000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "assembly",
@@ -3910,8 +3910,8 @@
       "op": "solve",
       "full_name": "shapesolve_solve",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shapesolve-solve",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -3928,15 +3928,15 @@
         "sub_op": "solve",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shapesolve",
       "op": "selftest",
       "full_name": "shapesolve_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shapesolve-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -3953,15 +3953,15 @@
         "sub_op": "selftest",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "shapesolve",
       "op": "help",
       "full_name": "shapesolve_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-shapesolve-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -3978,15 +3978,15 @@
         "sub_op": "help",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "surface",
       "op": "loft",
       "full_name": "surface_loft",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-surface-loft",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4003,15 +4003,15 @@
         "sub_op": "loft",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "surface",
       "op": "sweep",
       "full_name": "surface_sweep",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-surface-sweep",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4028,15 +4028,15 @@
         "sub_op": "sweep",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "surface",
       "op": "patch",
       "full_name": "surface_patch",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-surface-patch",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4053,15 +4053,15 @@
         "sub_op": "patch",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "surface",
       "op": "tessellate",
       "full_name": "surface_tessellate",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-surface-tessellate",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4078,15 +4078,15 @@
         "sub_op": "tessellate",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "surface",
       "op": "validate",
       "full_name": "surface_validate",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-surface-validate",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4103,15 +4103,15 @@
         "sub_op": "validate",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "surface",
       "op": "export",
       "full_name": "surface_export",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-surface-export",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4128,7 +4128,7 @@
         "sub_op": "export",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "surface",
@@ -4210,8 +4210,8 @@
       "op": "selftest",
       "full_name": "surface_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-surface-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4228,15 +4228,15 @@
         "sub_op": "selftest",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "surface",
       "op": "help",
       "full_name": "surface_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-surface-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -4253,7 +4253,7 @@
         "sub_op": "help",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "gate",
@@ -4435,8 +4435,8 @@
       "op": "scan",
       "full_name": "material_scan",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-material-scan",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -4453,15 +4453,15 @@
         "sub_op": "scan",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "material",
       "op": "build",
       "full_name": "material_build",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-material-build",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4478,15 +4478,15 @@
         "sub_op": "build",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "material",
       "op": "apply",
       "full_name": "material_apply",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-material-apply",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4503,15 +4503,15 @@
         "sub_op": "apply",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "material",
       "op": "bake",
       "full_name": "material_bake",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-material-bake",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4528,15 +4528,15 @@
         "sub_op": "bake",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "material",
       "op": "selftest",
       "full_name": "material_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-material-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -4553,15 +4553,15 @@
         "sub_op": "selftest",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "material",
       "op": "help",
       "full_name": "material_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-material-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -4578,7 +4578,7 @@
         "sub_op": "help",
         "timeout_ms": 900000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "render_guard",
@@ -5330,8 +5330,8 @@
       "op": "save",
       "full_name": "generator_save",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-generator-save",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -5348,15 +5348,15 @@
         "sub_op": "save",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "generator",
       "op": "run",
       "full_name": "generator_run",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-generator-run",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -5373,15 +5373,15 @@
         "sub_op": "run",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "generator",
       "op": "list",
       "full_name": "generator_list",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-generator-list",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -5398,15 +5398,15 @@
         "sub_op": "list",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "generator",
       "op": "get",
       "full_name": "generator_get",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-generator-get",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -5423,15 +5423,15 @@
         "sub_op": "get",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "generator",
       "op": "diff",
       "full_name": "generator_diff",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-generator-diff",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -5448,15 +5448,15 @@
         "sub_op": "diff",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "generator",
       "op": "selftest",
       "full_name": "generator_selftest",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-generator-selftest",
       "caps": {
         "readOnly": false,
         "declaredReadOnly": false,
@@ -5473,15 +5473,15 @@
         "sub_op": "selftest",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "generator",
       "op": "help",
       "full_name": "generator_help",
       "owner_ticket": 15,
-      "status": "pending",
-      "fixture": null,
+      "status": "delivered",
+      "fixture": "t15-generator-help",
       "caps": {
         "readOnly": true,
         "declaredReadOnly": true,
@@ -5498,7 +5498,7 @@
         "sub_op": "help",
         "timeout_ms": 600000
       },
-      "delivered_evidence": null
+      "delivered_evidence": "observed-headless"
     },
     {
       "family": "plan",
@@ -6323,8 +6323,10 @@
   ],
   "fixture_manifest": "assets/blender/op-fixtures.json",
   "verification": {
-    "delivered_fixture_origin": "real bundled runtime in Blender 4.5.4 LTS --background --factory-startup",
-    "automated_transport": "scripted addon loops the declared observed fixture response; does not replace GUI or live host validation",
-    "pending_behavior": "pending ops are not delivered and have no behavioral fixture"
+    "ticket15_status": "incomplete at coverage level: 94 of its 97 mapped ops are delivered; the other three are upstream pure-Python refusals retained as pending",
+    "delivered_fixture_origin": "92 delivered op responses captured from the real bundled runtime in Blender 4.5.4 LTS --background --factory-startup; shape_search is a deterministic local orchestration fixture; GUI-only sculpt_filter is a contract fixture from the reference success branch",
+    "automated_transport": "scripted addon replays each declared response through blender_op plan handling; host orchestration, transport failures and platform bootstrap are additionally covered by deterministic unit tests",
+    "pending_behavior": "141 pending ops are not delivered and have no behavioral fixture: ticket 16's 138 plus surface_blend/surface_offset/surface_fit, which the bundled pure-Python runtime explicitly refuses as not implemented",
+    "gui_only_residual": "sculpt_filter requires a real VIEW_3D context; headless background execution is not a supported capture path"
   }
 }

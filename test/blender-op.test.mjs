@@ -46,6 +46,7 @@ import {
 } from "../assets/blender/op-response.mjs";
 import { createBlenderOpTool, OP_TOOL_NAME } from "../assets/blender/op-tool.mjs";
 import { MAX_INLINE_IMAGE_BYTES } from "../assets/blender/python-kernel.mjs";
+import { buildShapeSearchPlan, parseShapeSearchPayload, runShapeSearch, SHAPE_SEARCH_SKELETON } from "../assets/blender/op-shape-search.mjs";
 
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const referenceRoot = join(projectRoot, "third-party/dsh-blender-plugin");
@@ -237,34 +238,58 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 			assert.equal(row.route.timeout_ms, entry.route.timeoutMs);
 		}
 		if (row.status === "delivered") {
-			assert.equal(row.owner_ticket, 14);
+			assert.ok([14, 15].includes(row.owner_ticket));
 			assert.equal(typeof row.fixture, "string");
 			const behavior = fixtures.fixtures[row.fixture];
 			assert.ok(behavior, `${row.full_name} requires a behavioral fixture`);
 			assert.equal(behavior.op, row.full_name);
 			assert.equal(behavior.family, row.family);
 			assert.equal(typeof behavior.action, "string");
-			assert.equal(behavior.route.address, entry.route.address);
-			assert.equal(behavior.route.sub_op, entry.route.subOp);
-			assert.equal(behavior.route.timeout_ms, entry.route.timeoutMs);
+			if (row.owner_ticket === 15) assert.equal(behavior.route.kind, entry.route.kind);
+			if (entry.route.kind === "dispatch") {
+				assert.equal(behavior.route.address, entry.route.address);
+				assert.equal(behavior.route.sub_op, entry.route.subOp);
+				assert.equal(behavior.route.timeout_ms, entry.route.timeoutMs);
+			} else {
+				assert.equal(row.full_name, "shape_search");
+				assert.equal(entry.route.handler, "shape_search");
+				assert.equal(behavior.route.handler, entry.route.handler);
+			}
 			assert.equal(typeof behavior.response, "object");
 			assert.equal(behavior.expect.verdict === null || typeof behavior.expect.verdict === "string", true);
+			assert.equal(behavior.expect.outer_ok, true);
+			assert.equal(behavior.expect.isError, behavior.response.ok === false);
+			assert.equal(typeof row.delivered_evidence, "string");
+			if (row.owner_ticket === 15 && !/(_help|_selftest)$/.test(row.full_name)) assert.ok(Object.keys(behavior.args).length > 0, row.full_name);
 			delivered.push(row);
 		} else {
 			assert.equal(row.status, "pending");
-			assert.notEqual(row.owner_ticket, 14);
 			assert.equal(row.fixture, null);
+			assert.equal(row.delivered_evidence, null);
+			assert.ok(row.owner_ticket === 16 || ["surface_blend", "surface_offset", "surface_fit"].includes(row.full_name), row.full_name);
 		}
 	}
 	assert.equal(coverage.counts.delivered, delivered.length);
-	assert.equal(delivered.length, 4);
-	assert.deepEqual(delivered.map((row) => row.full_name).sort(), ["fix_decimate", "fix_help", "fix_repair", "fix_selftest"]);
+	assert.equal(delivered.length, 98);
+	assert.deepEqual(delivered.filter((row) => row.owner_ticket === 14).map((row) => row.full_name).sort(), ["fix_decimate", "fix_help", "fix_repair", "fix_selftest"]);
+	assert.equal(delivered.filter((row) => row.owner_ticket === 15).length, 94);
+	const unimplemented = coverage.ops.filter((row) => ["surface_blend", "surface_offset", "surface_fit"].includes(row.full_name));
+	assert.deepEqual(unimplemented.map((row) => [row.family, row.owner_ticket, row.status, row.fixture, row.delivered_evidence]), [
+		["surface", 15, "pending", null, null],
+		["surface", 15, "pending", null, null],
+		["surface", 15, "pending", null, null],
+	]);
+	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 15 && !unimplemented.includes(row)).every((row) => row.status === "delivered" && row.fixture && row.delivered_evidence), true);
+	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 16).every((row) => row.status === "pending" && row.fixture === null), true);
 	assert.equal(Object.keys(fixtures.fixtures).length, delivered.length);
 	const ownerCounts = { 14: 0, 15: 0, 16: 0 };
 	for (const row of coverage.ops) ownerCounts[row.owner_ticket] += 1;
 	assert.deepEqual(coverage.counts.by_owner_ticket, ownerCounts);
 	assert.ok(ownerCounts[15] > 0 && ownerCounts[16] > 0);
 	for (const ticket of [14, 15, 16]) assert.ok(coverage.tickets[ticket].title.length > 0);
+	assert.equal(coverage.tickets[14].status, "delivered");
+	assert.equal(coverage.tickets[15].status, "incomplete");
+	assert.equal(coverage.tickets[16].status, "pending");
 });
 
 test("plan gate mode follows read-only, session-read, session-free and host-local policies", () => {
@@ -701,21 +726,72 @@ test("delivered vertical family fixtures exercise every manifest entry through b
 	const coverage = JSON.parse(readFileSync(join(assetRoot, "op-coverage.json"), "utf8"));
 	const manifest = JSON.parse(readFileSync(join(assetRoot, "op-fixtures.json"), "utf8"));
 	const delivered = coverage.ops.filter((row) => row.status === "delivered");
-	assert.equal(delivered.length, 4);
+	assert.equal(delivered.length, 98);
 	for (const row of delivered) {
 		const behavior = manifest.fixtures[row.fixture];
 		const h = fakeGateway({ planAction: (_caller, body) => ({ ok: true, op: body.op, result: structuredClone(behavior.response) }) });
 		const result = await h.run({ op: row.full_name, args: JSON.stringify(behavior.args) });
 		assert.equal(result.isError, behavior.expect.isError, row.full_name);
-		assert.equal(result.details.ok, true, row.full_name);
+		assert.equal(result.details.ok, !behavior.expect.isError, row.full_name);
 		assert.equal(result.details.action, behavior.action);
 		assert.equal(result.details.op, row.full_name);
 		assert.equal(result.details.envelope.op, row.full_name);
 		assert.equal(result.details.envelope.contract, "receipt.v2");
 		assert.equal(result.details.envelope.verdict, behavior.expect.verdict, row.full_name);
 		assert.deepEqual(h.calls[0].body.args, behavior.args);
-		assert.match(result.content[0].text, new RegExp(`^OP ${row.full_name} ok`));
+		const expectedText = formatPlanResponse(row.full_name, behavior.response, { used: [], failed: [] }).text;
+		assert.ok(result.content[0].text.startsWith(expectedText.split("\n")[0]), row.full_name);
 	}
+});
+
+test("ticket 15 receipts retain pixel-only fallback, calibrated lengths and reproducible surface evidence", () => {
+	const manifest = JSON.parse(readFileSync(join(assetRoot, "op-fixtures.json"), "utf8"));
+	const receipt = (name) => manifest.fixtures[`t15-${name.replaceAll("_", "-")}`];
+	const digest = receipt("img_digest");
+	assert.equal("known_len" in digest.args, false);
+	assert.equal(digest.response.verdict, "needs_scale");
+	assert.deepEqual(digest.response.scale, { px_per_mm: null, source: "none", err_mm_at_300px: null, n_points: 0 });
+	assert.deepEqual(digest.response.numbers.filter((row) => ["width_px", "height_px"].includes(row.key)).map((row) => [row.key, row.value, row.unit]), [["width_px", 80, "px"], ["height_px", 60, "px"]]);
+	assert.equal(digest.response.numbers.some((row) => row.unit === "mm"), false);
+	assert.ok(digest.response.unknown.some((line) => /mm 字段为 null/.test(line)));
+	const measure = receipt("img_measure");
+	assert.equal(measure.response.verdict, "pass");
+	assert.equal(measure.response.provenance.scale_source, "arg");
+	assert.deepEqual(measure.response.rows.map((row) => [row.key, row.value_px, row.value_mm, row.verdict]), [["width_mm", 80, 40, "pass"], ["height_mm", 60, 30, "pass"]]);
+	const probe = receipt("img_probe");
+	assert.equal(probe.response.width_px, 80);
+	assert.equal(probe.response.width_mm, 160);
+	assert.equal(probe.response.provenance.px_per_mm, 0.5);
+	const surface = receipt("surface_selftest").response.evidence;
+	for (const key of ["bottle_spec_hash_64", "fender_spec_hash_64", "helmet_spec_hash_64", "deterministic_verts", "self_intersection_caught", "thin_wall_caught", "continuity_caught", "thick_box_pass"]) assert.equal(surface[key], true, key);
+	assert.equal(surface.bottle_validate_verdict, "pass");
+	for (const key of ["blend_okfalse", "offset_okfalse"]) assert.equal(surface.bad_params_detail[key], true, key);
+	const tessellated = receipt("surface_tessellate");
+	assert.equal(tessellated.response.mode, "spec");
+	assert.equal(tessellated.response.spec_hash, "f98d3465c2e33157968bda0e67236276320977f9deb8e1f8b6de46590c1aeaab");
+	assert.deepEqual(tessellated.response.units, { mm_per_unit: 1 });
+	assert.ok(tessellated.response.verts > 0 && tessellated.response.tris > 0);
+	const validated = receipt("surface_validate").response;
+	assert.equal(validated.verdict, "pass");
+	assert.equal(validated.checks.curvature.state, "pass");
+	assert.equal(validated.checks.self_intersection.state, "pass");
+	const exported = receipt("surface_export").response;
+	assert.match(exported.path, /\.glb$/);
+	assert.ok(exported.bytes > 0 && exported.tris === tessellated.response.tris);
+	assert.equal(receipt("face_selftest").expect.isError, true);
+	const faceSelftest = receipt("face_selftest");
+	assert.equal(faceSelftest.response.ok, false);
+	for (const name of ["surface_blend", "surface_offset", "surface_fit"]) {
+		assert.equal(`t15-${name.replaceAll("_", "-")}` in manifest.fixtures, false);
+	}
+	const solve = receipt("shapesolve_solve").response;
+	assert.equal(solve.ok, true);
+	assert.equal(solve.per_view.length, 2);
+	assert.ok(solve.best_iou_mean > 0.95);
+	const generator = manifest.fixtures["t15-generator-run"].response;
+	assert.equal(generator.verdict, "supported");
+	assert.equal(generator.cached, false);
+	assert.equal(generator.receipt.objects, 3);
 });
 
 function makeGateway(paths) {
@@ -793,7 +869,7 @@ async function connectScriptedAddon(gateway, execute, instanceId = "inst-op") {
 			addon.send({ status: "error", stage: "addon", code: outcome.code || "addon_error", message: outcome.error, requestId: message.requestId });
 			return;
 		}
-		addon.send({ status: "success", result: { executed: true, result: `LOOP ${JSON.stringify(outcome?.value ?? { ok: true })}` }, requestId: message.requestId });
+		addon.send({ status: "success", result: { executed: true, result: typeof outcome?.raw === "string" ? outcome.raw : `LOOP ${JSON.stringify(outcome?.value ?? { ok: true })}` }, requestId: message.requestId });
 	};
 	addon.send({ type: "handshake", instanceId, kind: "user-gui", version: "2.1.1", protocol: 13, project: "Op Fixture", capabilities: ["scene.read", "scene.write", "python.eval", "presence_update"] });
 	const handshake = await waitFor(() => addon.messages.find((message) => message.type === "handshake_ok"), { label: "handshake_ok" });
@@ -901,7 +977,7 @@ test("live Gateway executes fixture-backed fix ops through scripted addon and en
 	assert.equal(sessionReadDry.json.ok, false);
 	assert.equal(addon.executes.length, 0);
 	let previousWrites = addon.executes.length;
-	for (const row of coverage.ops.filter((item) => item.status === "delivered")) {
+	for (const row of coverage.ops.filter((item) => item.status === "delivered" && item.route.kind === "dispatch")) {
 		const behavior = manifest.fixtures[row.fixture];
 		current = () => structuredClone(behavior.response);
 		const response = await post(port, "/plan", { op: row.full_name, args: behavior.args, sessionId });
@@ -913,9 +989,20 @@ test("live Gateway executes fixture-backed fix ops through scripted addon and en
 		previousWrites += 1;
 		const code = addon.executes.at(-1).code;
 		assert.match(code, /_pi_op_boot\.invoke/);
-		assert.match(code, /K\.api\("geometry\.mesh_fix"\)\["dispatch"\]/);
-		assert.ok(code.includes(JSON.stringify(row.op)));
+		assert.ok(code.includes(`K.api(${JSON.stringify(row.route.address)})["dispatch"](${JSON.stringify(row.route.sub_op)}, `), row.full_name);
 		assert.ok(code.includes(JSON.stringify(JSON.stringify(behavior.args))));
+		if (["shape_plan", "vehicle_sections", "human_spec"].includes(row.full_name)) {
+			assert.ok(code.includes("_pi_op_kit.api = _pi_op_compat_api"));
+			assert.ok(code.includes('"vehicle": "assembly.vehicle"'));
+			assert.ok(code.includes('"img": "render.imgtools"'));
+			assert.ok(code.includes("if isinstance(address, str):"));
+			assert.ok(code.includes("_pi_op_module._api = _pi_op_kit.api"));
+		}
+		if (row.full_name === "generator_save") assert.equal(code.includes("--python-use-system-env"), false);
+		if (["generator_run", "generator_selftest"].includes(row.full_name)) {
+			assert.equal(code.includes("--python-use-system-env"), true);
+			assert.ok(code.includes(`${dirname(gateway.runtimePackageDir)}`));
+		}
 	}
 	gateway.sessions.applyHumanPause("inst-op", true);
 	const paused = await post(port, "/plan", { op: "fix_repair", args: {}, sessionId });
@@ -1048,7 +1135,7 @@ test("live Gateway returns structured host-local and transport failures without 
 	const gateway = makeGateway(paths);
 	await gateway.start();
 	const port = gateway.port;
-	await connectScriptedAddon(gateway, () => ({ error: "synthetic transport failure", code: "addon_error" }));
+	const addon = await connectScriptedAddon(gateway, () => ({ error: "synthetic transport failure", code: "addon_error" }));
 	const attached = gateway.sessions.attach(MAIN, { instanceId: "inst-op" });
 	const sessionId = attached.session.id;
 	const vision = await post(port, "/plan", { op: "vision_status", args: {} });
@@ -1060,13 +1147,35 @@ test("live Gateway returns structured host-local and transport failures without 
 	assert.equal(ext.status, 503);
 	assert.equal(ext.json.ok, false);
 	assert.equal(ext.json.code, "host_local_unavailable");
-	const orchestration = await post(port, "/plan", { op: "shape_search", args: { dry_run: false }, sessionId });
-	assert.equal(orchestration.status, 503);
-	assert.equal(orchestration.json.ok, false);
-	assert.equal(orchestration.json.code, "orchestration_unavailable");
-	const drySearch = await post(port, "/plan", { op: "shape_search", args: { dry_run: true }, sessionId });
+	const searchArgs = {
+		objective: "aabb_err",
+		params: { dx_mm: { values: [1, 2] } },
+		target: "Cube",
+		target_size: [10, 20, 30],
+		measure: 'ns["score"] = 0.5',
+		iterations: 2,
+		budget_ms: 1000,
+	};
+	const orchestration = await post(port, "/plan", { op: "shape_search", args: { ...searchArgs, dry_run: false }, sessionId });
+	assert.equal(orchestration.status, 200);
+	assert.equal(orchestration.json.ok, true);
+	assert.equal(orchestration.json.result.ok, false);
+	assert.equal(orchestration.json.result.stage, "start");
+	assert.match(orchestration.json.result.error, /addon_error|synthetic transport failure/);
+	assert.match(orchestration.json.result.hint, /stop/);
+	const executesBeforeDry = addon.executes.length;
+	const topLevelDry = await post(port, "/plan", { op: "shape_search", dry_run: true, args: searchArgs, sessionId });
+	assert.equal(topLevelDry.status, 200);
+	assert.equal(topLevelDry.json.ok, true);
+	assert.equal(topLevelDry.json.result.dry_run, true);
+	assert.equal(topLevelDry.json.result.ok, true);
+	assert.equal(topLevelDry.json.result.spec_echo.strategy, "grid");
+	assert.equal(addon.executes.length, executesBeforeDry);
+	const drySearch = await post(port, "/plan", { op: "shape_search", args: { ...searchArgs, dry_run: true }, sessionId });
 	assert.equal(drySearch.json.ok, true);
 	assert.equal(drySearch.json.result.dry_run, true);
+	assert.equal(drySearch.json.result.ok, true);
+	assert.equal(addon.executes.length, executesBeforeDry);
 	const addonFailure = await post(port, "/plan", { op: "fix_repair", args: {}, sessionId });
 	assert.equal(addonFailure.json.ok, false);
 	assert.equal(addonFailure.json.code, "addon_error");
@@ -1138,4 +1247,284 @@ test("live Gateway rejects ambiguous sessions, ignores narrow-scope bypasses and
 	assert.equal(JSON.stringify(failed.json).includes("sk-abcdefghijklmnop"), false);
 	assert.equal(JSON.stringify(failed.json).includes("hunter2"), false);
 	assert.match(failed.json.error, /\*\*\*/);
+});
+
+test("live Gateway bootstraps op runtime with host platform facts and mapped paths", async () => {
+	const paths = fixture("runtime-env");
+	const gateway = makeGateway(paths);
+	await gateway.start();
+	const addon = await connectScriptedAddon(gateway, () => ({ value: { ok: true } }));
+	const attached = gateway.sessions.attach(MAIN, { instanceId: "inst-op" });
+	assert.equal(attached.ok, true);
+	const response = await post(gateway.port, "/plan", { op: "fix_decimate", args: { objects: ["P01"] }, sessionId: attached.session.id });
+	assert.equal(response.status, 200, JSON.stringify(response.json));
+	const code = addon.executes.at(-1).code;
+	const match = /_pi_op_boot\.invoke\(_pi_op_json\.loads\(("(?:\\.|[^"\\])*")\)/.exec(code);
+	assert.ok(match, code.slice(0, 400));
+	const payload = JSON.parse(JSON.parse(match[1]));
+	assert.equal(payload.runtime_dir, dirname(gateway.runtimePackageDir));
+	assert.equal(payload.win_tmp, gateway.paths.dirs.snapshots);
+	assert.equal(payload.env.os, "macos");
+	assert.equal(payload.env.home, paths.operatorHome);
+	assert.equal(payload.env.distro, "Ubuntu");
+	assert.equal(code.includes('"env":{}'), false);
+});
+
+test("shape_search validates declarative search specs and builds the Blender loop locally", async () => {
+	const paths = fixture("shape-search-preview");
+	const gateway = makeGateway(paths);
+	await gateway.start();
+	const base = {
+		objective: "silhouette_iou",
+		views: [{ from: [0, -6, 1], look_at: [0, 0, 0.5], lens: 50 }],
+		ref: "/refs/side.png",
+		apply: "ob.location.x = p['dx_mm'] / 1000.0\nbpy.context.view_layer.update()",
+		params: { dx_mm: { min: -10, max: 10, step: 5 } },
+		iterations: 12,
+		top_k: 3,
+		dry_run: true,
+	};
+	const preview = await gateway.planAction(MAIN, { op: "shape_search", args: base });
+	assert.equal(preview.ok, true, JSON.stringify(preview));
+	assert.equal(preview.result.ok, true);
+	assert.equal(preview.result.dry_run, true);
+	assert.equal(preview.result.spec_echo.objective, "silhouette_iou");
+	assert.equal(preview.result.spec_echo.strategy, "grid");
+	assert.equal(preview.result.spec_echo.combos, 5);
+	assert.equal(preview.result.spec_echo.iterations, 5);
+	assert.deepEqual(preview.result.spec_echo.param_names, ["dx_mm"]);
+	assert.equal(preview.result.spec_echo.views, 1);
+	assert.equal(preview.result.spec_echo.top_k, 3);
+	assert.deepEqual(preview.result.warnings, []);
+	const spec = preview.result.spec;
+	assert.equal(spec.iterations, 5);
+	assert.equal(spec.top_k, 3);
+	assert.equal(spec.redraw_every, 0);
+	assert.equal(spec.budget_ms, 30000);
+	assert.match(spec.setup, /def apply\(p\):/);
+	assert.match(spec.setup, /ob\.location\.x = p\['dx_mm'\] \/ 1000\.0/);
+	assert.match(spec.setup, /bpy\.context\.view_layer\.update\(\)/);
+	assert.match(spec.step, /_axes = \[\["dx_mm", \[-10, -5, 0, 5, 10\]\]\]/);
+	assert.match(spec.step, /ns\["params"\] = _p/);
+	assert.match(spec.measure, /apply\(ns\["params"\]\)/);
+	assert.match(spec.measure, /render\.qc/);
+	assert.match(spec.measure, /silhouette_iou/);
+	assert.match(spec.measure, /\/refs\/side\.png/);
+	for (const [args, fragment] of [
+		[{ ...base, objective: "unknown" }, "objective 只支持"],
+		[{ ...base, params: {} }, "params 必填"],
+		[{ ...base, params: { dx: { min: 5, max: 1 } } }, "参数区间有问题"],
+		[{ ...base, strategy: "anneal" }, "strategy 只支持"],
+		[{ ...base, views: [], view: null }, "需要 view 或 views"],
+		[{ ...base, ref: "" }, "需要 ref"],
+		[{ ...base, apply: "", measure: "", objective: "aabb_err", target: "" }, "aabb_err 需要 target"],
+		[{ ...base, apply: "", measure: "", objective: "aabb_err", target: "Body", target_size: [1, 2] }, "aabb_err 需要 target_size"],
+		[{ ...base, apply: "" }, "渲染类目标需要 apply"],
+	]) {
+		const invalid = await gateway.planAction(MAIN, { op: "shape_search", args: { ...args, dry_run: true } });
+		assert.equal(invalid.ok, true);
+		assert.equal(invalid.result.ok, false);
+		assert.equal(invalid.result.stage, "validate");
+		assert.match(invalid.result.error, new RegExp(fragment));
+		assert.match(invalid.result.skeleton, /shape_search/);
+	}
+	const aabb = await gateway.planAction(MAIN, { op: "shape_search", args: { objective: "aabb_err", target: "Body", target_size: [2, 3, 4], params: { sx: { values: [1, 2] }, sy: { min: 0, max: 1, integer: true } }, dry_run: true } });
+	assert.equal(aabb.result.ok, true);
+	assert.equal(aabb.result.spec_echo.strategy, "grid");
+	assert.equal(aabb.result.spec_echo.combos, 20);
+	assert.equal(aabb.result.spec_echo.iterations, 20);
+	assert.match(aabb.result.spec.measure, /measure.*aabb_err/);
+	assert.match(aabb.result.spec.measure, /Body/);
+	assert.ok(aabb.result.warnings.some((line) => line.includes("只改 ns[\"params\"]")));
+});
+
+test("shape_search orchestrates loop start, status, board, export and best restore through Gateway", async () => {
+	const paths = fixture("shape-search-run");
+	const gateway = makeGateway(paths);
+	await gateway.start();
+	const addon = await connectScriptedAddon(gateway, (params) => {
+		const code = params.code;
+		if (code.includes("SEARCH_APPLIED")) return { raw: "noise\nSEARCH_APPLIED {\"ok\": true, \"params\": {\"dx_mm\": 5}}\n" };
+		if (code.includes("kernel.runner") && code.includes('["start"]')) return { value: { ok: true, started: true } };
+		if (code.includes("kernel.runner") && code.includes('["status"]')) return { value: { running: false, i: 5, tps: 42, elapsed_ms: 88, best: { params: { dx_mm: 5 }, score: 0.97 }, stop_reason: "grid_done", error: null } };
+		if (code.includes("kernel.runner") && code.includes('["board"]')) return { value: { ok: true, best: { params: { dx_mm: 5 }, score: 0.97 }, board: [{ rank: 1, params: { dx_mm: 5 }, score: 0.97 }] } };
+		if (code.includes("kernel.runner") && code.includes('["export"]')) return { value: { ok: true, path: "/out/best_fit.py" } };
+		return { error: "unexpected execute", code: "unexpected_execute" };
+	});
+	const attached = gateway.sessions.attach(MAIN, { instanceId: "inst-op" });
+	assert.equal(attached.ok, true);
+	const response = await post(gateway.port, "/plan", {
+		op: "shape_search",
+		sessionId: attached.session.id,
+		args: {
+			objective: "silhouette_iou",
+			view: { from: [0, -6, 1], look_at: [0, 0, 0.5], lens: 50 },
+			ref: "/refs/side.png",
+			apply: "ob.location.x = p['dx_mm'] / 1000.0\nbpy.context.view_layer.update()",
+			params: { dx_mm: { min: -10, max: 10, step: 5 } },
+			iterations: 5,
+			top_k: 2,
+			export: "/out/best_fit.py",
+		},
+	});
+	assert.equal(response.status, 200, JSON.stringify(response.json));
+	assert.equal(response.json.ok, true);
+	assert.equal(response.json.result.ok, true);
+	assert.equal(response.json.result.stop_reason, "grid_done");
+	assert.equal(response.json.result.timed_out, false);
+	assert.equal(response.json.result.iterations_done, 5);
+	assert.equal(response.json.result.tps, 42);
+	assert.equal(response.json.result.elapsed_ms, 88);
+	assert.deepEqual(response.json.result.best.params, { dx_mm: 5 });
+	assert.deepEqual(response.json.result.board, [{ rank: 1, params: { dx_mm: 5 }, score: 0.97 }]);
+	assert.deepEqual(response.json.result.applied, { ok: true, params: { dx_mm: 5 } });
+	assert.deepEqual(response.json.result.exported, { ok: true, path: "/out/best_fit.py" });
+	assert.equal(response.json.result.spec_echo.top_k, 2);
+	for (const fragment of ["复核", "必要不充分"]) assert.ok(response.json.result.next_steps.some((line) => line.includes(fragment)), fragment);
+	assert.equal(addon.executes.length, 5);
+	const [start, status, board, exported, applyRun] = addon.executes.map((entry) => entry.code);
+	assert.match(start, /_pi_op_boot\.invoke/);
+	assert.ok(start.includes('\\"os\\":\\"macos\\"'));
+	assert.match(start, /K\.api\("kernel\.runner"\)\["start"\]/);
+	assert.ok(start.includes('\\"iterations\\":5'));
+	assert.match(status, /K\.api\("kernel\.runner"\)\["status"\]\(8, 0\)/);
+	assert.match(board, /K\.api\("kernel\.runner"\)\["board"\]\(2, False\)/);
+	assert.match(applyRun, /apply\(\{"dx_mm": 5\}\)/);
+	assert.match(applyRun, /SEARCH_APPLIED/);
+	assert.match(exported, /\/out\/best_fit\.py/);
+	assert.match(exported, /shape_search silhouette_iou/);
+});
+
+test("live Gateway exposes the bundled runtime to generator_run fresh Blender processes", async () => {
+	const paths = fixture("generator-runtime");
+	const gateway = makeGateway(paths);
+	await gateway.start();
+	const addon = await connectScriptedAddon(gateway, () => ({ value: { ok: true, verdict: "supported", objects: 3 } }));
+	const attached = gateway.sessions.attach(MAIN, { instanceId: "inst-op" });
+	assert.equal(attached.ok, true);
+	const response = await post(gateway.port, "/plan", { op: "generator_run", args: { name: "sprocket", args: { n: 3 }, expect: { objects: 3 } }, sessionId: attached.session.id });
+	assert.equal(response.status, 200, JSON.stringify(response.json));
+	const code = addon.executes.at(-1).code;
+	assert.ok(code.includes("--python-use-system-env"));
+	assert.ok(code.includes("PYTHONPATH"));
+	assert.ok(code.includes(JSON.stringify(dirname(gateway.runtimePackageDir))));
+	assert.match(code, /K\.api\("geometry\.generator"\)\["dispatch"\]\("run"/);
+	assert.match(code, /subprocess/);
+});
+
+test("shape_search reports start failures and wait timeouts without claiming a best result", async () => {
+	const args = {
+		objective: "silhouette_iou",
+		ref: "refs/side.png",
+		view: { from: [0, -6, 1], look_at: [0, 0, 0.5], lens: 50 },
+		apply: "ob.location.y = p['dy_mm'] / 1000.0\nbpy.context.view_layer.update()",
+		params: { dy_mm: { min: -10, max: 10, step: 5 } },
+		iterations: 3,
+		budget_ms: 5000,
+		wait_ms: 5000,
+	};
+	const parse = parseShapeSearchPayload(args);
+	assert.equal(parse.ok, true);
+	assert.equal(parse.input.strategy.strategy, "random");
+	assert.equal(parse.input.strategy.iterations, 3);
+	const startFailed = await runShapeSearch(args, {
+		loopStart: async () => ({ ok: false, error: "loop already running" }),
+	});
+	assert.equal(startFailed.ok, false);
+	assert.equal(startFailed.stage, "start");
+	assert.equal(startFailed.error, "loop already running");
+	assert.equal(startFailed.spec_echo.iterations, 3);
+	assert.match(startFailed.hint, /op="status"/);
+	let clock = 0;
+	let stops = 0;
+	let sleeps = 0;
+	let polls = 0;
+	let stopped = false;
+	const timedOut = await runShapeSearch(args, {
+		loopStart: async () => ({ ok: true }),
+		loopStatus: async () => {
+			polls += 1;
+			return { running: !stopped, i: 1, tps: 2, elapsed_ms: Math.min(clock, 800), best: null };
+		},
+		loopStop: async () => {
+			stops += 1;
+			stopped = true;
+			return { ok: true };
+		},
+		loopBoard: async () => ({ best: null, board: [] }),
+		now: () => clock,
+		sleep: async (ms) => {
+			clock += ms;
+			sleeps += 1;
+		},
+	});
+	assert.equal(timedOut.ok, false);
+	assert.equal(timedOut.timed_out, true);
+	assert.equal(timedOut.stop_reason, "wait_timeout");
+	assert.equal(timedOut.iterations_done, 1);
+	assert.equal(timedOut.best, null);
+	assert.equal(stops, 1);
+	assert.equal(sleeps, 18);
+	assert.equal(polls, 19);
+	assert.equal(timedOut.elapsed_ms, 800);
+	assert.ok(timedOut.next_steps.some((line) => line.includes("wait_ms")));
+});
+
+test("shape_search keeps nested setup and apply indentation when normalizing generated Python", () => {
+	const payload = {
+		objective: "aabb_err",
+		target: "Cube",
+		target_size: [1, 2, 3],
+		params: { dx_mm: { values: [0, 1] } },
+		setup: "    import bpy\n    for i in range(2):\n        if i:\n            bpy.context.scene['fixture_i'] = i\n",
+		apply: "        if p['dx_mm'] > 0:\n            ob.location.x = p['dx_mm'] / 1000.0\n        else:\n            for i in range(1):\n                ob.location.x = 0\n",
+		measure: 'ns["score"] = 0.5',
+	};
+	const parsed = parseShapeSearchPayload(payload);
+	assert.equal(parsed.ok, true);
+	const { setupSrc, spec, specEcho } = buildShapeSearchPlan(parsed.input);
+	assert.equal(spec.setup, setupSrc);
+	assert.equal(setupSrc, [
+		"import bpy",
+		"import math",
+		"import random",
+		"import bpy",
+		"for i in range(2):",
+		"    if i:",
+		"        bpy.context.scene['fixture_i'] = i",
+		"",
+		"def apply(p):",
+		"    if p['dx_mm'] > 0:",
+		"        ob.location.x = p['dx_mm'] / 1000.0",
+		"    else:",
+		"        for i in range(1):",
+		"            ob.location.x = 0",
+		"",
+		"",
+	].join("\n"));
+	assert.equal(spec.measure, 'apply(ns["params"])\nns["score"] = 0.5\n');
+	assert.equal(specEcho.strategy, "grid");
+	const compiled = spawnSync("python3", ["-c", "import ast, sys; ast.parse(sys.stdin.read())"], { input: setupSrc, encoding: "utf8" });
+	assert.equal(compiled.error, undefined);
+	assert.equal(compiled.status, 0, compiled.stderr);
+});
+
+test("shape_search public skeleton generates syntactically valid Python through the normalizer", () => {
+	const encodedApply = /apply:("(?:\\.|[^"\\])*")/.exec(SHAPE_SEARCH_SKELETON);
+	assert.ok(encodedApply);
+	const apply = JSON.parse(encodedApply[1]);
+	assert.equal(apply.split("\n").length, 3);
+	const parsed = parseShapeSearchPayload({ objective: "silhouette_iou", ref: "reference.png", view: { from: [0, -6, 1] }, apply, params: { dy_mm: { values: [0] }, dz_mm: { values: [0] } }, iterations: 2 });
+	assert.equal(parsed.ok, true);
+	const { setupSrc } = buildShapeSearchPlan(parsed.input);
+	assert.ok(setupSrc.includes([
+		"def apply(p):",
+		"    ob.location.y = p['dy_mm']/1000.0",
+		"    ob.location.z = p['dz_mm']/1000.0",
+		"    bpy.context.view_layer.update()",
+		"",
+	].join("\n")));
+	const compiled = spawnSync("python3", ["-c", "import ast, sys; ast.parse(sys.stdin.read())"], { input: setupSrc, encoding: "utf8" });
+	assert.equal(compiled.error, undefined);
+	assert.equal(compiled.status, 0, compiled.stderr);
 });

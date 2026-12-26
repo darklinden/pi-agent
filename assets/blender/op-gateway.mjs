@@ -1,7 +1,9 @@
 import { dirname } from "node:path";
 import { catalogHelpPayload, catalogPayload, getOp, helpAllText, OP_PLAN_META_OPS, planGateMode, planOpSuggestion } from "./op-catalog.mjs";
 import { buildOptArgs, buildPresetArgs, invalidParams, redactValue } from "./op-response.mjs";
+import { runShapeSearch } from "./op-shape-search.mjs";
 import { callerKey, fail, normalizeCaller, ownerMatches, statusForResult } from "./session.mjs";
+import { toBlenderPath } from "./settings.mjs";
 
 const PLAN_TIMEOUT_MS = 300000;
 const LOOP_TIMEOUT_MS = 60000;
@@ -12,13 +14,45 @@ function plain(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function runtimeBootstrap(gateway) {
+function runtimeEnvironment(gateway) {
+	const platform = gateway.platform ?? process.platform;
+	const env = gateway.env ?? process.env;
+	const homedir = gateway.homedir ?? "";
+	const wsl = platform === "linux" && Boolean(env.WSL_DISTRO_NAME || env.WSL_INTEROP);
+	return {
+		os: platform === "darwin" ? "macos" : platform === "win32" ? "windows" : wsl ? "wsl" : "linux",
+		distro: env.WSL_DISTRO_NAME || "Ubuntu",
+		home: homedir || env.HOME || "",
+	};
+}
+
+function runtimePaths(gateway) {
 	const runtimeRoot = dirname(gateway.runtimePackageDir);
-	const payload = JSON.stringify({ runtime_dir: runtimeRoot, win_tmp: gateway.paths?.dirs?.snapshots ?? "", env: {} });
+	const mapping = { platform: gateway.platform, env: gateway.env, blenderExe: gateway.config?.blenderExe };
+	const mappedRoot = toBlenderPath(runtimeRoot, mapping);
+	const mappedTmp = toBlenderPath(gateway.paths?.dirs?.snapshots ?? "", mapping);
+	return { mappedRoot, mappedTmp };
+}
+
+function runtimeBootstrap(gateway) {
+	const { mappedRoot, mappedTmp } = runtimePaths(gateway);
+	const payload = JSON.stringify({ runtime_dir: mappedRoot, win_tmp: mappedTmp, env: runtimeEnvironment(gateway) });
 	return [
 		"import sys as _pi_op_sys, json as _pi_op_json",
-		`if ${JSON.stringify(runtimeRoot)} not in _pi_op_sys.path:`,
-		`    _pi_op_sys.path.insert(0, ${JSON.stringify(runtimeRoot)})`,
+		`if ${JSON.stringify(mappedRoot)} not in _pi_op_sys.path:`,
+		`    _pi_op_sys.path.insert(0, ${JSON.stringify(mappedRoot)})`,
+		"from dsh_blender_runtime.kernel import kit as _pi_op_kit",
+		"if not getattr(_pi_op_kit.api, \"_pi_op_legacy_module_aliases\", False):",
+		"    _pi_op_kit_api = _pi_op_kit.api",
+		"    def _pi_op_compat_api(address, *args, **kwargs):",
+		"        if isinstance(address, str):",
+		"            address = {\"vehicle\": \"assembly.vehicle\", \"img\": \"render.imgtools\"}.get(address, address)",
+		"        return _pi_op_kit_api(address, *args, **kwargs)",
+		"    _pi_op_compat_api._pi_op_legacy_module_aliases = True",
+		"    _pi_op_kit.api = _pi_op_compat_api",
+		"for _pi_op_module in list(_pi_op_sys.modules.values()):",
+		"    if getattr(_pi_op_module, \"__name__\", \"\").startswith(\"dsh_blender_runtime.\") and hasattr(_pi_op_module, \"_api\"):",
+		"        _pi_op_module._api = _pi_op_kit.api",
 		"from dsh_blender_runtime.kernel import boot as _pi_op_boot",
 		`_pi_op_boot.invoke(_pi_op_json.loads(${JSON.stringify(payload)}), globals())`,
 	].join("\n");
@@ -56,11 +90,59 @@ function moduleDispatchCode(address, subOp, args) {
 	].join("\n");
 }
 
+function generatorDispatchCode(address, subOp, args, runtimeRoot) {
+	return [
+		"import json as _pi_op_json, os as _pi_op_os, subprocess as _pi_op_subprocess",
+		"_pi_op_old_pythonpath = _pi_op_os.environ.get(\"PYTHONPATH\")",
+		"_pi_op_original_run = _pi_op_subprocess.run",
+		"def _pi_op_generator_run(cmd, *args, **kwargs):",
+		"    if isinstance(cmd, (list, tuple)) and cmd and _pi_op_os.path.basename(str(cmd[0])).lower().startswith(\"blender\") and \"-b\" in cmd and \"--factory-startup\" in cmd and \"--python-use-system-env\" not in cmd:",
+		"        cmd = list(cmd)",
+		"        cmd.insert(cmd.index(\"--factory-startup\") + 1, \"--python-use-system-env\")",
+		"    return _pi_op_original_run(cmd, *args, **kwargs)",
+		"try:",
+		`    _pi_op_os.environ["PYTHONPATH"] = ${pyString(runtimeRoot)} + ((_pi_op_os.pathsep + _pi_op_old_pythonpath) if _pi_op_old_pythonpath else "")`,
+		"    _pi_op_subprocess.run = _pi_op_generator_run",
+		`    _pi_op_out = K.api(${pyString(address)})["dispatch"](${pyString(subOp)}, ${pyString(JSON.stringify(args ?? {}))})`,
+		"finally:",
+		"    _pi_op_subprocess.run = _pi_op_original_run",
+		"    if _pi_op_old_pythonpath is None:",
+		"        _pi_op_os.environ.pop(\"PYTHONPATH\", None)",
+		"    else:",
+		"        _pi_op_os.environ[\"PYTHONPATH\"] = _pi_op_old_pythonpath",
+		'print("LOOP " + (_pi_op_out if isinstance(_pi_op_out, str) else _pi_op_json.dumps(_pi_op_out, ensure_ascii=False)))',
+	].join("\n");
+}
+
 async function executeModule(gateway, address, subOp, args, timeoutMs, instanceId) {
-	const raw = await sendRuntimeCode(gateway, moduleDispatchCode(address, subOp, args), timeoutMs, instanceId);
+	const code = address === "geometry.generator" && ["run", "selftest"].includes(subOp)
+		? generatorDispatchCode(address, subOp, args, runtimePaths(gateway).mappedRoot)
+		: moduleDispatchCode(address, subOp, args);
+	const raw = await sendRuntimeCode(gateway, code, timeoutMs, instanceId);
 	const parsed = extractLoopResult(raw);
 	if (!parsed.ok) return { ok: false, code: "addon_result_invalid", stage: "addon", error: parsed.error, raw: raw?.result ?? raw };
 	return { ok: true, value: parsed.value };
+}
+
+function shapeSearchTransport(gateway, gate) {
+	const invokeLoop = async (op, body) => {
+		const response = await buildLoopInvocation(gateway, op, body, gate);
+		if (!response?.ok) throw new Error(response?.message || response?.error || "loop action failed");
+		return response.result;
+	};
+	return {
+		loopStart: (spec) => invokeLoop("start", { spec }),
+		loopStatus: (history) => invokeLoop("status", { history }),
+		loopStop: () => invokeLoop("stop", {}),
+		loopBoard: (limit, groups) => invokeLoop("board", { limit, groups }),
+		loopExport: (query) => invokeLoop("export", { path: query.path, top: query.top, include_variants: query.includeVariants, note: query.note }),
+		executeCode: async (code, timeoutMs) => {
+			const raw = await sendRuntimeCode(gateway, code, timeoutMs, gate.instanceId);
+			return typeof raw === "string" ? raw : typeof raw?.result === "string" ? raw.result : typeof raw?.raw === "string" ? raw.raw : "";
+		},
+		now: () => Date.now(),
+		sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+	};
 }
 
 function transportFailure(error, op) {
@@ -170,7 +252,7 @@ export async function planAction(gateway, caller, rawBody = {}) {
 	const mode = planGateMode(op, dryRun);
 	const gate = gatePlan(gateway, identity, body, entry, mode);
 	if (!gate.ok) return { ...gate, op };
-	if (dryRun) {
+	if (dryRun && entry.fullName !== "shape_search") {
 		return {
 			ok: true,
 			op,
@@ -199,6 +281,11 @@ export async function planAction(gateway, caller, rawBody = {}) {
 		};
 	}
 	if (entry.route.kind === "host-orchestration") {
+		if (entry.route.handler === "shape_search") {
+			const searchArgs = dryRun ? { ...args, dry_run: true } : args;
+			const value = await runShapeSearch(searchArgs, shapeSearchTransport(gateway, gate));
+			return { ok: true, op, result: redactValue(value) };
+		}
 		return {
 			ok: false,
 			op,
