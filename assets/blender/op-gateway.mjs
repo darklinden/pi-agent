@@ -398,6 +398,19 @@ export async function planAction(gateway, caller, rawBody = {}) {
 		};
 	}
 	if (entry.route.kind === "host-local") {
+		if (entry.route.handler === "vision" && gateway.vision && typeof gateway.vision.op === "function") {
+			const result = await gateway.vision.op(entry.fullName ?? op, args);
+			if (result?.ok === false && result.code === "vision_unavailable") {
+				return {
+					...result,
+					ok: false,
+					op: entry.fullName ?? op,
+					next_action: result.fix,
+					retryable: result.retryable === true,
+				};
+			}
+			return { ok: true, op: entry.fullName ?? op, result };
+		}
 		const code = entry.route.handler === "vision" ? "vision_unavailable" : "host_local_unavailable";
 		return {
 			ok: false,

@@ -25075,6 +25075,1210 @@
         "verdict": "pass",
         "isError": false
       }
+    },
+    "t27-vision-status": {
+      "op": "vision_status",
+      "family": "vision",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t27-vision-status",
+      "args": {},
+      "response": {
+        "ok": true,
+        "op": "vision_status",
+        "home": "pi-home/pi-blender/blender",
+        "env": {
+          "source": "managed",
+          "venv": "pi-home/pi-blender/blender/vision/venv",
+          "python": "pi-home/pi-blender/blender/vision/venv/bin/python",
+          "cv2": "5.0.0",
+          "numpy": "2.4.6",
+          "onnxruntime": null
+        },
+        "install": {
+          "version": 1,
+          "status": "ready",
+          "source": "managed",
+          "home": "pi-home/pi-blender/blender",
+          "venv": "pi-home/pi-blender/blender/vision/venv",
+          "python": "pi-home/pi-blender/blender/vision/venv/bin/python",
+          "pythonVersion": "3.11.15",
+          "backend": "opencv",
+          "device": "cpu",
+          "hashPolicy": "require-hashes",
+          "hashVerified": true,
+          "env": {
+            "source": "managed",
+            "venv": "pi-home/pi-blender/blender/vision/venv",
+            "python": "pi-home/pi-blender/blender/vision/venv/bin/python",
+            "cv2": "5.0.0",
+            "numpy": "2.4.6",
+            "onnxruntime": null
+          },
+          "models": {
+            "dir": "pi-home/pi-blender/blender/vision/models",
+            "modelsYml": "pi-home/pi-blender/blender/vision/models/models.yml",
+            "configured": "yolov5n",
+            "available": [
+              "yolov5n"
+            ],
+            "availableCount": 1,
+            "modelSha256": "04f0e55c26f58d17145b36045780fe1250d5bd2187543e11568e5141d05b3262"
+          },
+          "docs": {
+            "localPath": "pi-home/pi-blender/blender/vision/GPU-DIY.md"
+          },
+          "licenses": [
+            {
+              "name": "opencv-python-headless",
+              "version": "5.0.0.93",
+              "license": "Apache-2.0",
+              "source": "https://pypi.org/project/opencv-python-headless/5.0.0.93/",
+              "sha256": "030ca5e0837a2963ab36ef896baa9767eb8d2b83353fb28af5a521e40dd8756f"
+            },
+            {
+              "name": "numpy",
+              "version": "2.4.6",
+              "license": "BSD-3-Clause",
+              "source": "https://pypi.org/project/numpy/2.4.6/",
+              "sha256": "110f8b71aacb688ec69062bb7f6938a0f8acb01b7c1c4beb453c65b6d234584d"
+            },
+            {
+              "name": "yolov5n",
+              "version": "yolov5 v7.0 ONNX",
+              "license": "GPL-3.0",
+              "source": "https://github.com/ultralytics/yolov5/releases/download/v7.0/yolov5n.onnx",
+              "sha256": "04f0e55c26f58d17145b36045780fe1250d5bd2187543e11568e5141d05b3262"
+            },
+            {
+              "name": "dsh-blender-plugin runtime/vision/worker",
+              "version": "3.1.0-alpha.2",
+              "license": "BSD-3-Clause",
+              "source": "https://github.com/sixtysevenlf/dsh-blender-plugin",
+              "revision": "b56b892bdcc28e8e8798a30e985b9ecf8329ba6d"
+            }
+          ],
+          "logPath": "pi-home/pi-blender/blender/logs/vision-install.log",
+          "updatedAt": "2026-12-26T12:14:22.813Z"
+        },
+        "licenses": [
+          {
+            "name": "opencv-python-headless",
+            "version": "5.0.0.93",
+            "license": "Apache-2.0",
+            "source": "https://pypi.org/project/opencv-python-headless/5.0.0.93/",
+            "sha256": "030ca5e0837a2963ab36ef896baa9767eb8d2b83353fb28af5a521e40dd8756f"
+          },
+          {
+            "name": "numpy",
+            "version": "2.4.6",
+            "license": "BSD-3-Clause",
+            "source": "https://pypi.org/project/numpy/2.4.6/",
+            "sha256": "110f8b71aacb688ec69062bb7f6938a0f8acb01b7c1c4beb453c65b6d234584d"
+          },
+          {
+            "name": "yolov5n",
+            "version": "yolov5 v7.0 ONNX",
+            "license": "GPL-3.0",
+            "source": "https://github.com/ultralytics/yolov5/releases/download/v7.0/yolov5n.onnx",
+            "sha256": "04f0e55c26f58d17145b36045780fe1250d5bd2187543e11568e5141d05b3262"
+          },
+          {
+            "name": "dsh-blender-plugin runtime/vision/worker",
+            "version": "3.1.0-alpha.2",
+            "license": "BSD-3-Clause",
+            "source": "https://github.com/sixtysevenlf/dsh-blender-plugin",
+            "revision": "b56b892bdcc28e8e8798a30e985b9ecf8329ba6d"
+          }
+        ],
+        "worker": {
+          "state": "stopped",
+          "pid": null,
+          "startedAt": null,
+          "protocolVersion": null,
+          "alive": false,
+          "restarts": 0,
+          "lastStartError": null,
+          "idleSince": null,
+          "inFlight": 0
+        },
+        "dnn": {
+          "experimental": true,
+          "enabled": true,
+          "source": "plugin",
+          "envLocked": true,
+          "backend": "opencv",
+          "device": {
+            "requested": "cpu",
+            "used": "cpu",
+            "provider": null,
+            "availableProviders": null
+          },
+          "reason": "默认路径：OpenCV DNN CPU，不 import onnxruntime。",
+          "docs": {
+            "url": "https://github.com/sixtysevenlf/dsh-blender-plugin/blob/main/docs/vision-custom-backend.md",
+            "localPath": "pi-home/pi-blender/blender/vision/models/GPU-DIY.md",
+            "localExists": false
+          },
+          "models": {
+            "dir": "pi-home/pi-blender/blender/vision/models",
+            "modelsYml": true,
+            "configured": "yolov5n",
+            "available": [
+              "yolov5n.onnx"
+            ],
+            "availableCount": 1
+          },
+          "downloadStatus": null,
+          "config": {
+            "activeRevision": 0,
+            "pendingRevision": null,
+            "phase": "idle",
+            "waitingFor": null,
+            "lastSwitchError": null,
+            "previousRevision": null,
+            "active": {
+              "revision": 0,
+              "values": {
+                "dnn": true,
+                "python": "",
+                "venv": "",
+                "model": "yolov5n",
+                "backend": "opencv",
+                "device": "cpu"
+              }
+            },
+            "pending": null
+          }
+        },
+        "notes": [
+          "vision_status 不启动 worker；worker 未运行时 cv2/numpy/onnxruntime 版本与 provider 为 null。"
+        ]
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t27-vision-analyze": {
+      "op": "vision_analyze",
+      "family": "vision",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t27-vision-analyze",
+      "args": {
+        "path": "test/fixtures/vision/scene-a.png",
+        "maxContours": 8
+      },
+      "response": {
+        "ok": true,
+        "op": "vision_analyze",
+        "path": "test/fixtures/vision/scene-a.png",
+        "roi": {
+          "x": 0,
+          "y": 0,
+          "w": 160,
+          "h": 120,
+          "full_frame": true
+        },
+        "width": 160,
+        "height": 120,
+        "full_width": 160,
+        "full_height": 120,
+        "channels": 3,
+        "has_alpha": false,
+        "source_bit_depth": 8,
+        "color": {
+          "mean": {
+            "b": 63.02,
+            "g": 62.98,
+            "r": 63.74
+          },
+          "std": {
+            "b": 25.37,
+            "g": 48.73,
+            "r": 73.13
+          },
+          "space": "BGR byte order as decoded, 0-255"
+        },
+        "sharpness": {
+          "laplacian_variance": 770.07,
+          "method": "cv2.Laplacian(gray, CV_64F).var()",
+          "higher_is_sharper": true
+        },
+        "exposure": {
+          "mean_luma": 0.2479,
+          "clipped_high_pct": 0,
+          "clipped_low_pct": 0,
+          "thresholds": {
+            "high": 250,
+            "low": 5,
+            "scale": "0-255 gray"
+          }
+        },
+        "foreground": {
+          "method": "otsu_minority+largest_component",
+          "coverage": 0.1467,
+          "bbox": [
+            31,
+            27,
+            90,
+            86
+          ]
+        },
+        "contours": [
+          {
+            "area_px": 2732,
+            "perimeter_px": 194.51,
+            "bbox": [
+              31,
+              27,
+              90,
+              86
+            ],
+            "centroid": [
+              60,
+              56
+            ]
+          }
+        ],
+        "contours_truncated": false,
+        "contours_total": 1,
+        "lines": [],
+        "lines_truncated": false,
+        "lines_total": 0,
+        "notes": [],
+        "configRevision": 0
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t27-vision-compare": {
+      "op": "vision_compare",
+      "family": "vision",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t27-vision-compare",
+      "args": {
+        "ref": "test/fixtures/vision/scene-a.png",
+        "candidate": "test/fixtures/vision/scene-b.png"
+      },
+      "response": {
+        "ok": true,
+        "op": "vision_compare",
+        "aligned": true,
+        "roi": {
+          "x": 0,
+          "y": 0,
+          "w": 160,
+          "h": 120
+        },
+        "align": {
+          "requested": "ecc",
+          "used": "ecc",
+          "motion": "euclidean",
+          "cc": 0.999994,
+          "inliers": null,
+          "matches": null,
+          "transform_2x3": [
+            [
+              1,
+              -0.000009,
+              3.998887
+            ],
+            [
+              0.000009,
+              1,
+              2.998447
+            ]
+          ],
+          "transform_maps": "candidate -> reference (applied with WARP_INVERSE_MAP)",
+          "attempts": []
+        },
+        "metrics": {
+          "mad": 0.004909,
+          "changed_pct": 0,
+          "changed_bbox": null,
+          "iou": 1,
+          "changed_threshold": {
+            "gray_abs_diff_gt": 10,
+            "scale": "0-255"
+          }
+        },
+        "previews": [
+          {
+            "path": "pi-home/pi-blender/blender/vision/previews/vision_compare_20261226T121603089572Z_aligned_0.png",
+            "kind": "aligned",
+            "home": "pi-home/pi-blender/blender"
+          },
+          {
+            "path": "pi-home/pi-blender/blender/vision/previews/vision_compare_20261226T121603092003Z_diff_1.png",
+            "kind": "diff",
+            "home": "pi-home/pi-blender/blender"
+          }
+        ],
+        "notes": [
+          "IoU 用 Otsu/alpha 前景近似，不是像素级实例掩码；变化阈值见 metrics.changed_threshold。"
+        ],
+        "configRevision": 0
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t27-vision-detect": {
+      "op": "vision_detect",
+      "family": "vision",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t27-vision-detect",
+      "args": {
+        "path": "test/fixtures/vision/detect-scene.png"
+      },
+      "response": {
+        "ok": true,
+        "op": "vision_detect",
+        "path": "test/fixtures/vision/detect-scene.png",
+        "width": 640,
+        "height": 640,
+        "model": {
+          "id": "yolov5n",
+          "path": "pi-home/pi-blender/blender/vision/models/yolov5n.onnx",
+          "input_size": [
+            640,
+            640
+          ],
+          "classes": 80
+        },
+        "backend": "opencv",
+        "device": {
+          "requested": "cpu",
+          "used": "cpu"
+        },
+        "provider": "cpu",
+        "availableProviders": [],
+        "parameters": {
+          "conf": 0.25,
+          "iou": 0.45,
+          "maxDetections": 100
+        },
+        "detections": [
+          {
+            "class": 32,
+            "label": "sports ball",
+            "confidence": 0.7993,
+            "xyxy": [
+              240.35,
+              199.63,
+              302.07,
+              261.72
+            ]
+          }
+        ],
+        "count": 1,
+        "counters": {
+          "raw_candidates": 25200,
+          "above_conf": 21,
+          "after_nms": 1
+        },
+        "notes": [
+          "xyxy 使用原图像素坐标、0-based、[x0,y0,x1,y1)；类别索引来自模型 head，label 仅在 models.yml 提供 labels 时给出。",
+          "最多返回 100 条检测；原始输出数组不会离开 worker。"
+        ],
+        "configRevision": 0
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t27-vision-track": {
+      "op": "vision_track",
+      "family": "vision",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t27-vision-track",
+      "args": {
+        "frames": [
+          "test/fixtures/vision/motion-00.png",
+          "test/fixtures/vision/motion-01.png",
+          "test/fixtures/vision/motion-02.png",
+          "test/fixtures/vision/motion-03.png"
+        ],
+        "method": "lk"
+      },
+      "response": {
+        "ok": true,
+        "op": "vision_track",
+        "method": "lk",
+        "frames": [
+          {
+            "index": 0,
+            "path": "test/fixtures/vision/motion-00.png"
+          },
+          {
+            "index": 1,
+            "path": "test/fixtures/vision/motion-01.png"
+          },
+          {
+            "index": 2,
+            "path": "test/fixtures/vision/motion-02.png"
+          },
+          {
+            "index": 3,
+            "path": "test/fixtures/vision/motion-03.png"
+          }
+        ],
+        "motion": [
+          {
+            "frame": 1,
+            "points_tracked": 11,
+            "mean_flow_px": 3.273,
+            "p95_flow_px": 6,
+            "mean_dx_px": 3.273,
+            "mean_dy_px": 0
+          },
+          {
+            "frame": 2,
+            "points_tracked": 11,
+            "mean_flow_px": 3.273,
+            "p95_flow_px": 6.002,
+            "mean_dx_px": 3.273,
+            "mean_dy_px": 0
+          },
+          {
+            "frame": 3,
+            "points_tracked": 11,
+            "mean_flow_px": 3.272,
+            "p95_flow_px": 6,
+            "mean_dx_px": 3.272,
+            "mean_dy_px": 0
+          }
+        ],
+        "motion_units": "pixels per frame",
+        "luma": [
+          {
+            "frame": 1,
+            "mean_abs_diff": 7.295,
+            "p95_abs_diff": 43,
+            "median_abs_diff": 0,
+            "mad_abs_diff": 0
+          },
+          {
+            "frame": 2,
+            "mean_abs_diff": 7.295,
+            "p95_abs_diff": 43,
+            "median_abs_diff": 0,
+            "mad_abs_diff": 0
+          },
+          {
+            "frame": 3,
+            "mean_abs_diff": 7.277,
+            "p95_abs_diff": 43,
+            "median_abs_diff": 0,
+            "mad_abs_diff": 0
+          }
+        ],
+        "luma_units": "0-255 gray absolute difference per pixel, aggregated per frame",
+        "tracks": [
+          {
+            "id": 0,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              18,
+              0
+            ],
+            "path_length_px": 18,
+            "points": [
+              [
+                51,
+                28
+              ],
+              [
+                57,
+                28
+              ],
+              [
+                63,
+                28
+              ],
+              [
+                69,
+                28
+              ]
+            ]
+          },
+          {
+            "id": 1,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              18,
+              0
+            ],
+            "path_length_px": 18,
+            "points": [
+              [
+                51,
+                63
+              ],
+              [
+                57,
+                63
+              ],
+              [
+                63,
+                63
+              ],
+              [
+                69,
+                63
+              ]
+            ]
+          },
+          {
+            "id": 2,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              18,
+              -0.01
+            ],
+            "path_length_px": 18,
+            "points": [
+              [
+                20,
+                28
+              ],
+              [
+                26,
+                28
+              ],
+              [
+                32,
+                27.99
+              ],
+              [
+                38,
+                27.99
+              ]
+            ]
+          },
+          {
+            "id": 3,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              17.99,
+              0
+            ],
+            "path_length_px": 17.99,
+            "points": [
+              [
+                20,
+                63
+              ],
+              [
+                26,
+                63
+              ],
+              [
+                32,
+                63
+              ],
+              [
+                37.99,
+                63
+              ]
+            ]
+          },
+          {
+            "id": 4,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              0,
+              0
+            ],
+            "path_length_px": 0,
+            "points": [
+              [
+                119,
+                8
+              ],
+              [
+                119,
+                8
+              ],
+              [
+                119,
+                8
+              ],
+              [
+                119,
+                8
+              ]
+            ]
+          },
+          {
+            "id": 5,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              0,
+              0
+            ],
+            "path_length_px": 0,
+            "points": [
+              [
+                108,
+                8
+              ],
+              [
+                108,
+                8
+              ],
+              [
+                108,
+                8
+              ],
+              [
+                108,
+                8
+              ]
+            ]
+          },
+          {
+            "id": 6,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              0,
+              0
+            ],
+            "path_length_px": 0,
+            "points": [
+              [
+                119,
+                19
+              ],
+              [
+                119,
+                19
+              ],
+              [
+                119,
+                19
+              ],
+              [
+                119,
+                19
+              ]
+            ]
+          },
+          {
+            "id": 7,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              0,
+              0
+            ],
+            "path_length_px": 0,
+            "points": [
+              [
+                108,
+                19
+              ],
+              [
+                108,
+                19
+              ],
+              [
+                108,
+                19
+              ],
+              [
+                108,
+                19
+              ]
+            ]
+          },
+          {
+            "id": 8,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              0,
+              0
+            ],
+            "path_length_px": 0,
+            "points": [
+              [
+                10,
+                85
+              ],
+              [
+                10,
+                85
+              ],
+              [
+                10,
+                85
+              ],
+              [
+                10,
+                85
+              ]
+            ]
+          },
+          {
+            "id": 9,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              18,
+              0
+            ],
+            "path_length_px": 18,
+            "points": [
+              [
+                32,
+                29
+              ],
+              [
+                38,
+                29
+              ],
+              [
+                44,
+                29
+              ],
+              [
+                50,
+                29
+              ]
+            ]
+          },
+          {
+            "id": 10,
+            "first_frame": 0,
+            "last_frame": 3,
+            "frames_visible": 4,
+            "displacement_px": [
+              18,
+              0.01
+            ],
+            "path_length_px": 18,
+            "points": [
+              [
+                40,
+                62
+              ],
+              [
+                46,
+                62
+              ],
+              [
+                52,
+                62
+              ],
+              [
+                58,
+                62.01
+              ]
+            ]
+          }
+        ],
+        "tracks_limit": 20,
+        "stability": {
+          "mean_motion_px": 3.273,
+          "motion_std_px": 0,
+          "flicker_px": 7.289,
+          "flicker_p95_gray": 43,
+          "flicker_mad_gray": 0,
+          "jitter_px": 0.001,
+          "jump_frames": [],
+          "jump_threshold_px": 16,
+          "stable": false,
+          "criteria": {
+            "jump_over_px": 16,
+            "motion_std_max_px": 2,
+            "flicker_max_gray": 8,
+            "flicker_p95_max_gray": 32,
+            "note": "flicker_px = 逐帧 mean(|gray_t - gray_{t-1}|) 的平均值（灰度 0-255，衡量亮度变化）；motion_std_px 才是运动量的标准差。stable = 无跳变帧、亮度与运动统计均不超阈值；启发式标记，不是物理真值。"
+          }
+        },
+        "reference": null,
+        "limits": {
+          "frames": 120,
+          "tracks": 20,
+          "polyline_points": 12,
+          "total_pixels": 256000000
+        },
+        "notes": [
+          "luma 是逐帧亮度差（0-255 灰度），与 motion 分开报告；flicker_px 反映亮度变化，不是运动量。"
+        ],
+        "configRevision": 0
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t27-vision-pass": {
+      "op": "vision_pass",
+      "family": "vision",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t27-vision-pass",
+      "args": {
+        "manifests": [
+          "test/fixtures/vision/pass-manifest.json"
+        ]
+      },
+      "response": {
+        "ok": true,
+        "op": "vision_pass",
+        "roi": {
+          "x": 0,
+          "y": 0,
+          "w": 16,
+          "h": 16,
+          "sampled": false
+        },
+        "resolution": [
+          16,
+          16
+        ],
+        "limits": {
+          "manifests": 240,
+          "objects": 64,
+          "frame_objects": 16
+        },
+        "frames": [
+          {
+            "frame": 0,
+            "manifest": "test/fixtures/vision/pass-manifest.json",
+            "resolution": [
+              16,
+              16
+            ],
+            "sampled": false,
+            "warnings": [],
+            "depth": {
+              "unit": "m",
+              "min": 1.969993,
+              "max": 8.199947,
+              "mean": 5.062351,
+              "p01": 2.14781,
+              "p05": 2.529999,
+              "p50": 5.050027,
+              "p95": 7.59102,
+              "p99": 8.0222,
+              "invalid_ratio": 0.003906,
+              "valid_pixels": 255,
+              "decoded": "depth_m = near + (raw/65535) * (far - near); invalid = raw 0 (noGeometryValue, no geometry)",
+              "near": 0.1,
+              "far": 10.1
+            },
+            "normal": {
+              "space": "camera",
+              "mean": [
+                -0.024901,
+                -0.024901,
+                0.99938
+              ],
+              "angular_dispersion_deg": 20.492928,
+              "valid_ratio": 1,
+              "decoded": "n = raw*2/max - 1, normalized; camera space"
+            },
+            "alpha": {
+              "coverage": 0.449219,
+              "decoded": "alpha > max/2 counts as foreground"
+            },
+            "objects": {
+              "background_pixels": 141,
+              "unmapped_pixels": 0,
+              "rows": [
+                {
+                  "name": "Cube",
+                  "index": 1,
+                  "pixels": 60,
+                  "sampled": false,
+                  "coverage": 0.234375,
+                  "bbox": [
+                    2,
+                    2,
+                    8,
+                    12
+                  ],
+                  "median_depth_m": 3.930014
+                },
+                {
+                  "name": "Sphere",
+                  "index": 2,
+                  "pixels": 55,
+                  "sampled": false,
+                  "coverage": 0.214844,
+                  "bbox": [
+                    9,
+                    3,
+                    14,
+                    14
+                  ],
+                  "median_depth_m": 6.309964
+                }
+              ],
+              "truncated": false,
+              "object_count": 2,
+              "depth_available": true,
+              "sampled": false
+            }
+          }
+        ],
+        "aggregate": {
+          "frame_count": 1,
+          "manifest_count": 1,
+          "passes": [
+            "depth",
+            "normal",
+            "object_index",
+            "alpha"
+          ],
+          "sampled": false,
+          "depth": {
+            "unit": "m",
+            "min": {
+              "min": 1.969993,
+              "max": 1.969993,
+              "mean": 1.969993
+            },
+            "max": {
+              "min": 8.199947,
+              "max": 8.199947,
+              "mean": 8.199947
+            },
+            "mean": {
+              "min": 5.062351,
+              "max": 5.062351,
+              "mean": 5.062351
+            },
+            "invalid_ratio": {
+              "min": 0.003906,
+              "max": 0.003906,
+              "mean": 0.003906
+            },
+            "frames": 1
+          },
+          "normal": {
+            "space": "camera",
+            "angular_dispersion_deg": {
+              "min": 20.492928,
+              "max": 20.492928,
+              "mean": 20.492928
+            },
+            "valid_ratio": {
+              "min": 1,
+              "max": 1,
+              "mean": 1
+            },
+            "frames": 1
+          },
+          "alpha": {
+            "coverage": {
+              "min": 0.449219,
+              "max": 0.449219,
+              "mean": 0.449219
+            },
+            "frames": 1
+          },
+          "objects": [
+            {
+              "name": "Cube",
+              "index": 1,
+              "visible_frames": 1,
+              "coverage_mean": 0.234375,
+              "coverage_std": 0,
+              "coverage_min": 0.234375,
+              "coverage_max": 0.234375,
+              "visible_pixels_min": 60,
+              "visible_pixels_max": 60,
+              "sampled": false,
+              "bbox_union": [
+                2,
+                2,
+                8,
+                12
+              ],
+              "median_depth_m": 3.930014,
+              "depth_order": 1
+            },
+            {
+              "name": "Sphere",
+              "index": 2,
+              "visible_frames": 1,
+              "coverage_mean": 0.214844,
+              "coverage_std": 0,
+              "coverage_min": 0.214844,
+              "coverage_max": 0.214844,
+              "visible_pixels_min": 55,
+              "visible_pixels_max": 55,
+              "sampled": false,
+              "bbox_union": [
+                9,
+                3,
+                14,
+                14
+              ],
+              "median_depth_m": 6.309964,
+              "depth_order": 2
+            }
+          ],
+          "ordering": {
+            "method": "median_depth",
+            "note": "顺序只表示可见覆盖与中位深度（近→远），不是隐藏面重建或精确遮挡；bbox 重叠另给 bbox_overlap_order。"
+          },
+          "bbox_overlap_order": []
+        },
+        "warnings": []
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t27-vision-selftest": {
+      "op": "vision_selftest",
+      "family": "vision",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t27-vision-selftest",
+      "args": {},
+      "response": {
+        "ok": true,
+        "op": "vision_selftest",
+        "checks": [
+          {
+            "name": "import",
+            "status": "pass",
+            "detail": "cv2 5.0.0 / numpy 2.4.6",
+            "cv2": "5.0.0",
+            "numpy": "2.4.6"
+          },
+          {
+            "name": "synthetic_ops",
+            "status": "pass",
+            "detail": "合成图均值 80.0"
+          },
+          {
+            "name": "contours",
+            "status": "pass",
+            "detail": "Otsu+findContours：contours=1，mask_pixels=1024，area=961.0"
+          },
+          {
+            "name": "ecc",
+            "status": "pass",
+            "detail": "平移 3px 后 ECC cc=1.0"
+          },
+          {
+            "name": "flow",
+            "status": "pass",
+            "detail": "平移 4px 的 farneback：mean dx=0.626，median dx（非零区）=4.0"
+          },
+          {
+            "name": "dnn",
+            "status": "pass",
+            "detail": "模型条目 yolov5n 有效，backend=opencv，deviceUsed=cpu；自检不建 session、不加载 .onnx（首次真正加载发生在 vision_detect）。",
+            "model": "yolov5n",
+            "backend": "opencv",
+            "provider": null,
+            "deviceRequested": "cpu",
+            "deviceUsed": "cpu",
+            "loaded": false
+          }
+        ],
+        "summary": {
+          "passed": 6,
+          "failed": 0,
+          "skipped": 0
+        },
+        "versions": {
+          "protocol": 1,
+          "python": "3.11.15",
+          "cv2": "5.0.0",
+          "numpy": "2.4.6",
+          "onnxruntime": null,
+          "onnxruntimeInstalled": false
+        },
+        "backend": "opencv",
+        "device": "cpu",
+        "duration_ms": 3,
+        "notes": [
+          "DNN 关闭、无模型或未选模型时 dnn 检查为 skipped，不算失败（vision 契约）。",
+          "自检使用内存合成图，不读写模型、不联网、不写工作区。"
+        ],
+        "configRevision": 0
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
+    },
+    "t27-vision-help": {
+      "op": "vision_help",
+      "family": "vision",
+      "action": "plan",
+      "route": {
+        "kind": "host-local"
+      },
+      "id": "t27-vision-help",
+      "args": {},
+      "response": {
+        "ok": true,
+        "op": "vision_help",
+        "text": "vision_* —— Gateway host-local 视觉 op（不需要 GUI 会话、不启动 Blender、不走 lease）。\n路径规则：只接受已存在的本地文件（绝对或相对 cwd），不接受 URL / 通配符 / 脚本；解码上限 64 MP，超过返回 vision_image_too_large。\n坐标约定：原点左上，x 向右，y 向下；bbox=[x0,y0,x1,y1) 0-based；长度单位像素；深度单位米。回执只含标量与有界小数组，不含像素/mask/光流数组。\n\nvision_status()：home/env（venv、python、cv2/numpy/onnxruntime 版本）/worker(pid、启动时间、lastStartError)/dnn(experimental、backend、device.requested+used、provider、availableProviders、reason、docs、config.active/pending revision、models)/licenses。调用本身不启动 worker。\nvision_analyze({path, roi?, maxContours?})：宽高/通道、颜色均值与标准差、清晰度（Laplacian 方差）、曝光（高/低光裁剪百分比）、前景 bbox、最多 32 条轮廓与 32 条直线摘要。前景规则：有 alpha 用 alpha>0；否则 Otsu 取较小（前景）分割后最大连通域；都不可靠时 foreground=null 并说明。\nvision_compare({ref, candidate, align?, roi?})：先 ECC(MOTION_EUCLIDEAN)，失败再 ORB+单应；返回对齐方法、2x3 变换、inliers、IoU、平均绝对差、变化像素百分比、变化 bbox 与 home 下的预览路径；对齐失败返回 aligned=false，不伪造 IoU。\nvision_track({frames, method?, reference?})：frames 为 1–120 个图片或 manifest 路径；method=farneback|lk（默认 farneback）。返回每帧运动摘要/有限轨迹（最多 20 条）、序列稳定性（闪烁/抖动/跳变）与可选参考序列偏差；参考长度不一致时显式列出缺失帧，不把缺帧当 0，不返回完整光流场。\nvision_detect({path, model?, conf?, iou?, maxDetections?})：features.dnn=true 或 PIA_BLENDER_DNN=on 开启后按 models.yml 的模型 id 推理（默认 backend=opencv、device=cpu；onnxruntime 需 vision.venv 自备）。返回 class/可选 label/confidence/xyxy（最多 100 条）、backend、device.used、provider、configRevision。\nvision_pass({manifests, passes?, roi?, objects?})：读 1–240 个 manifest.json（render 产物），按 manifest 声明的 dtype/range/near+far/space/objects 解码；depth 用 depth_m=near+(raw/max)*(far-near) 还原为米并给分位数，normal 给相机空间均值/角离散，object_index 给每对象可见像素/占比/bbox/中位深度顺序，alpha 给覆盖率；不返回原始数组。\nvision_selftest()：在合成图上检查 import/颜色/轮廓/ECC/前后向；DNN 关闭或无模型时该检查 skipped、不算失败；切换 pending 时返回 dnn_config_switching 而不是启动旧 worker。\nvision_help()：本说明。\n\nmodels.yml 字段（OpenCV 5 models.yml 语义；key 是模型 id；放在 <shared root>/vision/models/ 下，路径必须是 models 目录内相对路径）：\n  yolov5n:\n    model: yolov5n.onnx        # 必填，models 目录内相对路径\n    width: 640                 # 必填，推理输入宽\n    height: 640                # 必填，推理输入高\n    postprocessing: yolov5     # 必填，本期只接受 yolov5\n    rgb: true                  # 可选，默认 false\n    mean: [0, 0, 0]            # 可选，默认 0\n    scale: 0.00392156862745098 # 可选，默认 1\n    labels: coco80.txt         # 可选，一行一类名，行号即 class id\n调用 vision_detect 时 model 只传 id；传路径/URL 会返回 vision_model_unsupported。未配置 model 或模型文件缺失返回 vision_model_unconfigured。labels 可选，缺省时只返回 class 索引。\n\nDNN 边界（DIY）：默认 opencv+cpu，不安装/不 import onnxruntime。GPU 需用户自备 venv：vision.venv 指向 venv，安装 onnxruntime(-gpu)，再设 backend=onnxruntime、device=auto|cpu|gpu；device=gpu 无 provider 时返回 dnn_device_unavailable 且不回退，device=auto 可回退 CPU 并在 reason 说明。保存后经 runtime.json 热应用：无在途请求立即切换；有在途请求时新请求返回 dnn_config_switching（retryable），旧请求用旧 revision 跑完；旧 worker 无法退出返回 dnn_config_switch_failed。\n检测可用性与实际 backend/模型状态请用 vision_status / vision_selftest：不写 runtime.json、不加载 ONNX/不联网。文档：https://github.com/sixtysevenlf/dsh-blender-plugin/blob/main/docs/vision-custom-backend.md；模型目录本地快捷版：GPU-DIY.md。"
+      },
+      "expect": {
+        "outer_ok": true,
+        "verdict": "pass",
+        "isError": false
+      }
     }
   },
   "observed": {
@@ -25095,16 +26299,6 @@
     "ticket16_real_runtime_captures": 95,
     "ticket16_capture_mode": "Blender 4.5.4 LTS --background --factory-startup; bundled dsh_blender_runtime dispatch via kernel API",
     "ticket16_split_pending_not_fixture_backed": {
-      "27": [
-        "vision_status",
-        "vision_analyze",
-        "vision_compare",
-        "vision_detect",
-        "vision_track",
-        "vision_pass",
-        "vision_selftest",
-        "vision_help"
-      ],
       "28": [
         "ext_gltf_validate",
         "ext_ext_mesh_check",
@@ -25168,6 +26362,48 @@
     "ticket16_excluded_observations": {
       "t16-asm-repair": "observed real dry-run plan required_mm 20.5 but delta_units/delta_mm [-20,0,0] only remove overlap; response excluded from fixtures, tracked by ticket 35 and not delivered as safe repair",
       "t16-help-montage": "observed real render.montage help response is not reachable through the catalog's duplicate plain help route (workflow.contract wins); response excluded from fixtures, tracked by ticket 34"
-    }
+    },
+    "ticket27_real_gateway_captures": 8,
+    "ticket27_capture_mode": "macOS arm64 loopback Gateway /plan -> host-local vision dispatcher -> real managed Python 3.11.15 worker over JSON-lines stdio; host raster fixtures under test/fixtures/vision, workspace-root prefixes normalized to relative paths",
+    "ticket27_real_worker_captures": [
+      "t27-vision-analyze",
+      "t27-vision-compare",
+      "t27-vision-detect",
+      "t27-vision-track",
+      "t27-vision-selftest"
+    ],
+    "ticket27_host_local_without_worker_spawn": [
+      "t27-vision-status",
+      "t27-vision-pass",
+      "t27-vision-help"
+    ],
+    "ticket27_runtime_prerequisites": {
+      "python": "3.11.15",
+      "cv2": "5.0.0",
+      "numpy": "2.4.6",
+      "onnxruntime": null,
+      "backend": "opencv",
+      "device": "cpu",
+      "model": "yolov5n",
+      "modelBytes": 3981910,
+      "modelSha256": "04f0e55c26f58d17145b36045780fe1250d5bd2187543e11568e5141d05b3262",
+      "assembly": "assets/blender/vision/install.mjs with pinned requirements.lock and model-pins.json"
+    },
+    "ticket27_detection_evidence": {
+      "fixture": "test/fixtures/vision/detect-scene.png",
+      "fixtureSha256": "f8f1b23963feb34de038b6ecfdfb85ae6dd34f408ab05c10d9ff9ebc4c99ef54",
+      "detections": 1,
+      "model": "yolov5n",
+      "class": 32,
+      "label": "sports ball",
+      "confidence": 0.7993,
+      "backend": "opencv",
+      "deviceUsed": "cpu"
+    },
+    "ticket27_unverified": [
+      "non-macOS assembly and worker execution",
+      "onnxruntime/GPU backend (not installed; opencv+cpu verified)",
+      "real Blender GUI addon execution (host-local vision does not require it)"
+    ]
   }
 }

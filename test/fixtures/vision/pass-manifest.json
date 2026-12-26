@@ -1,0 +1,50 @@
+{
+  "manifestVersion": 1,
+  "frame": 0,
+  "resolution": [
+    16,
+    16
+  ],
+  "passes": {
+    "depth": {
+      "path": "depth.png",
+      "dtype": "uint16",
+      "range": [
+        0,
+        65535
+      ],
+      "near": 0.1,
+      "far": 10.1
+    },
+    "normal": {
+      "path": "normal.png",
+      "dtype": "uint8",
+      "range": [
+        0,
+        255
+      ],
+      "space": "camera"
+    },
+    "object_index": {
+      "path": "objects.png",
+      "dtype": "uint16",
+      "range": [
+        0,
+        65535
+      ],
+      "objects": {
+        "0": "Background",
+        "1": "Cube",
+        "2": "Sphere"
+      }
+    },
+    "alpha": {
+      "path": "alpha.png",
+      "dtype": "uint8",
+      "range": [
+        0,
+        255
+      ]
+    }
+  }
+}

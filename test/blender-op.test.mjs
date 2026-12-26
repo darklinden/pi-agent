@@ -239,7 +239,7 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 			assert.equal(row.route.timeout_ms, entry.route.timeoutMs);
 		}
 		if (row.status === "delivered") {
-			assert.ok([14, 15, 16].includes(row.owner_ticket));
+			assert.ok([14, 15, 16, 27].includes(row.owner_ticket));
 			assert.equal(typeof row.fixture, "string");
 			const behavior = fixtures.fixtures[row.fixture];
 			assert.ok(behavior, `${row.full_name} requires a behavioral fixture`);
@@ -273,7 +273,7 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 		}
 	}
 	assert.equal(coverage.counts.delivered, delivered.length);
-	assert.equal(delivered.length, 193);
+	assert.equal(delivered.length, 201);
 	assert.deepEqual(delivered.filter((row) => row.owner_ticket === 14).map((row) => row.full_name).sort(), ["fix_decimate", "fix_help", "fix_repair", "fix_selftest"]);
 	assert.equal(delivered.filter((row) => row.owner_ticket === 15).length, 94);
 	const unimplemented = coverage.ops.filter((row) => ["surface_blend", "surface_offset", "surface_fit"].includes(row.full_name));
@@ -285,7 +285,10 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 15 && !unimplemented.includes(row)).every((row) => row.status === "delivered" && row.fixture && row.delivered_evidence), true);
 	assert.equal(delivered.filter((row) => row.owner_ticket === 16).length, 95);
 	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 16).every((row) => row.status === "delivered" && row.fixture && row.delivered_evidence === "observed-headless"), true);
-	const splitOwners = { 27: 8, 28: 7, 29: 4, 30: 10, 31: 8, 32: 2, 33: 2, 34: 1, 35: 1 };
+	assert.equal(delivered.filter((row) => row.owner_ticket === 27).length, 8);
+	assert.equal(delivered.filter((row) => row.owner_ticket === 27).every((row) => row.status === "delivered" && row.fixture === `t27-vision-${row.op}` && row.delivered_evidence === "observed-host-local-vision"), true);
+	assert.equal(coverage.tickets[27].status, "delivered");
+	const splitOwners = { 28: 7, 29: 4, 30: 10, 31: 8, 32: 2, 33: 2, 34: 1, 35: 1 };
 	for (const [owner, count] of Object.entries(splitOwners)) {
 		const rows = coverage.ops.filter((row) => row.owner_ticket === Number(owner));
 		assert.equal(rows.length, count, owner);
@@ -296,7 +299,7 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 33).every((row) => ["blockout_turntable", "gate_deliver"].includes(row.full_name)), true);
 	assert.deepEqual(coverage.ops.filter((row) => row.owner_ticket === 34).map((row) => row.full_name), ["help"]);
 	assert.deepEqual(coverage.ops.filter((row) => row.owner_ticket === 35).map((row) => row.full_name), ["asm_repair"]);
-	assert.equal(coverage.counts.pending, 46);
+	assert.equal(coverage.counts.pending, 38);
 	assert.equal(Object.keys(fixtures.fixtures).length, delivered.length);
 	const ownerCounts = { 14: 0, 15: 0, 16: 0, 27: 0, 28: 0, 29: 0, 30: 0, 31: 0, 32: 0, 33: 0, 34: 0, 35: 0 };
 	for (const row of coverage.ops) ownerCounts[row.owner_ticket] += 1;
@@ -808,7 +811,7 @@ test("ticket 16 receipts preserve observed assembly, policy and render evidence 
 	assert.equal(manifest.observed.ticket16_real_runtime_captures, 95);
 	assert.deepEqual(Object.keys(manifest.observed.ticket16_excluded_observations).sort(), ["t16-asm-repair", "t16-help-montage"]);
 	assert.equal(manifest.observed.ticket16_excluded_real_responses, undefined);
-	assert.equal(Object.keys(manifest.fixtures).length, 193);
+	assert.equal(Object.keys(manifest.fixtures).length, 201);
 	for (const key of ["t16-blockout-turntable", "t16-gate-deliver", "t16-contract-evidence", "t16-contract-ledger", "t16-asm-repair", "t16-help-montage"]) assert.equal(manifest.fixtures[key], undefined);
 	for (const key of Object.keys(manifest.fixtures).filter((name) => name.startsWith("t16-"))) {
 		assert.equal(JSON.stringify(manifest.fixtures[key].response).includes(projectRoot), false, key);
@@ -871,7 +874,7 @@ test("delivered vertical family fixtures exercise every manifest entry through b
 	const coverage = JSON.parse(readFileSync(join(assetRoot, "op-coverage.json"), "utf8"));
 	const manifest = JSON.parse(readFileSync(join(assetRoot, "op-fixtures.json"), "utf8"));
 	const delivered = coverage.ops.filter((row) => row.status === "delivered");
-	assert.equal(delivered.length, 193);
+	assert.equal(delivered.length, 201);
 	for (const row of delivered) {
 		const behavior = manifest.fixtures[row.fixture];
 		const h = fakeGateway({ planAction: (_caller, body) => ({ ok: true, op: body.op, result: structuredClone(behavior.response) }) });
@@ -1479,10 +1482,16 @@ test("live Gateway returns structured host-local and transport failures without 
 	const attached = gateway.sessions.attach(MAIN, { instanceId: "inst-op" });
 	const sessionId = attached.session.id;
 	const vision = await post(port, "/plan", { op: "vision_status", args: {} });
-	assert.equal(vision.status, 503);
-	assert.equal(vision.json.ok, false);
-	assert.equal(vision.json.code, "vision_unavailable");
-	assert.equal(vision.json.retryable, false);
+	assert.equal(vision.status, 200);
+	assert.equal(vision.json.ok, true);
+	assert.equal(vision.json.result.ok, true);
+	assert.equal(vision.json.result.install, null);
+	assert.equal(vision.json.result.worker.state, "stopped");
+	const visionWorker = await post(port, "/plan", { op: "vision_analyze", args: { path: "missing.png" } });
+	assert.equal(visionWorker.status, 503);
+	assert.equal(visionWorker.json.ok, false);
+	assert.equal(visionWorker.json.code, "vision_unavailable");
+	assert.equal(visionWorker.json.retryable, false);
 	const ext = await post(port, "/plan", { op: "gltf_validate", args: {} });
 	assert.equal(ext.status, 503);
 	assert.equal(ext.json.ok, false);

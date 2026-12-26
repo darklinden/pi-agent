@@ -44,3 +44,22 @@ settings channel.
 
 No alternate Blender bridge, MCP-for-Blender server, or modified addon archive
 is bundled.
+
+## Host-local vision runtime
+
+`assets/blender/vision/worker` is the unchanged Python vision worker from
+`runtime/vision/worker` at the same pinned reference revision. It remains
+under the BSD 3-Clause License in `assets/blender/LICENSE`.
+
+The host-side modules in `assets/blender/vision/*.mjs` are adapted from the
+reference `runtime/vision` TypeScript modules at that revision: types were
+erased for pi's dependency-free Node runtime, imports and worker spawning were
+rewired to Node built-ins, and configuration/help strings use pi-blender names.
+The pi-owned launcher and installer are distributed under the same BSD 3-Clause
+License. `requirements.lock`, `GPU-DIY.md`, and `model-pins.json` retain the
+pinned upstream dependency identities and attribution.
+
+No model weights or Python wheels are redistributed in this repository. The
+explicit installer downloads the official YOLOv5 v7.0 `yolov5n.onnx` from
+Ultralytics under GPL-3.0 and OpenCV/NumPy wheels from PyPI under their own
+licenses, verifying pinned sizes and SHA-256 digests before installation.

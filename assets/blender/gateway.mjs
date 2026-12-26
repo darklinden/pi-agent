@@ -29,6 +29,7 @@ import { jobFailure } from "./job-model.mjs";
 import { JobQueue, QueueError } from "./job-queue.mjs";
 import { JobStore } from "./job-store.mjs";
 import { loopAction, opHttpStatus, optAction, planAction, presetAction } from "./op-gateway.mjs";
+import { createVisionRuntime } from "./vision/runtime.mjs";
 import { buildPythonInvocation, clampFrameSize, parseActOutput, PY_DEFAULT_TIMEOUT_MS, PY_FRAME_TIMEOUT_MS } from "./python-kernel.mjs";
 import {
 	acquireHomeLock,
@@ -147,13 +148,24 @@ export class BlenderGateway {
 			throw hostError("invalid_home", "pi-blender gateway requires the pi-blender agentDir");
 		}
 		this.options = options;
-		this.env = options.env ?? process.env;
-		this.homedir = options.homedir ?? os.homedir();
-		this.config = loadBlenderConfig({ ...options, env: this.env, homedir: this.homedir });
+			this.env = options.env ?? process.env;
+			this.homedir = options.homedir ?? os.homedir();
+			this.clock = options.now ?? Date.now;
+			this.config = loadBlenderConfig({ ...options, env: this.env, homedir: this.homedir });
 		this.paths = this.config.home;
-		this.platform = this.config.platform;
-		this.clock = options.now ?? Date.now;
-		this.gatewayId = options.gatewayId ?? `gw-${randomUUID()}`;
+		this.vision = Object.prototype.hasOwnProperty.call(options, "visionRuntime")
+			? options.visionRuntime
+			: createVisionRuntime({
+					homeDir: this.paths.stateDir,
+					sharedRoot: this.paths.stateDir,
+					env: this.env,
+					now: this.clock,
+					fileConfig: this.config.fileConfig,
+					pluginConfig: { vision: { model: this.config.vision.model } },
+					cwd: this.config.cwd,
+				});
+			this.platform = this.config.platform;
+			this.gatewayId = options.gatewayId ?? `gw-${randomUUID()}`;
 		this.heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
 		this.deadAfterMs = options.deadAfterMs ?? HEARTBEAT_DEAD_MS;
 		this.settingsAckTimeoutMs = options.settingsAckTimeoutMs ?? SETTINGS_ACK_TIMEOUT_MS;
@@ -496,14 +508,24 @@ export class BlenderGateway {
 	}
 
 	async stop() {
+		const disposeVision = async () => {
+			if (this.vision && typeof this.vision.dispose === "function") {
+				try {
+					await this.vision.dispose();
+				} catch {}
+			}
+		};
 		if (this.state === "stopped" || this.state === "idle") {
+			await disposeVision();
 			this.state = "stopped";
 			return;
 		}
 		if (this.state === "stopping") return;
 		this.state = "stopping";
+		const visionDisposed = disposeVision();
 		this.sessions.beginVirtualGuiShutdown();
 		await this.stopJobRuntime();
+		await visionDisposed;
 		try {
 			this.virtualGuiStopFailures = await this.sessions.stopAllVirtualGui();
 		} finally {

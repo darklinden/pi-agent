@@ -106,6 +106,7 @@ assets/blender/inspect-tool.mjs  model-facing blender_inspect tool and session s
 assets/blender/skills/blender-modeling/  bundled MIT modeling skill (SKILL.md, LICENSE, NOTICE.md, references)
 assets/blender/addon/dsh_blender_bridge.zip  unchanged GPL addon 2.1.1 (protocol 13) with LICENSE/NOTICE
 assets/blender/python/dsh_blender_runtime/   unchanged Python runtime bundled for addon settings
+assets/blender/vision/  host-local vision JS/worker adaptation, pinned wheel/model metadata, explicit installer and third-party attribution
 assets/blender/manifest.json  SHA-256 manifest for bundled addon/runtime/skill (byte counts for archives, standalone components and skill files)
 assets/blender/NOTICE.md      pi host BSD attribution and third-party notices
 assets/reviewed-baseline.mjs   report-only drift check against the tracked security-reviewed baseline
@@ -978,9 +979,29 @@ does not prevent the host from starting, and no Blender executable is required b
 front end. This slice provides the Gateway, lifecycle, discovery and diagnostics. The
 `blender_session`, `blender_py`, `blender_see`, `blender_run` and `blender_inspect`
 model tools provide session ownership/transactions, the persistent Python kernel, GUI
-observation, render/headless jobs and read-only addon inspection. The remaining
-Blender op tools and vision operations are later tickets and are not registered by this
-extension.
+observation, render/headless jobs and read-only addon inspection. Delivered catalog
+operations, including the eight `vision_*` operations, are exposed through
+`blender_op`; remaining catalog tickets are tracked in the migration issue map.
+
+Vision uses a real host-local Python worker and needs a separately installed runtime;
+the Gateway never downloads or installs prerequisites on startup or on an op call.
+From the checkout root, an explicit install for the fixed home is:
+
+```sh
+node assets/blender/vision/install.mjs --home pi-home/pi-blender/blender --python /opt/homebrew/bin/python3.11
+```
+
+The installer accepts GIL-enabled CPython 3.11–3.13 (free-threaded builds are rejected),
+creates the private home-local venv from
+hash-pinned wheels and fetches the pinned `yolov5n.onnx` only after explicit command
+invocation. Python wheels and model weights are not committed; OpenCV CPU is the
+default detection backend and onnxruntime/GPU are not installed. On this host the
+installed runtime is macOS arm64 evidence only; other platforms and Python versions
+are unverified. Enable detection with `PIA_BLENDER_DNN=on` or `features.dnn=true`,
+then check `vision_status` / `vision_selftest`. Without a runtime, `vision_status`,
+`vision_help` and pure-JS `vision_pass` still work, while worker-backed operations
+return structured `vision_unavailable`. Status re-verifies the installed model hash
+and real OpenCV/NumPy imports instead of trusting a stale install record.
 
 `blender_session` (registered by the same extension) exposes the reference session
 lifecycle: `list`, `status`, `doctor`, `attach`/`claim`, `detach`, `release`, `grant`,
