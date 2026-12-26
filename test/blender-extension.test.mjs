@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from "n
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createBlenderExtension } from "../assets/blender/extension.mjs";
+import { callerForContext, createBlenderExtension } from "../assets/blender/extension.mjs";
 
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const fixtures = new Set();
@@ -84,6 +84,8 @@ test("extension factory is scoped to pi-blender and requires its agent dir", () 
 	assert.deepEqual([...pi.handlers.keys()].sort(), ["session_shutdown", "session_start"]);
 	assert.equal(pi.commands.has("blender"), true);
 	assert.equal(pi.tools.has("blender_session"), true);
+	assert.equal(pi.tools.has("blender_py"), true);
+	assert.equal(pi.tools.get("blender_py").parameters.properties.code.type, "string");
 	const command = pi.commands.get("blender");
 	assert.match(command.description, /status/);
 	assert.match(command.description, /doctor/);
@@ -91,6 +93,19 @@ test("extension factory is scoped to pi-blender and requires its agent dir", () 
 	assert.deepEqual(command.getArgumentCompletions("").map((item) => item.value), ["status", "doctor", "help"]);
 	assert.equal(command.getArgumentCompletions("doctor "), null);
 	assert.equal(existsSync(join(paths.agentDir, "blender")), false, "loading the extension must not touch home state before a session starts");
+});
+
+test("tool callers derive subagent role from child session lineage instead of claiming main", () => {
+	const gateway = { paths: { hostId: "host-local" } };
+	const main = callerForContext({ sessionManager: { getSessionId: () => "parent-session", getHeader: () => ({ type: "session", id: "parent-session" }) } }, gateway);
+	assert.deepEqual(main, { hostId: "host-local", sessionId: "parent-session", agentId: "main", role: "main" });
+	const child = callerForContext({ sessionManager: { getSessionId: () => "child-session", getHeader: () => ({ type: "session", id: "child-session", parentSession: "parent-session" }) } }, gateway);
+	assert.deepEqual(child, { hostId: "host-local", sessionId: "parent-session", agentId: "child-session", role: "subagent" });
+	const named = callerForContext({ agentId: "redteam-reviewer", sessionManager: { getSessionId: () => "child-named", getHeader: () => ({ parentSession: "parent-session" }) } }, gateway);
+	assert.equal(named.sessionId, "parent-session");
+	assert.equal(named.agentId, "redteam-reviewer");
+	assert.equal(named.role, "subagent");
+	assert.deepEqual(callerForContext({}, gateway), { hostId: "host-local", sessionId: "ephemeral", agentId: "main", role: "main" });
 });
 
 test("/blender status and doctor report gateway, addon instances, bundle and absent Blender without failing boot", async () => {

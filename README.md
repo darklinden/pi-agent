@@ -455,6 +455,46 @@ write ops require an `exclusive` write scope while read ops only need a visible
 session, and every attempt is appended as a JSON line to
 `<home>/blender/txn/audit.jsonl`.
 
+`blender_py` (registered by the same extension) executes Python only in an
+attached, properly owned live GUI session through `gateway.actAction` or loopback
+`POST /act`. It never starts or falls back to headless Blender. Main may run
+directly unless an overlapping grant belongs to another agent; a subagent needs a
+covering exclusive write grant. Executions are serialized per GUI session.
+`wait_ms` waits up to 5000 ms for `py_busy` to clear. A Gateway timeout returns
+`py_still_running` with the holder, start time and retry hint, and keeps the
+Python lock while Blender may still be executing; `gateway.resetPythonKernel`
+and `POST /act` with `reset:true` or `op:"reset"` start a fresh kernel namespace
+under the same gate.
+
+The kernel namespace is the bundled runtime's persistent `K` module, shared by
+inline `code` and `file` executions in the same owned session lifecycle.
+Variables, imports and definitions survive later calls and ordinary Python
+exceptions; owner TTL expiry, an ownership change, release/detach, a disconnected
+or reconnected addon, Gateway restart or an explicit reset produce a fresh
+namespace, and other sessions never share it. Tool callers come from the host
+context, not tool arguments: a pi child session with `parentSession` in its
+session header is a `subagent` in that parent session, using an explicit context
+`agentId` or its own child session id as the agent identity, never `main`. It
+must attach and receive an exclusive grant before it can execute. Receipts
+follow the reference envelope with raw stdout capped at 16000
+characters, stderr at 8000 and traceback at 6000 before model-facing redaction
+and display clipping (`stderr` 1200, `traceback` 2000, `stdout` 3000). Execution
+failures return `py_error` with traceback, stdout and stderr for repair.
+
+With `see` omitted or true, a successful call also captures the current viewport
+through `gateway.captureFrame` / `GET /frame.png`. `max_size` defaults to 560 and
+is clamped to 120-1600. Frames are saved as private PNGs under
+`<home>/blender/cache/python-frames/`, hashed by the first 8 hex digits of MD5,
+and are not automatically removed. A raw PNG up to 512 KiB is attached as a pi image
+content block; a larger PNG is not inlined and the text receipt names its durable
+path instead, and each oversized capture returns its own saved path without
+deduplication. Consecutive byte-identical inline frames for the same kernel
+namespace and size are deduplicated with a repeat note unless `force:true`;
+reset, release or reconnect starts a fresh dedupe namespace. `see:false` skips
+the capture. The loopback `GET /frame.png` route requires `X-PI-*` caller headers
+for an owner or attached agent visible through the session read gate. Screenshot
+failure never hides or fails the Python receipt.
+
 In pi, `/blender status` reports the gateway, addon instances, Blender discovery and
 vision defaults; `/blender doctor` reports checks and warnings without changing state.
 `/blender doctor --fix` is deliberately report-only and exits as a notified error after
@@ -604,7 +644,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-extension.test.mjs test/blender-front.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-extension.test.mjs test/blender-front.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule

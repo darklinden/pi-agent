@@ -1,13 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBlenderConfig } from "./config.mjs";
-import { normalizeCaller, runSessionAction, SessionRegistry, statusForResult } from "./session.mjs";
+import { callerKey, fail, normalizeCaller, runSessionAction, SessionRegistry, statusForResult } from "./session.mjs";
 import { dispatchTxnAction, TransactionService } from "./txn.mjs";
+import { buildPythonInvocation, clampFrameSize, parseActOutput, PY_DEFAULT_TIMEOUT_MS, PY_FRAME_TIMEOUT_MS } from "./python-kernel.mjs";
 import {
 	acquireHomeLock,
 	discoverBlenderGateways,
@@ -33,6 +34,7 @@ import {
 	buildSettings,
 	mergeSettings,
 	settingsViewOf,
+	toBlenderPath,
 	validateSettings,
 	validateSettingsAck,
 	validateSettingsUpdateAck,
@@ -84,6 +86,15 @@ function deepClone(value) {
 	return value === undefined ? undefined : structuredClone(value);
 }
 
+function kernelEnvironment(platform, env, homedir) {
+	const wsl = platform === "linux" && Boolean(env?.WSL_DISTRO_NAME || env?.WSL_INTEROP);
+	return {
+		os: platform === "darwin" ? "macos" : platform === "win32" ? "windows" : wsl ? "wsl" : "linux",
+		distro: env?.WSL_DISTRO_NAME || "Ubuntu",
+		home: homedir || env?.HOME || "",
+	};
+}
+
 function allowedLoopbackHost(header, port) {
 	if (typeof header !== "string") return false;
 	const match = /^(127\.0\.0\.1|localhost|\[::1\])(?::(\d+))?$/i.exec(header.trim());
@@ -108,6 +119,10 @@ export class BlenderGateway {
 		this.deadAfterMs = options.deadAfterMs ?? HEARTBEAT_DEAD_MS;
 		this.settingsAckTimeoutMs = options.settingsAckTimeoutMs ?? SETTINGS_ACK_TIMEOUT_MS;
 		this.maxMessageBytes = options.maxMessageBytes ?? MAX_MESSAGE_BYTES;
+		this.pythonTimeoutMs = options.pythonTimeoutMs ?? PY_DEFAULT_TIMEOUT_MS;
+		this.pythonFrameTimeoutMs = options.pythonFrameTimeoutMs ?? PY_FRAME_TIMEOUT_MS;
+		this.frameSeq = 0;
+		this.pythonResetCounts = new Map();
 		this.onEvent = options.onEvent;
 		this.port = options.port ?? this.config.gatewayPort;
 		this.host = "127.0.0.1";
@@ -873,6 +888,130 @@ export class BlenderGateway {
 		return extractTxnLoop(out);
 	}
 
+	pythonNamespaceKey(session, instanceId, resetCount) {
+		const connection = this.connectionFor(instanceId);
+		const epoch = connection?.epoch ?? 0;
+		return `${this.gatewayId}|${session.id}|${session.instanceId}|${session.kernelGeneration || 0}|${epoch}|${resetCount}`;
+	}
+
+	executionError(error, started, session, file) {
+		return {
+			ok: false,
+			ms: Math.max(0, Math.round(Date.now() - started)),
+			mainThreadMs: null,
+			executed: false,
+			stdout: "",
+			stderr: "",
+			error: String(error?.message ?? error),
+			traceback: null,
+			file: file || null,
+			marker_missing: false,
+			sceneEpoch: null,
+			errorKind: error?.code ?? "addon_error",
+			sessionId: session?.id ?? null,
+			instanceId: session?.instanceId ?? null,
+		};
+	}
+
+	async runPythonCall(caller, body = {}, forceReset = false) {
+		const identity = normalizeCaller(caller);
+		if (!identity) return fail("caller_identity_required", "gateway", "Python execution requires a caller identity", "call through the pi extension tool or provide X-PI caller headers", {});
+		const payload = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+		const reset = forceReset || payload.reset === true || payload.op === "reset";
+		const file = !reset && payload.file !== undefined && payload.file !== null && payload.file !== "" ? String(payload.file) : null;
+		const code = String(payload.code ?? "");
+		if (!reset && !file && !code) return fail("invalid_params", "kernel", "blender_py requires code or file", "pass Python source in code or a .py file path in file", {});
+		const sessionId = payload.sessionId === undefined || payload.sessionId === null ? undefined : String(payload.sessionId);
+		const waitMs = Number(payload.waitMs ?? payload.wait_ms) || 0;
+		const begin = await this.sessions.beginPy(identity, sessionId, waitMs);
+		if (!begin.ok) return begin;
+		let held = true;
+		let session = null;
+		const started = Date.now();
+		const requestedTimeout = Number(payload.timeoutMs ?? payload.timeout_ms);
+		const timeoutMs = Number.isFinite(requestedTimeout) && requestedTimeout > 0 ? requestedTimeout : this.pythonTimeoutMs;
+		try {
+			session = this.sessions.getSession(begin.sessionId);
+			if (!session) return fail("session_not_found", "session", "the session disappeared", "re-attach the GUI session", {});
+			const instanceId = session.instanceId;
+			let resetCount = this.pythonResetCounts.get(session.id) || 0;
+			if (reset) {
+				resetCount += 1;
+				this.pythonResetCounts.set(session.id, resetCount);
+			}
+			const runtimeDir = dirname(this.runtimePackageDir);
+			const mapOptions = { platform: this.platform, env: this.env, blenderExe: this.config.blenderExe };
+			const runtimePath = toBlenderPath(runtimeDir, mapOptions);
+			const blenderSnapshots = toBlenderPath(this.paths.dirs.snapshots, mapOptions);
+			const env = kernelEnvironment(this.platform, this.env, this.homedir);
+			const namespaceKey = this.pythonNamespaceKey(session, instanceId, resetCount);
+			const invocation = buildPythonInvocation({
+				runtimeDir: runtimePath,
+				winTmp: blenderSnapshots,
+				env,
+				key: namespaceKey,
+				code,
+				file,
+				reset,
+			});
+			const out = await this.send("execute_code", { code: invocation }, { timeoutMs, instanceId });
+			const elapsed = Math.max(0, Math.round(Date.now() - started));
+			const receipt = parseActOutput(out);
+			const reportedMain = out && typeof out === "object" ? Number(out.mainThreadMs ?? out.main_thread_ms ?? out.timing?.main_thread_ms) : Number.NaN;
+			const result = {
+				...receipt,
+				ms: elapsed,
+				mainThreadMs: Number.isFinite(reportedMain) && reportedMain >= 0 ? Math.round(reportedMain) : elapsed,
+				file: reset ? null : file,
+				sessionId: session.id,
+				instanceId,
+				kernelKey: namespaceKey,
+			};
+			if (reset) return { ...result, ok: receipt.ok === true, reset: receipt.ok === true };
+			return result;
+		} catch (error) {
+			if (error instanceof GatewayChannelError && error.code === "addon_timeout") {
+				const still = this.sessions.timeoutPy(identity, begin.sessionId);
+				if (!still.ok) {
+					held = false;
+					return still;
+				}
+			}
+			return this.executionError(error, started, session, reset ? null : file);
+		} finally {
+			if (held) {
+				const active = this.sessions.getSession(begin.sessionId)?.activePy;
+				if (active && callerKey(active.caller) === callerKey(identity)) this.sessions.endPy(identity, begin.sessionId);
+			}
+		}
+	}
+
+	async actAction(caller, body = {}) {
+		return this.runPythonCall(caller, body, false);
+	}
+
+	async resetPythonKernel(caller, body = {}) {
+		return this.runPythonCall(caller, body, true);
+	}
+
+	async captureFrame(options = {}) {
+		const size = clampFrameSize(options.size);
+		const instanceId = options.instanceId === undefined || options.instanceId === null || options.instanceId === "" ? undefined : String(options.instanceId);
+		const target = this.resolveInstance(instanceId);
+		const directory = join(this.paths.dirs.cache, "python-frames");
+		mkdirSync(directory, { recursive: true, mode: 0o700 });
+		const sequence = ++this.frameSeq;
+		const hostPath = join(directory, `py-see-${String(Date.now())}-${String(sequence)}-${randomUUID().slice(0, 8)}.png`);
+		const addonPath = toBlenderPath(hostPath, { platform: this.platform, env: this.env, blenderExe: this.config.blenderExe });
+		const started = Date.now();
+		const meta = await this.send("get_viewport_screenshot", { max_size: size, filepath: addonPath, format: "png" }, { timeoutMs: this.pythonFrameTimeoutMs, instanceId: target.view.instanceId });
+		if (meta && typeof meta === "object" && (meta.error || meta.ok === false)) throw new Error(String(meta.error || meta.message || "viewport screenshot failed"));
+		const png = readFileSync(hostPath);
+		if (png.length < 8 || png[0] !== 0x89 || png[1] !== 0x50 || png[2] !== 0x4e || png[3] !== 0x47) throw new Error("viewport screenshot did not produce a PNG file");
+		const hash = createHash("md5").update(png).digest("hex").slice(0, 8);
+		return { png, path: hostPath, hash, ms: Math.max(0, Date.now() - started), size, meta };
+	}
+
 	status() {
 		const instances = this.listInstances();
 		const ready = instances.some((view) => view.ready);
@@ -1026,8 +1165,9 @@ export class BlenderGateway {
 				return;
 			}
 			const method = String(request.method || "GET").toUpperCase();
-			const pathname = new URL(String(request.url || "/"), "http://127.0.0.1").pathname;
-			if (method === "POST" && (pathname === "/lease" || pathname === "/release" || pathname === "/txn")) {
+			const parsedUrl = new URL(String(request.url || "/"), "http://127.0.0.1");
+			const pathname = parsedUrl.pathname;
+			if (method === "POST" && (pathname === "/lease" || pathname === "/release" || pathname === "/txn" || pathname === "/act")) {
 				const body = await readJsonBody(request);
 				if (!body.ok) {
 					this.json(response, 400, { ok: false, code: body.error, error: body.error });
@@ -1046,6 +1186,12 @@ export class BlenderGateway {
 				if (pathname === "/release") {
 					const result = this.sessions.release(caller, body.value.sessionId === undefined ? undefined : String(body.value.sessionId));
 					this.json(response, statusForResult(result), result);
+					return;
+				}
+				if (pathname === "/act") {
+					const result = await this.actAction(caller, body.value);
+					const status = result.ok === false && result.code ? (result.code === "invalid_params" ? 400 : 409) : 200;
+					this.json(response, status, result);
 					return;
 				}
 				const result = await dispatchTxnAction(this.sessions, this.txn, caller, body.value);
@@ -1080,6 +1226,34 @@ export class BlenderGateway {
 			}
 			if (pathname === "/doctor") {
 				this.json(response, 200, await this.doctor());
+				return;
+			}
+			if (pathname === "/frame.png") {
+				const caller = callerFromHttp(request);
+				if (!caller) {
+					this.json(response, 403, { ok: false, code: "caller_identity_required", error: "frame capture requires a caller identity" });
+					return;
+				}
+				const gate = this.sessions.readGate(caller, { instanceId: parsedUrl.searchParams.get("instanceId") || undefined });
+				if (gate) {
+					this.json(response, statusForResult(gate), gate);
+					return;
+				}
+				try {
+					const frame = await this.captureFrame({
+						size: parsedUrl.searchParams.get("size") ?? undefined,
+						instanceId: parsedUrl.searchParams.get("instanceId") || undefined,
+					});
+					response.writeHead(200, {
+						"Content-Type": "image/png",
+						"Content-Length": frame.png.length,
+						"Cache-Control": "no-store",
+						"X-Content-Type-Options": "nosniff",
+					});
+					response.end(frame.png);
+				} catch (error) {
+					this.json(response, 502, { ok: false, error: String(error?.message ?? error), diagnosis: error?.code ?? null });
+				}
 				return;
 			}
 			if (pathname === "/who") {

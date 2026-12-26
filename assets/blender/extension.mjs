@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBlenderGateway } from "./gateway.mjs";
 import { resolveBlenderPaths } from "./home.mjs";
+import { createBlenderPythonTool } from "./python-tool.mjs";
 import { createBlenderSessionTool } from "./session-tool.mjs";
 
 const DEFAULT_PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -61,9 +62,15 @@ function usage() {
 	return "Usage: /blender status|doctor\n  status  show the local Gateway, ready addon instances and configuration\n  doctor  check home ownership, bundled assets, addon health and local Blender availability";
 }
 
-function callerForContext(ctx, gateway) {
-	const sessionId = ctx?.sessionManager?.getSessionId?.() ?? ctx?.sessionId ?? "ephemeral";
-	return { hostId: gateway.paths.hostId, sessionId: String(sessionId), agentId: "main", role: "main" };
+export function callerForContext(ctx, gateway) {
+	const ownSessionId = String(ctx?.sessionManager?.getSessionId?.() ?? ctx?.sessionId ?? "ephemeral");
+	const header = typeof ctx?.sessionManager?.getHeader === "function" ? ctx.sessionManager.getHeader() : null;
+	const parentSession = header && typeof header === "object" ? header.parentSession : undefined;
+	if (parentSession) {
+		const agentId = ctx?.agentId || ctx?.agentName || ownSessionId;
+		return { hostId: gateway.paths.hostId, sessionId: String(parentSession), agentId: String(agentId), role: "subagent" };
+	}
+	return { hostId: gateway.paths.hostId, sessionId: ownSessionId, agentId: "main", role: "main" };
 }
 
 export function createBlenderExtension(options = {}) {
@@ -158,6 +165,12 @@ export function createBlenderExtension(options = {}) {
 		if (typeof pi.registerTool === "function") {
 			pi.registerTool(
 				createBlenderSessionTool({
+					ensureHost: (ctx) => startHost(ctx),
+					callerFor: (ctx, gateway) => callerForContext(ctx, gateway),
+				}),
+			);
+			pi.registerTool(
+				createBlenderPythonTool({
 					ensureHost: (ctx) => startHost(ctx),
 					callerFor: (ctx, gateway) => callerForContext(ctx, gateway),
 				}),

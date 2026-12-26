@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export const OWNER_TTL_MS = 120000;
 export const GRANT_TTL_MS = 30000;
 export const NOTICE_TTL_MS = 15000;
+export const PY_WAIT_MAX_MS = 5000;
 const MAX_AGENTS = 8;
 const COLORS = ["#4C8DFF", "#2F7FF9", "#5AA9FF", "#7B61FF", "#00A6ED", "#2FBF71"];
 const SCOPE_KINDS = ["exclusive", "collection", "prefix", "object"];
@@ -279,6 +281,7 @@ export function createSession(instance, caller, now = Date.now()) {
 		paused: false,
 		pausedAt: null,
 		activePy: null,
+		kernelGeneration: 0,
 		humanEdits: new Map(),
 		humanModifiedAt: null,
 		orphanedAt: null,
@@ -294,6 +297,7 @@ export function pruneSessions(sessions, listInstances, now = Date.now()) {
 	const instances = listInstances();
 	for (const session of sessions.values()) {
 		if (session.owner && now - session.owner.heartbeatAt > OWNER_TTL_MS) {
+			session.kernelGeneration = (session.kernelGeneration || 0) + 1;
 			session.owner = null;
 			session.orphanedAt = now;
 			session.grants.clear();
@@ -307,6 +311,9 @@ export function pruneSessions(sessions, listInstances, now = Date.now()) {
 		if (session.kind === "user-gui" && session.instanceId) {
 			const instance = instances.find((candidate) => candidate.instanceId === session.instanceId);
 			if (!instance || !instance.ready) {
+				if (session.status === "ready" || session.owner || session.activePy) {
+					session.kernelGeneration = (session.kernelGeneration || 0) + 1;
+				}
 				session.owner = null;
 				session.agents.clear();
 				session.grants.clear();
@@ -741,6 +748,7 @@ export class SessionRegistry {
 		session.agents.clear();
 		session.grants.clear();
 		session.activePy = null;
+		session.kernelGeneration = (session.kernelGeneration || 0) + 1;
 		session.paused = false;
 		session.pausedAt = null;
 		session.humanEdits.clear();
@@ -868,6 +876,46 @@ export class SessionRegistry {
 			return { ok: true, sessionId: session.id, mode: "grant", grantId: grant.id };
 		}
 		return fail("scope_required", "session", "the write scope was not granted to this agent", "ask the main agent to grant the declared scope", { requested: effective, held: [...session.grants.values()].filter((grant) => callerKey(grant.holder) === callerKey(caller)).map((grant) => grantView(grant)) });
+	}
+
+	async beginPy(caller, sessionId, waitMs = 0) {
+		const requested = Number(waitMs);
+		const budget = Number.isFinite(requested) && requested > 0 ? Math.min(PY_WAIT_MAX_MS, requested) : 0;
+		const deadline = Date.now() + budget;
+		for (;;) {
+			const result = this.authorizeWrite(caller, sessionId, [{ kind: "exclusive" }], { py: true });
+			if (result.ok) {
+				const session = this.sessions.get(result.sessionId);
+				if (!session) return fail("session_not_found", "session", "the session disappeared", "re-attach the GUI session", {});
+				if (session.activePy) {
+					return fail("py_busy", "session", "another Python call is already running in this session", "retry after the active Python call finishes, or pass wait_ms to wait for it", { holder: callerView(session.activePy.caller), startedAt: session.activePy.startedAt, retryAfterMs: 250 });
+				}
+				session.activePy = { caller: { ...caller }, startedAt: this.now() };
+				return { ok: true, sessionId: session.id };
+			}
+			if (result.code !== "py_busy" || Date.now() >= deadline) return result;
+			await sleep(Math.min(250, Math.max(1, deadline - Date.now())));
+		}
+	}
+
+	timeoutPy(caller, sessionId) {
+		const session = sessionId ? this.sessions.get(String(sessionId)) : this.findForCaller(caller);
+		if (!session || !session.activePy || callerKey(session.activePy.caller) !== callerKey(caller)) return { ok: true, running: false };
+		return fail("py_still_running", "session", "Python is still running after the caller timeout", "wait for the call to finish or inspect the session before retrying", {
+			holder: callerView(session.activePy.caller),
+			startedAt: session.activePy.startedAt,
+			retryAfterMs: 500,
+		});
+	}
+
+	endPy(caller, sessionId) {
+		const session = sessionId ? this.sessions.get(String(sessionId)) : this.findForCaller(caller);
+		if (!session || !session.activePy) return { ok: true, released: false };
+		if (callerKey(session.activePy.caller) !== callerKey(caller) && !isMain(session, caller)) {
+			return fail("scope_forbidden", "session", "only the holder or the main agent can end Python execution", "ask the holder to finish", {});
+		}
+		session.activePy = null;
+		return { ok: true, released: true };
 	}
 }
 
