@@ -8,6 +8,10 @@ import { fileURLToPath } from "node:url";
 import { loadBlenderConfig } from "./config.mjs";
 import { callerKey, fail, normalizeCaller, runSessionAction, SessionRegistry, statusForResult } from "./session.mjs";
 import { dispatchTxnAction, TransactionService } from "./txn.mjs";
+import { createJobExecutor } from "./job-executors.mjs";
+import { jobFailure } from "./job-model.mjs";
+import { JobQueue, QueueError } from "./job-queue.mjs";
+import { JobStore } from "./job-store.mjs";
 import { buildPythonInvocation, clampFrameSize, parseActOutput, PY_DEFAULT_TIMEOUT_MS, PY_FRAME_TIMEOUT_MS } from "./python-kernel.mjs";
 import {
 	acquireHomeLock,
@@ -72,6 +76,24 @@ function hostError(code, message, details = {}) {
 	error.code = code;
 	error.details = details;
 	return error;
+}
+
+function jobErrorResult(error, fallbackCode = "job_execution_failed") {
+	if (error instanceof QueueError) return { ok: false, error: error.message, code: error.code, stage: error.stage, failure: error.failure };
+	const message = error instanceof Error ? error.message : String(error);
+	const code = typeof error?.code === "string" && /^[a-z][a-z0-9_]*$/.test(error.code) ? error.code : fallbackCode;
+	return { ok: false, error: message, code, stage: "jobs", failure: jobFailure(code, "jobs", message, "Inspect the job and Gateway state, then retry.", {}) };
+}
+
+function jobResultStatus(result) {
+	if (result?.ok === true) return 200;
+	const code = result?.code || result?.failure?.code;
+	if (code === "job_forbidden") return 403;
+	if (code === "queue_unknown_job") return 404;
+	if (code === "queue_full") return 429;
+	if (code === "queue_closed" || code === "job_queue_unavailable") return 503;
+	if (["invalid_params", "render_script_forbidden", "render_config_invalid", "queue_unknown_op", "job_read_only", "caller_identity_required"].includes(code)) return 400;
+	return 500;
 }
 
 function sha256(bytes) {
@@ -155,6 +177,11 @@ export class BlenderGateway {
 			now: this.clock,
 			execute: typeof options.txnExecute === "function" ? options.txnExecute : (op, args) => this.runAddonTxn(op, args),
 		});
+		this.perfExecute = typeof options.perfExecute === "function" ? options.perfExecute : null;
+		this.renderExecute = typeof options.renderExecute === "function" ? options.renderExecute : null;
+		this.jobExecutor = null;
+		this.jobStore = null;
+		this.jobQueue = null;
 	}
 
 	emit(event) {
@@ -217,6 +244,68 @@ export class BlenderGateway {
 		return bundle;
 	}
 
+	async initJobRuntime() {
+		if (this.jobQueue) return;
+		const options = this.options;
+		let executor = options.jobExecutor ?? null;
+		if (!executor) {
+			executor = createJobExecutor({
+				gateway: this,
+				stateDir: this.paths.stateDir,
+				blenderExe: options.blenderExe ?? this.config.blenderExe ?? null,
+				detectBlender: options.detectBlender,
+				spawnImpl: options.spawnImpl,
+				killTreeImpl: options.killTreeImpl,
+				logCap: options.jobLogCap,
+				artifactLimit: options.jobArtifactLimit,
+				pidFile: options.supervisorPids,
+				cwd: options.cwd ?? this.config.cwd ?? process.cwd(),
+				env: this.env,
+				homedir: this.homedir,
+				platform: this.platform,
+				now: this.clock,
+			});
+		}
+		if (!options.jobQueue && typeof executor.reapOrphans === "function") await executor.reapOrphans();
+		this.jobExecutor = executor;
+		if (options.jobQueue) {
+			this.jobQueue = options.jobQueue;
+			this.jobStore = options.jobStore ?? options.jobQueue.store ?? null;
+			return;
+		}
+		this.jobStore = options.jobStore ?? new JobStore({
+			homeDir: this.paths.stateDir,
+			queueFile: join(this.paths.dirs.queue, "queue.json"),
+			now: this.clock,
+			id: options.jobId,
+			logCap: options.jobLogCap,
+			maxJobs: options.jobMaxRecords,
+		});
+		this.jobQueue = new JobQueue({
+			executor,
+			store: this.jobStore,
+			capacity: options.jobCapacity ?? options.queueCapacity,
+			reservedGpu: options.reservedGpu,
+			now: this.clock,
+			sleep: options.jobSleep,
+			pollMs: options.jobPollMs,
+			cancelTimeoutMs: options.cancelTimeoutMs,
+		});
+	}
+
+	async stopJobRuntime() {
+		if (this.jobQueue) {
+			try {
+				await this.jobQueue.close();
+			} catch {}
+		}
+		if (this.jobExecutor && typeof this.jobExecutor.dispose === "function") {
+			try {
+				await this.jobExecutor.dispose();
+			} catch {}
+		}
+	}
+
 	async start() {
 		if (this.state === "listening") return this.describeGateway();
 		if (this.state === "stopped" || this.state === "stopping") throw hostError("gateway_stopped", "a stopped pi-blender gateway instance cannot be restarted");
@@ -227,6 +316,7 @@ export class BlenderGateway {
 		let server;
 		try {
 			this.homeMigration = ensureBlenderHomeMigration(this.paths, { now: this.clock });
+			await this.initJobRuntime();
 			server = http.createServer((request, response) => {
 				void this.handleHttp(request, response);
 			});
@@ -248,6 +338,7 @@ export class BlenderGateway {
 				this.lastServerError = { message: error.message, code: error.code ?? null, at: this.clock() };
 			});
 		} catch (error) {
+			await this.stopJobRuntime();
 			if (server) {
 				try {
 					server.close();
@@ -361,6 +452,7 @@ export class BlenderGateway {
 		}
 		if (this.state === "stopping") return;
 		this.state = "stopping";
+		await this.stopJobRuntime();
 		if (this.endpointTimer) clearInterval(this.endpointTimer);
 		if (this.sweepTimer) clearInterval(this.sweepTimer);
 		this.endpointTimer = null;
@@ -846,18 +938,64 @@ export class BlenderGateway {
 		const { view, connection } = this.resolveInstance(options.instanceId);
 		const requestId = `req-${randomUUID()}`;
 		const timeoutMs = options.timeoutMs ?? 120000;
+		const signal = options.signal ?? null;
+		if (signal?.aborted) throw new GatewayChannelError("gateway", "job_canceled", `request ${type} was canceled before it was sent`, [view.instanceId]);
 		return new Promise((resolveRequest, rejectRequest) => {
-			const timer = setTimeout(() => {
+			let done = false;
+			let abandoned = false;
+			let abandonedSettled = false;
+			const completeAbandoned = () => {
+				if (!abandoned || abandonedSettled) return;
+				abandonedSettled = true;
+				try {
+					options.onAbandoned?.();
+				} catch {}
+			};
+			const cleanup = () => {
+				if (signal) signal.removeEventListener("abort", onAbort);
+			};
+			const settleResolve = (value) => {
+				if (done) {
+					completeAbandoned();
+					return;
+				}
+				done = true;
+				cleanup();
+				resolveRequest(value);
+			};
+			const settleReject = (error) => {
+				if (done) {
+					completeAbandoned();
+					return;
+				}
+				done = true;
+				cleanup();
+				rejectRequest(error);
+			};
+			const onAbort = () => {
+				if (done) return;
+				if (typeof options.onAbandoned === "function") {
+					abandoned = true;
+					settleReject(new GatewayChannelError("gateway", "job_canceled", `request ${type} was canceled`, [view.instanceId]));
+					return;
+				}
 				this.pending.delete(requestId);
-				rejectRequest(new GatewayChannelError("addon", "addon_timeout", `addon timeout: no reply to ${type} within ${String(timeoutMs)}ms (instance=${view.instanceId})`, [view.instanceId]));
+				clearTimeout(timer);
+				settleReject(new GatewayChannelError("gateway", "job_canceled", `request ${type} was canceled`, [view.instanceId]));
+			};
+			const timer = setTimeout(() => {
+				if (done) return;
+				this.pending.delete(requestId);
+				settleReject(new GatewayChannelError("addon", "addon_timeout", `addon timeout: no reply to ${type} within ${String(timeoutMs)}ms (instance=${view.instanceId})`, [view.instanceId]));
 			}, Math.max(1, timeoutMs));
 			timer.unref?.();
-			this.pending.set(requestId, { resolve: resolveRequest, reject: rejectRequest, timer, instanceId: view.instanceId, epoch: connection.epoch });
+			if (signal) signal.addEventListener("abort", onAbort, { once: true });
+			this.pending.set(requestId, { resolve: settleResolve, reject: settleReject, timer, instanceId: view.instanceId, epoch: connection.epoch });
 			this.counters.requestsSent += 1;
 			if (!this.sendJson(connection, { type, params: params || {}, requestId })) {
 				clearTimeout(timer);
 				this.pending.delete(requestId);
-				rejectRequest(new GatewayChannelError("addon", "addon_send_failed", `could not send ${type} to addon instance ${view.instanceId}`, [view.instanceId]));
+				settleReject(new GatewayChannelError("addon", "addon_send_failed", `could not send ${type} to addon instance ${view.instanceId}`, [view.instanceId]));
 			}
 		});
 	}
@@ -889,6 +1027,109 @@ export class BlenderGateway {
 		return extractTxnLoop(out);
 	}
 
+	async jobAction(caller, payload = {}) {
+		if (!this.jobQueue) return { ...jobErrorResult(null, "job_queue_unavailable"), error: "The job queue is not running.", failure: jobFailure("job_queue_unavailable", "jobs", "The job queue is not running.", "Start the Gateway and retry.") };
+		const identity = normalizeCaller(caller);
+		if (!identity) {
+			const failure = jobFailure("caller_identity_required", "jobs", "A caller identity is required for job actions.", "Call through blender_run or provide X-PI caller headers.");
+			return { ok: false, error: failure.root_cause, code: failure.code, stage: failure.stage, failure };
+		}
+		const body = isRecord(payload) ? payload : {};
+		const op = typeof body.op === "string" && body.op.trim() ? body.op.trim() : body.id !== undefined ? "status" : "list";
+		try {
+			if (op === "start" || op === "submit") {
+				const input = { ...body };
+				delete input.op;
+				const job = this.jobQueue.submit(identity, input);
+				return { ok: true, job };
+			}
+			if (op === "perf") return { ok: true, perf: this.jobQueue.perf() };
+			if (op === "list") {
+				const filter = {};
+				for (const key of ["state", "kind", "owner"]) if (body[key] !== undefined && body[key] !== null && body[key] !== "") filter[key] = String(body[key]);
+				return { ok: true, jobs: this.jobQueue.list(identity, filter) };
+			}
+			if (op === "status" || op === "wait" || op === "collect" || op === "cancel") {
+				if (body.id === undefined || body.id === null || String(body.id).trim() === "") return jobErrorResult(new QueueError(jobFailure("invalid_params", "jobs", `${op} requires id (jobId)`, "Call action=list or submit a job first.", { field: "id" })));
+				const id = String(body.id);
+				if (op === "status") {
+					const job = this.jobQueue.status(identity, id);
+					if (!job) return jobErrorResult(new QueueError(jobFailure("queue_unknown_job", "jobs", `No job has id ${id}.`, "Call action=list and use an existing job id.")));
+					return { ok: true, job };
+				}
+				if (op === "wait") return { ok: true, ...(await this.jobQueue.wait(identity, id, body.timeout_ms ?? body.timeoutMs)) };
+				if (op === "collect") return { ok: true, ...this.jobQueue.collect(identity, id, body.tail) };
+				return { ok: true, ...(await this.jobQueue.cancel(identity, id)) };
+			}
+			return jobErrorResult(new QueueError(jobFailure("queue_unknown_op", "jobs", `Unknown job operation ${JSON.stringify(op)}.`, "Use start, status, wait, collect, cancel, list or perf.")));
+		} catch (error) {
+			return jobErrorResult(error);
+		}
+	}
+
+	async runGuiRender(owner, request = {}) {
+		if (this.renderExecute) return this.renderExecute({ owner, ...request });
+		const caller = normalizeCaller({
+			hostId: owner?.hostId,
+			sessionId: owner?.dshSessionId,
+			agentId: owner?.agentId,
+			parentAgentId: owner?.parentAgentId,
+			role: owner?.role,
+		});
+		if (!caller) return { ok: false, errorKind: "caller_identity_required", stage: "gateway", error: "GUI render requires the job owner identity.", fix: "Resubmit through blender_run." };
+		const body = { code: String(request.code ?? ""), timeoutMs: request.timeoutMs };
+		if (request.sessionId !== undefined && request.sessionId !== null && String(request.sessionId).trim() !== "") body.sessionId = String(request.sessionId);
+		return this.runPythonCall(caller, body, false, request.signal ?? null);
+	}
+
+	async runAddonPerf(caller, op, args = {}) {
+		const script = [
+			"import json as _dsh_perf_json",
+			`_dsh_perf_raw = K.api("render.perf")["dispatch"](${JSON.stringify(op)}, _dsh_perf_json.loads(${JSON.stringify(JSON.stringify(args))}))`,
+			'print("LOOP " + (_dsh_perf_raw if isinstance(_dsh_perf_raw, str) else _dsh_perf_json.dumps(_dsh_perf_raw)))',
+		].join("\n");
+		const out = await this.runPythonCall(caller, { code: script, timeoutMs: 300000 });
+		if (!out || out.ok === false || out.errorKind) {
+			return { ok: false, error: out?.traceback || out?.error || "render.perf dispatch failed", code: out?.errorKind || "perf_failed", raw: out?.stderr || out?.stdout || "" };
+		}
+		const stdout = String(out.stdout ?? "");
+		const lines = stdout.split(/\r?\n/);
+		for (let index = lines.length - 1; index >= 0; index -= 1) {
+			const line = lines[index].trim();
+			if (!line.startsWith("LOOP ")) continue;
+			try {
+				return { ok: true, result: JSON.parse(line.slice(5).trim()) };
+			} catch (error) {}
+		}
+		return { ok: false, error: "render.perf returned no LOOP result", code: "perf_result_missing" };
+	}
+
+	async perfAction(caller, payload = {}) {
+		const identity = normalizeCaller(caller);
+		if (!identity) return { ok: false, error: "A caller identity is required for tune.", code: "caller_identity_required" };
+		const body = isRecord(payload) ? payload : {};
+		const op = typeof body.op === "string" && body.op.trim() ? body.op.trim() : "status";
+		if (!["status", "analyze", "apply", "revert", "help"].includes(op)) return { ok: false, error: `Unknown tune op ${JSON.stringify(op)}.`, code: "invalid_params" };
+		let args = body.args;
+		if (typeof args === "string") {
+			try {
+				args = args.trim() ? JSON.parse(args) : {};
+			} catch {
+				return { ok: false, error: "tune args must be a JSON object string.", code: "invalid_params" };
+			}
+		}
+		if (args === undefined || args === null || args === "") args = {};
+		if (!isRecord(args)) return { ok: false, error: "tune args must be a JSON object.", code: "invalid_params" };
+		try {
+			const raw = this.perfExecute ? await this.perfExecute(op, args, identity) : await this.runAddonPerf(identity, op, args);
+			if (raw && raw.ok === false) return { ok: false, error: raw.error || "tune failed", code: raw.code || "perf_failed", result: raw.result ?? raw };
+			if (raw && raw.ok === true && Object.prototype.hasOwnProperty.call(raw, "result")) return { ok: true, op, result: raw.result };
+			return { ok: true, op, result: raw };
+		} catch (error) {
+			return { ok: false, error: error instanceof Error ? error.message : String(error), code: error?.code || "perf_failed" };
+		}
+	}
+
 	pythonNamespaceKey(session, instanceId, resetCount) {
 		const connection = this.connectionFor(instanceId);
 		const epoch = connection?.epoch ?? 0;
@@ -914,7 +1155,7 @@ export class BlenderGateway {
 		};
 	}
 
-	async runPythonCall(caller, body = {}, forceReset = false) {
+	async runPythonCall(caller, body = {}, forceReset = false, signal = null) {
 		const identity = normalizeCaller(caller);
 		if (!identity) return fail("caller_identity_required", "gateway", "Python execution requires a caller identity", "call through the pi extension tool or provide X-PI caller headers", {});
 		const payload = body && typeof body === "object" && !Array.isArray(body) ? body : {};
@@ -929,6 +1170,7 @@ export class BlenderGateway {
 		let held = true;
 		let session = null;
 		const started = Date.now();
+		const pyLease = this.sessions.getSession(begin.sessionId)?.activePy ?? null;
 		const requestedTimeout = Number(payload.timeoutMs ?? payload.timeout_ms);
 		const timeoutMs = Number.isFinite(requestedTimeout) && requestedTimeout > 0 ? requestedTimeout : this.pythonTimeoutMs;
 		try {
@@ -955,7 +1197,15 @@ export class BlenderGateway {
 				file,
 				reset,
 			});
-			const out = await this.send("execute_code", { code: invocation }, { timeoutMs, instanceId });
+			const out = await this.send("execute_code", { code: invocation }, {
+				timeoutMs,
+				instanceId,
+				signal,
+				onAbandoned: () => {
+					const active = this.sessions.getSession(begin.sessionId);
+					if (active && active.activePy === pyLease) this.sessions.endPy(identity, begin.sessionId);
+				},
+			});
 			const elapsed = Math.max(0, Math.round(Date.now() - started));
 			const receipt = parseActOutput(out);
 			const reportedMain = out && typeof out === "object" ? Number(out.mainThreadMs ?? out.main_thread_ms ?? out.timing?.main_thread_ms) : Number.NaN;
@@ -971,6 +1221,10 @@ export class BlenderGateway {
 			if (reset) return { ...result, ok: receipt.ok === true, reset: receipt.ok === true };
 			return result;
 		} catch (error) {
+			if (error instanceof GatewayChannelError && error.code === "job_canceled") {
+				held = false;
+				return this.executionError(error, started, session, reset ? null : file);
+			}
 			if (error instanceof GatewayChannelError && error.code === "addon_timeout") {
 				const still = this.sessions.timeoutPy(identity, begin.sessionId);
 				if (!still.ok) {
@@ -1312,6 +1566,23 @@ export class BlenderGateway {
 				} catch (error) {
 					this.json(response, 502, { ok: false, error: String(error?.message ?? error), diagnosis: error?.code ?? null });
 				}
+				return;
+			}
+			if (method === "POST" && (pathname === "/job" || pathname === "/perf")) {
+				const body = await readJsonBody(request);
+				if (!body.ok) {
+					this.json(response, 400, { ok: false, code: body.error, error: body.error });
+					return;
+				}
+				const caller = callerFromHttp(request);
+				if (!caller) {
+					this.json(response, 400, { ok: false, code: "caller_identity_required", error: pathname === "/perf" ? "tune requires a caller identity" : "job actions require a caller identity" });
+					return;
+				}
+				const payload = isRecord(body.value) ? body.value : {};
+				const result = pathname === "/perf" ? await this.perfAction(caller, payload) : await this.jobAction(caller, payload);
+				const status = pathname === "/perf" ? (result.ok === true ? 200 : result.code === "invalid_params" ? 400 : 502) : jobResultStatus(result);
+				this.json(response, status, result);
 				return;
 			}
 			if (method === "POST" && (pathname === "/lease" || pathname === "/release" || pathname === "/txn" || pathname === "/act")) {

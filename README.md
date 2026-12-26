@@ -433,10 +433,10 @@ Keepalive uses RFC6455 PING/PONG control frames rather than JSON messages, so th
 unchanged addon's transport handles it directly. Absent Blender is reported as a degraded diagnostic warning; it
 does not prevent the host from starting, and no Blender executable is required by the
 front end. This slice provides the Gateway, lifecycle, discovery and diagnostics. The
-`blender_session`, `blender_py` and `blender_see` model tools provide session
-ownership/transactions, the persistent Python kernel and GUI observation. The remaining
-Blender inspect/op tools, render/headless job engine and vision operations are later
-tickets and are not registered by this extension.
+`blender_session`, `blender_py`, `blender_see` and `blender_run` model tools provide
+session ownership/transactions, the persistent Python kernel, GUI observation and
+render/headless jobs. The remaining Blender inspect/op tools and vision operations are
+later tickets and are not registered by this extension.
 
 `blender_session` (registered by the same extension) exposes the reference session
 lifecycle: `list`, `status`, `doctor`, `attach`/`claim`, `detach`, `release`, `grant`,
@@ -536,20 +536,45 @@ state, and detach/release clear the removed rows so the unchanged bundled addon 
 draw agent frusta from recorded observations only. This exposes model/host presence,
 not the reference DSH Web Presence panel, settings tabs, TUI chips or `@` mentions.
 
+`blender_run` is the sole job entry. Its `submit`, `status`, `wait`, `collect`, `cancel`,
+`list`, `perf`, `tune` and `help` actions return a job id immediately and persist private
+per-home state under `<home>/blender/queue/` and `<home>/blender/jobs/`; job output,
+stderr, artifacts, events and JSON results are bounded. `kind=render` is declarative and
+uses only an attached, owned GUI session through the Gateway's `execute_code` path. It
+accepts a `.blend` file, engine, frames, resolution, samples, format, camera and
+output template/directory; render scripts and unsupported passes/cache options are
+rejected. Missing or busy GUI sessions fail structurally and never fall back to
+headless. Canceling a render releases the job promptly but keeps the Python lease
+until the addon reply or connection teardown, so a later job cannot overlap the still-running
+GUI execution.
+
+`kind=headless` discovers the installed Blender executable (overridable by
+`PIA_BLENDER_EXE`), runs an inline script, `.py` file or `.blend` with `-b` in a fresh
+background process without addon dependency, and collects new frames and logs.
+The wrapper supplies `DSH_RUN_ID`, `DSH_OUTDIR`, `DSH_ARGS` and `DSH_TIMEOUT_MS`, supports
+factory startup, workdir, args/env, optional runtime bootstrap, `HEADLESS`/`out_json`
+results and hard exit. Timeout and cancel terminate the POSIX process group (or Windows
+task tree); private staging is cleaned without touching user output or pre-existing
+files. GPU/CPU admission, priority, owner quota and restart recovery are enforced by the
+queue. `tune` uses the bundled runtime's `render.perf` dispatcher. Parameter
+preloading, render passes, render cache, screenshot/expect modes and later modeling ops
+are not implemented; the tool rejects those inputs rather than silently ignoring them.
+
 The Gateway also serves `POST /view` with normalized `X-DSH-View` metadata (URL-encoded
-JSON, optional `asJson`) and loopback-only read-only `GET /host/jobs` and
-`GET /host/state` snapshots. Neither starts Blender or a headless worker. `/host/jobs`
-reads only this home's existing `queue/queue.json` if present and never creates or
-rewrites it; running entries sort first, then duration. The future render/job engine
-is not implemented here.
+JSON, optional `asJson`), caller-authenticated `POST /job` and `POST /perf`, and
+loopback-only read-only `GET /host/jobs` and `GET /host/state` snapshots. None of the
+GET routes starts Blender or a headless worker. `/host/jobs` reads only this home's
+existing `queue/queue.json` if present and never creates or rewrites it; running entries
+sort first, then duration. The job manager itself writes the queue snapshot only when
+jobs or recovery change it.
 
 In pi, `/blender status` reports the gateway, addon instances, Blender discovery and
 vision defaults; `/blender doctor` reports checks and warnings without changing state.
 `/blender doctor --fix` is deliberately report-only and exits as a notified error after
 saying no changes were made. `/blender jobs` is a read-only view of jobs recorded in
 this home (`作业 N 个在跑 / 共 M 个：`, id/status/duration and script basename, or
-`没有 headless 作业`); it reports an empty list rather than creating work when no job
-engine or queue file exists. `/blender presence` lists the agents' last recorded GUI
+`没有 headless 作业`); it reports live jobs from a running host or the existing queue
+snapshot and creates no work when neither exists. `/blender presence` lists the agents' last recorded GUI
 observations from this host (short id, name, viewpoint/activity, elapsed time and
 instance) or `Blender Presence · 0 agents`; it does not probe Blender or modify
 presence. Unknown actions fail with usage. The bundled defaults stay local: vision is
@@ -698,7 +723,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-extension.test.mjs test/blender-front.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-front.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule
@@ -778,7 +803,11 @@ kernel and bounded frame checks; `blender_see` fixed tiers, viewport/custom/came
 and sequence parameter mapping, dedupe and bounded inline images, render redirects,
 unavailable-session errors, real pose publication and cleared/legacy presence pushes,
 normalized `/view` headers and read-only `/blender jobs`/`presence` output; and a real
-`pi --mode rpc` handoff through a fixture front. The
+`pi --mode rpc` handoff through a fixture front. Job suites add schema and presentation,
+durable queue/model/store lifecycle, real POSIX tree cancellation, fake-worker headless
+and GUI-render integration through a real loopback Gateway, busy-session retention after
+render cancellation, bounded artifacts, retryable cancel failures and staging ownership.
+Real Blender 4.5.4 headless smoke was also run on this macOS host. The
 real-pi smoke skips cleanly when `pi` is unavailable.
 
 ## Updating the rule engine
