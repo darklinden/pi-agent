@@ -93,6 +93,8 @@ const HOME_CAPABILITIES = new Map([
 			runtimeDependencies: [
 				"assets/purge-extension.mjs",
 				"assets/purge-commands.mjs",
+				"assets/purge-rules.mjs",
+				"assets/purge-skills.mjs",
 				"assets/purge-store.mjs",
 				"assets/purge-policy.mjs",
 				"assets/purge/LICENSE",

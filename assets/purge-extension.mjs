@@ -10,11 +10,14 @@ import {
 	PURGE_COMMAND_VALUES,
 	PurgeCommandController,
 } from "./purge-commands.mjs";
+import { PurgeRuleStore } from "./purge-rules.mjs";
+import { PurgeSkillLibrary } from "./purge-skills.mjs";
 import { PurgeStore } from "./purge-store.mjs";
 
 const HOME_NAME = "pi-jailbreak";
 const INJECT_KEY = "purge_inject";
 const BOOST_KEY = "purge_boost";
+const RULE_PREFIX = "purge_rule:";
 const RETRY_TYPE = "purge_retry";
 
 function sessionKey(ctx) {
@@ -27,12 +30,18 @@ function warning(ctx, error) {
 	ctx?.ui?.notify?.(`Purge warning: ${message}`, "warning");
 }
 
-function applyPromptLayers(sections, injectionText, inject, boost) {
+function applyPromptLayers(sections, injectionText, inject, boost, rules = []) {
 	if (sections === null || typeof sections !== "object" || Array.isArray(sections)) return;
-	const existing = Object.entries(sections).filter(([name]) => name !== INJECT_KEY && name !== BOOST_KEY);
+	const existing = Object.entries(sections).filter(
+		([name]) => name !== INJECT_KEY && name !== BOOST_KEY && !name.startsWith(RULE_PREFIX),
+	);
 	const ordered = [];
 	const hasInjection = inject && typeof injectionText === "string" && injectionText.trim() !== "";
 	if (hasInjection) ordered.push([INJECT_KEY, injectionText]);
+	for (const rule of rules) {
+		if (typeof rule?.id !== "string" || typeof rule?.content !== "string" || rule.content.trim() === "") continue;
+		ordered.push([`${RULE_PREFIX}${rule.id}`, rule.content]);
+	}
 	ordered.push(...existing);
 	if (boost) ordered.push([BOOST_KEY, BOOST_TEXT]);
 	for (const name of Object.keys(sections)) delete sections[name];
@@ -102,7 +111,18 @@ export function createPurgeExtension(options = {}) {
 		...(options.now ? { now: options.now } : {}),
 		...(Number.isInteger(options.pid) ? { pid: options.pid } : {}),
 	});
-	const commands = new PurgeCommandController(store);
+	const rules = new PurgeRuleStore({
+		agentDir,
+		store,
+		...(options.trashExecutable ? { trashExecutable: options.trashExecutable } : {}),
+	});
+	const skills = new PurgeSkillLibrary({
+		agentDir,
+		store,
+		...(options.now ? { now: options.now } : {}),
+		...(options.trashExecutable ? { trashExecutable: options.trashExecutable } : {}),
+	});
+	const commands = new PurgeCommandController(store, rules, skills);
 	const runs = new Map();
 	return function purgeExtension(pi) {
 		pi.on("before_agent_start", async (event, ctx) => {
@@ -115,7 +135,6 @@ export function createPurgeExtension(options = {}) {
 				return;
 			}
 			if (!status.settings.enabled) return;
-			if (!status.effective.injection && !status.effective.boost) return;
 			const sections = event?.systemPromptOptions?.sections;
 			if (sections === null || typeof sections !== "object" || Array.isArray(sections)) return;
 			let promptText = "";
@@ -127,8 +146,16 @@ export function createPurgeExtension(options = {}) {
 					return;
 				}
 			}
-			if (status.effective.boost === false && (status.effective.injection === false || promptText.trim() === "")) return;
-			applyPromptLayers(sections, promptText, status.effective.injection, status.effective.boost);
+			let enabledRules = [];
+			try {
+				enabledRules = rules.enabledDocuments();
+			} catch (error) {
+				warning(ctx, error);
+			}
+			const hasInjection = status.effective.injection && promptText.trim() !== "";
+			const hasRules = enabledRules.some((rule) => rule.content.trim() !== "");
+			if (status.effective.boost === false && !hasInjection && !hasRules) return;
+			applyPromptLayers(sections, promptText, status.effective.injection, status.effective.boost, enabledRules);
 		});
 		pi.on("agent_before_settle", async (event, ctx) => {
 			const key = sessionKey(ctx);

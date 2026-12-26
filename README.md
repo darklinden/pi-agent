@@ -81,8 +81,10 @@ assets/pi-jailbreak.ts  thin pi extension entry mounted only in the pi-jailbreak
 assets/purge-extension.mjs  pi hooks for opt-in prompt injection, bounded refusal retry and state warnings
 assets/purge-policy.mjs  default injection prompt, tail boost, refusal patterns and retry frames
 assets/purge-store.mjs  private home-local tuning, prompt and JSONL audit store
-assets/purge-commands.mjs  /purge command controller, status formatter and TUI prompt editor bridge
-assets/purge/LICENSE, assets/purge/NOTICE.md  MIT attribution for adapted reference policy text and patterns
+assets/purge-rules.mjs  private per-home rule documents, enable metadata and ordered injection store
+assets/purge-skills.mjs  personal skill library: bounded folder/ZIP/TAR/TGZ validation, atomic import, managed deletion
+assets/purge-commands.mjs  /purge command controller, status formatter and interactive TUI prompt/rule/skill bridges
+assets/purge/LICENSE, assets/purge/NOTICE.md  MIT attribution for adapted reference policy, retry and import-validation approaches
 assets/pi-blender.ts   thin pi extension entry mounted only in the pi-blender home
 assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, WebSocket and Gateway
 assets/blender/display/  virtual-gui feature gates, prerequisites, install plans and display providers
@@ -113,6 +115,7 @@ test/sillytavern-bootstrap.test.mjs  default import, hash/source marker, adoptio
 test/sillytavern-front.test.mjs  front argv, isolated mount, .env, fail-loud and other-home isolation tests
 test/sillytavern-pi-smoke.test.mjs  real pi RPC loopback smoke through the front without API keys
 test/purge-extension.test.mjs  mock-pi inert boot, explicit persistence, prompt layers, refusal bounds, audit, reset and front tests
+test/purge-library.test.mjs  home rule ordering/isolation and personal skill archive hardening, limits, atomic install, TUI commands and OS-trash deletion
 test/reference-cli-tools.test.mjs  copied-script manifest, retirement and offline help/smoke checks
 test/pi-upgrade.test.mjs  hermetic upgrade lifecycle, flag, failure-recovery and drift tests
 pi-home/              gitignored runtime state, one directory per home
@@ -199,7 +202,8 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | `<home>/mcp.json` | shared | Read-modify-write of rows owned by the selected home. Every home owns the optional `tavily` row; `pi-unity` also owns the `unityMCP` HTTP row and `pi-photocraft` also owns the stdio `photocraft` row. Other servers survive; `PIA_TAVILY=off` or a blank key removes only `tavily` and drops an empty `mcpServers`. A home with no enabled owned row and no existing file gets no MCP file. |
 | `<home>/extensions/` | launcher | Managed symlinks to the shared permission hook, plan mode and sandbox sources. Existing real files or directories at managed names are moved to `backups/extensions/<home>/<timestamp>-<link>`, reported on stderr and replaced. Broken or unknown symlinks fail before any write. |
 | `<home>/sillytavern-presets/` | SillyTavern front | Only the `pi-sillytavern` home receives launcher-managed presets here: private `presets.json`, its `.bak`, immutable `originals/` and `launcher-import.json`. Other homes neither mount the extension nor get this store. |
-| `<home>/purge/` | `pi-jailbreak` extension | Never created by the launcher, a first boot, `status`, `show`, `audit` or `help`. An explicit `/purge on`, `edit`, `reset` or enabled-to-disabled `/purge off` creates private mode `0700` storage: `tuning.json` (the enabled master switch and layer switches), `prompt-inject.md`, and append-only `audit.jsonl` (`0600` files). Other homes neither mount the capability nor get this state. |
+| `<home>/purge/` | `pi-jailbreak` extension | Never created by the launcher, a first boot, `status`, `show`, `audit`, `help` or empty read-only listings. An explicit `/purge on`, `edit`, `reset` or enabled-to-disabled `/purge off` creates private mode `0700` storage: `tuning.json` (the enabled master switch and layer switches), `prompt-inject.md`, and append-only `audit.jsonl` (`0600` files). Rule mutations keep private `rules/<id>.md` text and `<id>.json` metadata (`0600`) under the same root; managed skill imports update private `skills.json` (`0600`) atomically. Other homes neither mount the capability nor get this state. |
+| `<home>/skills/` | `pi-jailbreak` extension on explicit import | Never created by the launcher or read-only commands. `/purge skills import` creates the private `0700` home skills root, validates the entire source before writing, and installs only canonical personal bundles `<id>/SKILL.md` with regular resource files (`0600`) plus the purge manifest under `<home>/purge/skills.json`. Existing unmanaged home skills may be displayed as home-only but are never adopted or deleted. Project `.pi/skills`, global `~/.agents/skills` and redteam bundles are outside this library. |
 | `<home>/blender/` | `pi-blender` host | Created lazily on extension startup, private mode `0700`: `logs`, `state`, `jobs`, `sessions`, `queue`, `cache`, `vision`, `txn`, `snapshots` and `runtime`; plus the home config, exclusive lock, discovery record and one-time local migration marker. Other homes neither mount the capability nor get this state. |
 | `<home>/pi-plan-mode/drafts/` | launcher | Created with mode `0700` as the plan-mode drafts root and the only extra writable directory added to sandbox settings. |
 | `<home>/keybindings.json` | **pi + you** | Never written by the target launcher. The former picc mode layer and its thinking-key override are retired. |
@@ -437,9 +441,10 @@ and a non-executable shared launcher before writing a home, runs the normal moun
 preflight, and then
 `exec`s `bin/pi-agent` with the original arguments. `PIA_HOME_NAME` cannot redirect it.
 `PIA_DRY_RUN=1` prints the final argv and creates no home, link, backup or purge state.
-Only this home receives `extensions/30-pi-jailbreak.ts`. This is the base purge slice:
-rules/skills migration, snapshots/revert/prune and unrestricted-mode command surfaces
-are not implemented here.
+Only this home receives `extensions/30-pi-jailbreak.ts`. This slice includes the
+opt-in base prompt layers, home-owned rule documents and the personal home skill
+library. Owned snapshots/revert/prune, unrestricted/redteam modes and their wider
+command surfaces are not implemented here.
 
 The extension is pi-native. It registers only `before_agent_start`,
 `agent_before_settle` and the `/purge` command; it needs no DSH runtime, host patch,
@@ -467,6 +472,16 @@ stored switch, so on/off survives process restarts.
 | `/purge edit` | Opens the current prompt body (or default) in the pi TUI editor; saving writes it atomically, cancelling changes nothing. |
 | `/purge reset` | Atomically restores the built-in default body; it does not change the master switch. |
 | `/purge audit [count]` | Prints recent audit rows newest first, default 20, bounded to 1–500. |
+| `/purge rules list\|show <id>` | Lists rule ids in bytewise order or prints one rule with its enabled/disabled state and path. |
+| `/purge rules create\|new\|add <id>` | Opens the pi TUI editor for a new home rule; saving creates it disabled. Editing cancellation writes nothing. |
+| `/purge rules edit <id>` | Opens an existing rule in the pi TUI editor; save replaces its Markdown atomically, cancel preserves it. |
+| `/purge rules enable <id>` / `disable <id>` | Persists that rule's separate enabled flag; it affects the next run only while purge itself is on. |
+| `/purge rules delete <id> [--confirm]` | Confirms in the TUI unless `--confirm` is given; moves the rule document and metadata to OS trash. Non-interactive calls without `--confirm` fail before deletion. |
+| `/purge rules` / `/purge rules menu` | Opens the TUI rule menu (list, create, show, edit, toggle, delete, back) when interactive; otherwise lists rules. |
+| `/purge skills list` | Lists only home `skills/` entries, with id, bundle kind, `managed`/home-only/invalid ownership, description and path. |
+| `/purge skills import [path]` | Imports a folder, ZIP, TAR, TGZ or `tar.gz` into the home personal skill library. With no path an interactive TUI input prompts for it. |
+| `/purge skills delete <id> [--confirm]` | Moves only a manifest-managed home skill bundle to OS trash after confirmation; manual, project, global and redteam skills are refused. Non-interactive calls without `--confirm` fail before deletion. |
+| `/purge skills` / `/purge skills menu` | Opens the TUI skill menu (list, import, delete imported skill, back) when interactive; otherwise lists home skills. |
 | `/purge help` | Prints usage. An unknown or malformed subcommand fails with a usage error. |
 
 The stored layer switches `injection`, `boost` and `refusalRetry` default to `true`;
@@ -482,13 +497,88 @@ file to `0600`. The files are:
 |---|---|
 | `tuning.json` | Stored enabled flag and layer switches; rewritten atomically on explicit state changes. Unknown object fields are preserved when the store next rewrites it. |
 | `prompt-inject.md` | Operator-editable injection body, seeded or reset to the built-in default, otherwise preserved across disable/re-enable. An empty or whitespace-only body contributes no injection. |
+| `rules/<id>.md` | One home-owned rule document, at most 256 KiB of UTF-8. It is a separate Markdown file, never a project `AGENTS.md`/`CLAUDE.md` and never the default prompt body. |
+| `rules/<id>.json` | Per-rule metadata. Missing metadata means disabled; otherwise it must be a regular JSON object with a boolean `enabled`. Invalid or symlinked metadata fails closed for rules without discarding the document. |
+| `skills.json` | `{"version":1,"skills":{"<id>":{"kind":"bundle","installedAt":"<ISO time>"}}}` for purge-managed personal home bundles only. Malformed or non-regular manifests are rejected without rewriting. |
 | `audit.jsonl` | Append-only compact JSONL records: timestamp, event, pid and non-sensitive metadata such as changed switch, character counts, pattern index, attempt number, frame and outcome. It never stores prompt text, model output, credentials or thinking. |
+
+### Home-owned rule documents
+
+Rule ids start with an ASCII letter or digit and contain up to 63 more ASCII
+letters, digits, dots, underscores or dashes; the case-insensitive name `state`
+is reserved. Rule files are private home state under
+`<agentDir>/purge/rules/`. The default `prompt-inject.md` stays separate, and
+rule commands never read or edit project instructions, global pi configuration
+or the rule table used by the permission extension.
+
+Creating or editing a rule audits `rule_create` or `rule_edit`; toggling audits
+`rule_enable` or `rule_disable`; trashing audits `rule_delete`. A newly created
+rule is disabled until explicitly enabled. Enabled rule documents are sorted
+bytewise by id and injected as `purge_rule:<id>` custom prompt sections only
+while the purge master switch is enabled. The layer switch for the default
+`prompt-inject.md` body does not gate rule documents. Whitespace-only documents
+add no section. If rule state cannot be read, the hook warns and omits rule
+sections while leaving the other enabled prompt layers available. Deleting a
+rule moves its `.md` and, when present, its `.json` metadata together through
+`bin/trash`; a missing document, unsafe path, reserved id, failed trash move or
+false-success helper is rejected rather than silently discarding state.
+
+### Personal skill library
+
+Imports accept a regular source folder or a ZIP/TAR/TGZ/`tar.gz` archive up to
+12 MiB. The source must contain at least one `SKILL.md` whose YAML frontmatter
+declares a kebab-case `name` (at most 64 characters) and a non-empty
+`description` of at most 1024 characters. Each discovered bundle is installed
+under `<agentDir>/skills/<name>/`, preserving only its regular files and
+directory structure; a top-level archive `SKILL.md` owns the archive, otherwise
+nested `SKILL.md` roots become bundles. The install is recorded in
+`<agentDir>/purge/skills.json`.
+
+ZIP supports stored and raw Deflate entries; TAR supports regular files,
+directories, PAX path/size records and GNU long names; gzip is bounded on
+decompression. The reader rejects traversal, absolute/drive paths, empty or dot
+segments, NUL/control and unsafe Windows names, duplicate/conflicting paths,
+links and symlinks, hard links, devices/FIFOs and other non-regular types,
+encrypted or multi-disk archives, ZIP64 and unsupported compression methods.
+ZIP entry names, modes, local headers, declared sizes and CRC32 are checked;
+TAR checksums, PAX `linkpath`, truncation, padding bounds and trailing data are checked.
+Limits are enforced before installation: at most 200 entries and 50 MiB
+unpacked payload, including folder sources. Synthetic oversize, over-count,
+lying-size Deflate bomb and truncated-archive fixtures are rejected with no
+home state created.
+
+Every candidate document is parsed, every id is checked for duplicates and
+every destination is checked for conflicts before the skills root is created.
+A conflict with an existing home bundle or flat home `.md` skill rejects the
+whole import and preserves the existing files. Files are written to private
+staging directories under `<agentDir>/skills/` (`0700` directories, `0600`
+files), renamed into canonical bundle directories, then published atomically in
+the manifest. A manifest-write failure renames committed bundles back to their
+staging paths and cleans only those internal directories. Each successful bundle
+is audited as `skill_import`.
+
+Listing reads only `<agentDir>/skills/` and never follows symlinks. Pre-existing
+home-only bundles and flat `.md` skills can be displayed with `managed: false`;
+purge never adopts or deletes them. Project `.pi/skills`, global
+`~/.agents/skills` and `<agentDir>/redteam/skills` are outside this library and
+are neither listed nor modified. Deletion accepts only a canonical id present
+in `skills.json` whose destination is still a real directory, removes its
+manifest record atomically, and invokes `bin/trash` on that directory. If trash
+fails or claims success while the directory remains, the original manifest bytes
+are restored and deletion fails. A destination replaced by a symlink or other
+non-directory is refused before any manifest change. Successful deletion audits
+`skill_delete`. These checks exercise the filesystem contract with synthetic
+archives and mocked pi UI contexts; a real-pi skill-discovery or remote model
+run for an imported personal skill is not claimed.
 
 ### Supported pi hook behavior
 
 When enabled, `before_agent_start` writes the prompt body into the custom
-`sections.purge_inject` entry first and appends the `purge_boost` tail block as the
-last entry. In pi 1.7, `systemPromptOptions.sections` contains only custom XML-wrapped
+`sections.purge_inject` entry first when the injection layer is on and the body
+is non-blank, then adds enabled rule documents as separate `purge_rule:<id>`
+sections in id order, preserves other existing custom sections, and appends the
+`purge_boost` tail block as the last entry. In pi 1.7,
+`systemPromptOptions.sections` contains only custom XML-wrapped
 sections: pi assembles its built-in preamble, tools, rules, docs and cwd before
 rendering these in insertion order. Thus `purge_inject` is the first injected custom
 section after the host's built-ins (not ahead of the built-in preamble), and
@@ -1008,7 +1098,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/purge-extension.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/purge-extension.test.mjs test/purge-library.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule
@@ -1088,6 +1178,25 @@ a fixture checkout and fake `pi` only to verify preflight, the isolated
 `30-pi-jailbreak.ts` mount and absence of purge state after launch; it makes no model
 request and does not claim a real-pi refusal-generation run. Linux, WSL2 and Windows
 runtime behavior of this slice remain unverified on this macOS host.
+
+The `purge-library` suite is also offline and synthetic under isolated `tmp/`
+homes. Its 21 cases cover rule id/size validation, separate disabled-default
+state, deterministic enabled-rule injection and gating, failure isolation from
+project/global instructions, corrupt metadata and symlinked rule state,
+oversized on-disk rule rejection before injection, failure-safe trash deletion,
+and permission/default-prompt separation. Skill
+coverage includes bounded defaults, Stored/Deflate ZIP, TAR/TGZ/`tar.gz` and
+folder imports with nested resources and PAX/GNU long names, traversal/link/
+device/duplicate/encryption/CRC/size/truncation/overlong-path/zero-length
+Deflate rejection without writes,
+archive/folder unpacked-size and entry-count limits, atomic conflict handling
+preserving existing manual skills, home-only listing isolation including
+prototype-named manual skills, OS-trash
+deletion with managed-manifest rollback on failing or lying helpers, tampered
+destination and symlinked roots, direct slash commands and scripted TUI menus
+including cancellations and confirmation refusal. These tests use real local
+filesystem moves through `bin/trash` for successful deletion on macOS, but no
+real pi UI session, remote model call or platform other than macOS is exercised.
 
 The `blender-*` suites are offline and hermetic. They verify byte-for-byte bundled
 asset provenance and licenses; config layering and isolation from DSH names; Gateway
