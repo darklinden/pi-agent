@@ -613,6 +613,7 @@ test("the real pi-jailbreak front preflights, mounts only the purge capability a
 		"assets/global-AGENTS.md",
 		"assets/pi-jailbreak.ts",
 		"assets/purge-policy.mjs",
+		"assets/purge-mode.mjs",
 		"assets/purge-store.mjs",
 		"assets/purge-snapshots.mjs",
 		"assets/purge-rules.mjs",

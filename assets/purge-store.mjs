@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
 	chmodSync,
 	closeSync,
@@ -8,10 +8,18 @@ import {
 	openSync,
 	readFileSync,
 	renameSync,
+	rmdirSync,
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import {
+	DEFAULT_PURGE_MODE,
+	PURGE_MODE_FILE,
+	normalizeModeId,
+	parseModeState,
+	serializeModeState,
+} from "./purge-mode.mjs";
 import { DEFAULT_PROMPT_TEXT, MAX_REFUSAL_RETRIES } from "./purge-policy.mjs";
 import { PurgeSnapshotStore } from "./purge-snapshots.mjs";
 
@@ -20,8 +28,12 @@ const ROOT_NAME = "purge";
 const PROMPT_FILE = "prompt-inject.md";
 const STATE_FILE = "tuning.json";
 const AUDIT_FILE = "audit.jsonl";
+const MODE_LOCK_FILE = ".mode.lock";
+const MODE_LOCK_OWNER_FILE = "owner.json";
 const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
+const MODE_LOCK_TIMEOUT_MS = 15000;
+const MODE_LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
 
 export const STATE_DEFAULTS = Object.freeze({
 	enabled: false,
@@ -60,6 +72,7 @@ export class PurgeStore {
 	#now;
 	#pid;
 	#auditWarned = false;
+	#modeLockTimeoutMs;
 
 	constructor(options = {}) {
 		const value = options.agentDir;
@@ -76,10 +89,13 @@ export class PurgeStore {
 			root,
 			prompt: join(root, PROMPT_FILE),
 			state: join(root, STATE_FILE),
+			mode: join(root, PURGE_MODE_FILE),
 			audit: join(root, AUDIT_FILE),
 		});
 		this.#now = typeof options.now === "function" ? options.now : () => new Date();
 		this.#pid = Number.isInteger(options.pid) ? options.pid : process.pid;
+		this.#modeLockTimeoutMs =
+			Number.isFinite(options.modeLockTimeoutMs) && options.modeLockTimeoutMs > 0 ? options.modeLockTimeoutMs : MODE_LOCK_TIMEOUT_MS;
 		this.snapshots = new PurgeSnapshotStore({
 			agentDir,
 			now: this.#now,
@@ -169,23 +185,228 @@ export class PurgeStore {
 		}
 	}
 
-	#readRawState() {
-		const raw = this.#readRegular(this.paths.state, STATE_FILE);
-		if (raw === null) return null;
-		let parsed;
+	#readJsonRegular(path, label, fileName, code) {
+		const raw = this.#readRegular(path, fileName);
+		if (raw === null) return undefined;
 		try {
-			parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
+			return JSON.parse(raw.replace(/^\uFEFF/, ""));
 		} catch (error) {
-			throw new PurgeStateError("PURGE_STATE_UNREADABLE", `Purge state ${this.paths.state} is not valid JSON: ${error.message}`, { cause: error });
+			throw new PurgeStateError(code, `${label} ${path} is not valid JSON: ${error.message}`, { cause: error });
 		}
+	}
+
+	#readRawState() {
+		const parsed = this.#readJsonRegular(this.paths.state, "Purge state", STATE_FILE, "PURGE_STATE_UNREADABLE");
+		if (parsed === undefined) return null;
 		if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
 			throw new PurgeStateError("PURGE_STATE_UNREADABLE", `Purge state ${this.paths.state} must be a JSON object.`);
 		}
 		return parsed;
 	}
 
+	#readModeState() {
+		const parsed = this.#readJsonRegular(this.paths.mode, "Purge mode", PURGE_MODE_FILE, "PURGE_MODE_UNREADABLE");
+		if (parsed === undefined) return parseModeState(undefined);
+		try {
+			return parseModeState(parsed);
+		} catch (error) {
+			throw new PurgeStateError("PURGE_MODE_UNREADABLE", `Purge mode ${this.paths.mode} is invalid: ${error.message}`, { cause: error });
+		}
+	}
+
+	#readModeLock(lock) {
+		const stat = lstatOrNull(lock);
+		if (stat === null) return undefined;
+		if (stat.isSymbolicLink() || !stat.isDirectory()) return null;
+		const ownerPath = join(lock, MODE_LOCK_OWNER_FILE);
+		let ownerStat;
+		try {
+			ownerStat = lstatSync(ownerPath);
+		} catch (error) {
+			if (error.code === "ENOENT") return null;
+			throw new PurgeStateError("PURGE_MODE_LOCK_FAILED", `Cannot inspect purge mode lock owner ${ownerPath}: ${error.message}`, { cause: error });
+		}
+		if (ownerStat.isSymbolicLink() || !ownerStat.isFile()) return null;
+		let owner;
+		try {
+			owner = JSON.parse(readFileSync(ownerPath, "utf8"));
+		} catch (error) {
+			if (error.code === "ENOENT") return null;
+			if (error instanceof SyntaxError) return null;
+			throw new PurgeStateError("PURGE_MODE_LOCK_FAILED", `Cannot read purge mode lock owner ${ownerPath}: ${error.message}`, { cause: error });
+		}
+		if (
+			owner === null ||
+			typeof owner !== "object" ||
+			Array.isArray(owner) ||
+			owner.version !== 1 ||
+			!Number.isInteger(owner.pid) ||
+			owner.pid <= 0 ||
+			typeof owner.token !== "string" ||
+			owner.token.length === 0 ||
+			owner.token.length > 256 ||
+			!Number.isFinite(owner.startedAt)
+		) {
+			return null;
+		}
+		return { kind: "owned", stat, owner };
+	}
+
+	#modeLockOwnerAlive(pid) {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch (error) {
+			return error.code !== "ESRCH";
+		}
+	}
+
+	#discardModeLockDirectory(directory) {
+		try {
+			unlinkSync(join(directory, MODE_LOCK_OWNER_FILE));
+		} catch {}
+		try {
+			rmdirSync(directory);
+		} catch {}
+	}
+
+	#reclaimDeadModeLock(lock, existing) {
+		if (existing === null) {
+			throw new PurgeStateError("PURGE_STATE_UNREADABLE", `Purge mode lock must be a valid owned directory: ${lock}`);
+		}
+		if (this.#modeLockOwnerAlive(existing.owner.pid)) return false;
+		const digest = createHash("sha256").update(existing.owner.token, "utf8").digest("hex").slice(0, 16);
+		const quarantine = join(this.paths.root, `${MODE_LOCK_FILE}.stale-${digest}`);
+		try {
+			renameSync(lock, quarantine);
+		} catch (error) {
+			if (["ENOENT", "ENOTEMPTY", "EEXIST", "EISDIR", "ENOTDIR", "EPERM"].includes(error.code)) return false;
+			throw new PurgeStateError("PURGE_MODE_LOCK_FAILED", `Cannot quarantine stale purge mode lock ${lock}: ${error.message}`, { cause: error });
+		}
+		return true;
+	}
+
+	#waitForModeLock(deadline, lock) {
+		const remaining = deadline - Date.now();
+		if (remaining <= 0) throw new PurgeStateError("PURGE_MODE_BUSY", `Timed out waiting for another purge mode writer at ${lock}.`);
+		Atomics.wait(MODE_LOCK_WAIT, 0, 0, Math.min(20, remaining));
+	}
+
+	#acquireModeLock(lock, deadline) {
+		const token = randomUUID();
+		for (;;) {
+			if (lstatOrNull(lock) !== null) {
+				const existing = this.#readModeLock(lock);
+				if (existing === undefined) continue;
+				if (this.#reclaimDeadModeLock(lock, existing)) continue;
+				this.#waitForModeLock(deadline, lock);
+				continue;
+			}
+			const candidate = `${lock}.new-${process.pid}-${randomUUID()}`;
+			try {
+				mkdirSync(candidate, { mode: DIR_MODE });
+				const ownerPath = join(candidate, MODE_LOCK_OWNER_FILE);
+				const owner = JSON.stringify({ version: 1, pid: process.pid, token, startedAt: Date.now() });
+				const fd = openSync(ownerPath, "wx", FILE_MODE);
+				try {
+					writeFileSync(fd, `${owner}\n`, "utf8");
+					fsyncSync(fd);
+				} finally {
+					closeSync(fd);
+				}
+			} catch (error) {
+				this.#discardModeLockDirectory(candidate);
+				throw new PurgeStateError("PURGE_MODE_LOCK_FAILED", `Cannot create purge mode lock ${lock}: ${error.message}`, { cause: error });
+			}
+			try {
+				renameSync(candidate, lock);
+				return token;
+			} catch (error) {
+				this.#discardModeLockDirectory(candidate);
+				if (["EEXIST", "ENOTEMPTY", "EPERM"].includes(error.code)) {
+					this.#waitForModeLock(deadline, lock);
+					continue;
+				}
+				throw new PurgeStateError("PURGE_MODE_LOCK_FAILED", `Cannot publish purge mode lock ${lock}: ${error.message}`, { cause: error });
+			}
+		}
+	}
+
+	#withModeLock(operation) {
+		this.#ensureRoot();
+		const lock = join(this.paths.root, MODE_LOCK_FILE);
+		const deadline = Date.now() + this.#modeLockTimeoutMs;
+		const token = this.#acquireModeLock(lock, deadline);
+		try {
+			return operation();
+		} finally {
+			const existing = this.#readModeLock(lock);
+			if (existing?.kind === "owned" && existing.owner.token === token) {
+				const released = `${lock}.released-${randomUUID()}`;
+				try {
+					renameSync(lock, released);
+				} catch (error) {
+					if (error.code !== "ENOENT") throw error;
+				}
+				this.#discardModeLockDirectory(released);
+			}
+		}
+	}
+
+	#modeSessionKey(sessionId) {
+		if (typeof sessionId !== "string" || sessionId.length === 0 || sessionId.length > 512 || sessionId.includes("\0")) {
+			throw new PurgeStateError("PURGE_INVALID_SESSION", "Purge mode requires a session identifier of 1 through 512 characters without NUL.");
+		}
+		return sessionId;
+	}
+
+	#modeStatusFromState(state, key) {
+		const override = state.sessions.has(key) ? state.sessions.get(key) : null;
+		return {
+			exists: state.present,
+			path: this.paths.mode,
+			selected: override ?? state.mode,
+			homeDefault: state.mode,
+			sessionOverride: override,
+			source: override !== null ? "session" : state.present ? "home" : "default",
+		};
+	}
+
 	readSettings() {
 		return normalizeSettings(this.#readRawState());
+	}
+
+	modeStatus(sessionId = "default") {
+		const key = this.#modeSessionKey(sessionId);
+		return this.#modeStatusFromState(this.#readModeState(), key);
+	}
+
+	selectMode(mode, sessionId = "default") {
+		const requested = normalizeModeId(mode);
+		if (requested === null) {
+			throw new PurgeStateError("PURGE_INVALID_MODE", "Purge preset must be standard or unrestricted.");
+		}
+		const key = this.#modeSessionKey(sessionId);
+		return this.#withModeLock(() => {
+			const state = this.#readModeState();
+			const current = this.#modeStatusFromState(state, key);
+			if (state.present && state.mode === requested && current.sessionOverride === requested) {
+				return { changed: false, previous: current.selected, mode: current };
+			}
+			this.createSnapshot(`mode_select:${requested}`);
+			const sessions = new Map(state.sessions);
+			sessions.set(key, requested);
+			const next = { ...state, present: true, mode: requested, sessions };
+			this.#writeAtomic(this.paths.mode, serializeModeState(next), PURGE_MODE_FILE);
+			this.logAudit("mode_select", {
+				from: current.selected,
+				to: requested,
+				homeFrom: state.mode,
+				homeTo: requested,
+				session: key,
+			});
+			return { changed: true, previous: current.selected, mode: this.#modeStatusFromState(next, key) };
+		});
 	}
 
 	createSnapshot(reason) {

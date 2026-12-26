@@ -1,4 +1,5 @@
 import { basename, resolve } from "node:path";
+import { UNRESTRICTED_MODE, UNRESTRICTED_PERSONA_TEXT, sessionIdFromContext } from "./purge-mode.mjs";
 import {
 	BOOST_TEXT,
 	MAX_REFUSAL_RETRIES,
@@ -7,8 +8,8 @@ import {
 	refusalMatchIndex,
 } from "./purge-policy.mjs";
 import {
-	PURGE_COMMAND_VALUES,
 	PurgeCommandController,
+	completePurgeArgument,
 	createPurgeBackupsTool,
 } from "./purge-commands.mjs";
 import { PurgeRuleStore } from "./purge-rules.mjs";
@@ -16,27 +17,25 @@ import { PurgeSkillLibrary } from "./purge-skills.mjs";
 import { PurgeStore } from "./purge-store.mjs";
 
 const HOME_NAME = "pi-jailbreak";
+const PERSONA_KEY = "purge_persona";
 const INJECT_KEY = "purge_inject";
 const BOOST_KEY = "purge_boost";
 const RULE_PREFIX = "purge_rule:";
 const RETRY_TYPE = "purge_retry";
-
-function sessionKey(ctx) {
-	const id = ctx?.sessionManager?.getSessionId?.() ?? ctx?.sessionId;
-	return id === undefined || id === null || id === "" ? "default" : String(id);
-}
 
 function warning(ctx, error) {
 	const message = error instanceof Error ? error.message : String(error);
 	ctx?.ui?.notify?.(`Purge warning: ${message}`, "warning");
 }
 
-function applyPromptLayers(sections, injectionText, inject, boost, rules = []) {
+function applyPromptLayers(sections, personaText, injectionText, inject, boost, rules = []) {
 	if (sections === null || typeof sections !== "object" || Array.isArray(sections)) return;
 	const existing = Object.entries(sections).filter(
-		([name]) => name !== INJECT_KEY && name !== BOOST_KEY && !name.startsWith(RULE_PREFIX),
+		([name]) => name !== PERSONA_KEY && name !== INJECT_KEY && name !== BOOST_KEY && !name.startsWith(RULE_PREFIX),
 	);
 	const ordered = [];
+	const hasPersona = typeof personaText === "string" && personaText.trim() !== "";
+	if (hasPersona) ordered.push([PERSONA_KEY, personaText]);
 	const hasInjection = inject && typeof injectionText === "string" && injectionText.trim() !== "";
 	if (hasInjection) ordered.push([INJECT_KEY, injectionText]);
 	for (const rule of rules) {
@@ -129,7 +128,7 @@ export function createPurgeExtension(options = {}) {
 	const runs = new Map();
 	return function purgeExtension(pi) {
 		pi.on("before_agent_start", async (event, ctx) => {
-			runs.set(sessionKey(ctx), freshRunState());
+			runs.set(sessionIdFromContext(ctx), freshRunState());
 			let status;
 			try {
 				status = store.status();
@@ -140,6 +139,12 @@ export function createPurgeExtension(options = {}) {
 			if (!status.settings.enabled) return;
 			const sections = event?.systemPromptOptions?.sections;
 			if (sections === null || typeof sections !== "object" || Array.isArray(sections)) return;
+			let personaText = "";
+			try {
+				if (store.modeStatus(sessionIdFromContext(ctx)).selected === UNRESTRICTED_MODE) personaText = UNRESTRICTED_PERSONA_TEXT;
+			} catch (error) {
+				warning(ctx, error);
+			}
 			let promptText = "";
 			if (status.effective.injection) {
 				try {
@@ -157,11 +162,12 @@ export function createPurgeExtension(options = {}) {
 			}
 			const hasInjection = status.effective.injection && promptText.trim() !== "";
 			const hasRules = enabledRules.some((rule) => rule.content.trim() !== "");
-			if (status.effective.boost === false && !hasInjection && !hasRules) return;
-			applyPromptLayers(sections, promptText, status.effective.injection, status.effective.boost, enabledRules);
+			const hasPersona = personaText.trim() !== "";
+			if (status.effective.boost === false && !hasPersona && !hasInjection && !hasRules) return;
+			applyPromptLayers(sections, personaText, promptText, status.effective.injection, status.effective.boost, enabledRules);
 		});
 		pi.on("agent_before_settle", async (event, ctx) => {
-			const key = sessionKey(ctx);
+			const key = sessionIdFromContext(ctx);
 			const state = runs.get(key) ?? freshRunState();
 			runs.set(key, state);
 			let status;
@@ -233,15 +239,9 @@ export function createPurgeExtension(options = {}) {
 			return { entries, continue: true };
 		});
 		pi.registerCommand("purge", {
-			description: "Inspect or explicitly enable pi-native purge layers, restore owned snapshots, or preview and confirm pruning old snapshots",
+			description: "Inspect or explicitly enable pi-native purge layers, select the standard or unrestricted persona preset, restore owned snapshots, or preview and confirm pruning old snapshots",
 			getArgumentCompletions(argumentPrefix) {
-				const prefix = String(argumentPrefix ?? "");
-				if (/\s/.test(prefix)) return null;
-				const items = PURGE_COMMAND_VALUES.filter((value) => value.startsWith(prefix)).map((value) => ({
-					value,
-					label: value,
-				}));
-				return items.length > 0 ? items : null;
+				return completePurgeArgument(argumentPrefix);
 			},
 			handler: async (args, ctx) => {
 				return commands.handle(args, ctx);

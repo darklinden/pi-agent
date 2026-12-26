@@ -98,6 +98,7 @@ const HOME_CAPABILITIES = new Map([
 				"assets/purge-store.mjs",
 				"assets/purge-snapshots.mjs",
 				"assets/purge-policy.mjs",
+				"assets/purge-mode.mjs",
 				"assets/purge/LICENSE",
 				"assets/purge/NOTICE.md",
 			],

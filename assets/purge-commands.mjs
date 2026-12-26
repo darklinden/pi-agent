@@ -1,3 +1,10 @@
+import {
+	PURGE_MODE_IDS,
+	PURGE_PRESETS,
+	DEFAULT_PURGE_MODE,
+	normalizeModeId,
+	sessionIdFromContext,
+} from "./purge-mode.mjs";
 import { DEFAULT_PROMPT_TEXT } from "./purge-policy.mjs";
 import { isValidRuleId } from "./purge-rules.mjs";
 import { isValidSkillName } from "./purge-skills.mjs";
@@ -9,6 +16,7 @@ export const PURGE_COMMAND_VALUES = Object.freeze([
 	"show",
 	"edit",
 	"reset",
+	"preset",
 	"audit",
 	"rules",
 	"skills",
@@ -19,14 +27,25 @@ export const PURGE_COMMAND_VALUES = Object.freeze([
 	"help",
 ]);
 
+const PRESET_ACTIONS = Object.freeze(["status", "list", "show", "use", "reset", "menu"]);
+
+const PRESET_MENU_OPTIONS = Object.freeze([
+	"Show preset status",
+	"Choose a preset",
+	"Show current persona",
+	"Reset to standard",
+	"Back",
+]);
+
 export const PURGE_USAGE = [
-	"Usage: /purge on|off|status|show|edit|reset|audit [count]|rules ...|skills ...|backups ...|usage|revert [id]|prune ...|help",
+	"Usage: /purge on|off|status|show|edit|reset|preset ...|audit [count]|rules ...|skills ...|backups ...|usage|revert [id]|prune ...|help",
 	"  on      explicitly enable injection, tail boost and bounded refusal retry for this home",
 	"  off     disable all purge side effects for this home while keeping prompt-inject.md",
 	"  status  show effective switches and home-local state paths",
 	"  show    display the current prompt-inject.md body or the default preview",
 	"  edit    edit prompt-inject.md in the pi TUI editor",
 	"  reset   restore prompt-inject.md to the built-in default",
+	"  preset status|list|show [id]|use <id>|reset|menu  inspect or explicitly select the standard or unrestricted persona mode",
 	"  audit   show recent JSONL audit records, newest first (default 20, max 500)",
 	"  rules   list|show <id>|create <id>|edit <id>|enable <id>|disable <id>|delete <id> [--confirm]",
 	"  skills  list|import <path>|delete <id> [--confirm]; no arguments opens the TUI menu when available",
@@ -127,19 +146,105 @@ function ruleChoiceLabel(item) {
 	return `${item.id} (${item.enabled ? "enabled" : "disabled"})`;
 }
 
-export function formatPurgeStatus(status) {
+function personaState(enabled, mode) {
+	if (mode !== "unrestricted") return "off (standard mode)";
+	if (!enabled) return "off (purge is disabled)";
+	return "on (first custom prompt section)";
+}
+
+function modeSource(mode) {
+	if (mode.source === "session") return "session selection";
+	if (mode.source === "home") return "home default";
+	return "built-in default";
+}
+
+export function formatPurgeStatus(status, presetMode = null) {
 	const promptState = status.prompt.exists ? `${status.prompt.chars} chars` : "not written";
-	return [
+	const lines = [
 		`Purge status: ${status.settings.enabled ? "enabled" : "disabled"}`,
 		"Effective switches:",
 		`  injection: ${switchLabel(status.effective.injection)} (first custom system-prompt section)`,
 		`  boost: ${switchLabel(status.effective.boost)} (final system-prompt section)`,
 		`  refusal-retry: ${switchLabel(status.effective.refusalRetry)} (max ${status.retry.limit} attempts after a refusal)`,
+	];
+	if (presetMode) {
+		lines.push(
+			`Preset mode: ${presetMode.selected} (${modeSource(presetMode)}; home default ${presetMode.homeDefault})`,
+			`  persona: ${personaState(status.settings.enabled, presetMode.selected)}`,
+		);
+	}
+	lines.push(
 		"Paths:",
 		`  state: ${status.paths.state}`,
 		`  prompt: ${status.paths.prompt} (${promptState})`,
-		`  audit: ${status.paths.audit}`,
+	);
+	if (presetMode) lines.push(`  preset: ${presetMode.path} (${presetMode.exists ? "written" : "not written"})`);
+	lines.push(`  audit: ${status.paths.audit}`);
+	return lines.join("\n");
+}
+
+export function formatPurgePresetStatus(mode, enabled) {
+	return [
+		"Purge preset status:",
+		`  home default: ${mode.homeDefault}`,
+		`  session: ${mode.selected} (${modeSource(mode)})`,
+		`  persona: ${personaState(enabled, mode.selected)}`,
+		`  mode file: ${mode.path} (${mode.exists ? "written" : "not written"})`,
+		"  boundary: pi-permission deny/ask, plan approval and sandbox/OS permissions remain authoritative; prompt mode never disables them.",
 	].join("\n");
+}
+
+function presetList() {
+	return PURGE_MODE_IDS.map((id) => PURGE_PRESETS[id]);
+}
+
+export function formatPurgePresetList(presets) {
+	const lines = [`Purge presets (${presets.length} built-in):`];
+	for (const preset of presets) lines.push(`  ${preset.id} [order ${preset.order}] - ${preset.description}`);
+	return lines.join("\n");
+}
+
+export function formatPurgePresetDetails(preset, mode, enabled) {
+	const lines = [`Purge preset ${preset.id} (${preset.title}):`, `  ${preset.description}`, `  availability: built into pi-native purge; no host files are installed or patched`];
+	if (preset.id === "unrestricted") {
+		lines.push("  Reference-adapted compound persona:", preset.persona.trimEnd());
+		lines.push("  Boundary mapping: reference hooksDenyBypass is not mapped. pi-permission deny/ask, plan approval, pi-sandbox and OS permissions remain authoritative.");
+	} else {
+		lines.push("  This preset adds no persona section and leaves the built-in pi prompt unchanged.");
+	}
+	lines.push(`  Current selection for this session: ${mode.selected} (${modeSource(mode)}); persona ${personaState(enabled, mode.selected)}.`);
+	return lines.join("\n");
+}
+
+function completion(value, label) {
+	return { value, label };
+}
+
+export function completePurgeArgument(argumentPrefix) {
+	const prefix = String(argumentPrefix ?? "");
+	if (!/\s/.test(prefix)) {
+		const items = PURGE_COMMAND_VALUES.filter((value) => value.startsWith(prefix)).map((value) => completion(value, value));
+		return items.length > 0 ? items : null;
+	}
+	const tokens = prefix.trim().split(/\s+/);
+	if (tokens[0].toLowerCase() !== "preset") return null;
+	const endsWithSpace = /\s$/.test(prefix);
+	if (tokens.length === 1) {
+		if (!endsWithSpace) return null;
+		return PRESET_ACTIONS.map((action) => completion(`preset ${action}`, action));
+	}
+	const action = tokens[1].toLowerCase();
+	if (tokens.length === 2 && !endsWithSpace) {
+		const items = PRESET_ACTIONS.filter((candidate) => candidate.startsWith(action)).map((candidate) => completion(`preset ${candidate}`, candidate));
+		return items.length > 0 ? items : null;
+	}
+	if ((tokens.length === 2 && endsWithSpace) || (tokens.length === 3 && !endsWithSpace)) {
+		if (!["show", "use"].includes(action)) return null;
+		const typed = tokens[2]?.toLowerCase() ?? "";
+		const items = PURGE_MODE_IDS.filter((id) => id.startsWith(typed)).map((id) => completion(`preset ${action} ${id}`, id));
+		return items.length > 0 ? items : null;
+	}
+	return null;
 }
 
 export function formatPurgeAudit(rows) {
@@ -323,8 +428,9 @@ export class PurgeCommandController {
 				case "status": {
 					requireNoArguments(rest);
 					const status = this.#store.status();
-					notify(ctx, formatPurgeStatus(status), "info");
-					return { ok: true, status };
+					const mode = this.#store.modeStatus(sessionIdFromContext(ctx));
+					notify(ctx, formatPurgeStatus(status, mode), "info");
+					return { ok: true, status, mode };
 				}
 				case "on": {
 					requireNoArguments(rest);
@@ -393,6 +499,8 @@ export class PurgeCommandController {
 					return await this.#handleRules(rest, ctx);
 				case "skills":
 					return await this.#handleSkills(rest, ctx);
+				case "preset":
+					return await this.#handlePreset(rest, ctx);
 				case "backups":
 					return await this.#handleBackups(rest, ctx);
 				case "usage": {
@@ -412,6 +520,130 @@ export class PurgeCommandController {
 			notify(ctx, `Purge command failed: ${error instanceof Error ? error.message : String(error)}`, "error");
 			return { ok: false, error: error instanceof Error ? error.message : String(error) };
 		}
+	}
+
+	#presetStatus(ctx) {
+		const status = this.#store.status();
+		const mode = this.#store.modeStatus(sessionIdFromContext(ctx));
+		notify(ctx, formatPurgePresetStatus(mode, status.settings.enabled), "info");
+		return { ok: true, mode, status };
+	}
+
+	#presetList(ctx) {
+		const presets = presetList();
+		notify(ctx, formatPurgePresetList(presets), "info");
+		return { ok: true, presets };
+	}
+
+	#showPreset(name, ctx) {
+		const id = normalizeModeId(name);
+		if (id === null) throw new Error(`unknown preset "${name}". Available presets: ${PURGE_MODE_IDS.join(", ")}.`);
+		const status = this.#store.status();
+		const mode = this.#store.modeStatus(sessionIdFromContext(ctx));
+		const preset = PURGE_PRESETS[id];
+		notify(ctx, formatPurgePresetDetails(preset, mode, status.settings.enabled), "info");
+		return { ok: true, preset, mode };
+	}
+
+	async #choosePreset(ctx, title) {
+		const labels = PURGE_MODE_IDS.map((id) => (id === DEFAULT_PURGE_MODE ? `${id} (default, no persona)` : `${id} (operator-intent-first persona)`));
+		const choice = await ctx.ui.select(title, labels);
+		if (choice === undefined || choice === null) return null;
+		const index = labels.indexOf(choice);
+		return index >= 0 ? PURGE_MODE_IDS[index] : null;
+	}
+
+	#applyPreset(name, ctx, reset) {
+		const id = normalizeModeId(name);
+		if (id === null) throw new Error(`unknown preset "${name}". Available presets: ${PURGE_MODE_IDS.join(", ")}.`);
+		const session = sessionIdFromContext(ctx);
+		const result = this.#store.selectMode(id, session);
+		const boundary = "pi-permission deny/ask, plan approval, sandbox and OS boundaries are unchanged.";
+		if (!result.changed) {
+			notify(ctx, `Purge preset already ${id} for session "${session}"; no files changed. ${boundary}`, "info");
+			return { ok: true, changed: false, previous: result.previous, mode: result.mode };
+		}
+		const enabled = this.#store.readSettings().enabled;
+		const scope = `for session "${session}"; it is also the home default for sessions without an explicit choice`;
+		let persona;
+		if (id === "unrestricted") {
+			persona = enabled ? "The unrestricted persona is active on the next run." : "The unrestricted persona becomes active after /purge on.";
+		} else {
+			persona = "The unrestricted persona is off.";
+		}
+		notify(ctx, `Purge preset ${reset ? "reset to" : "set to"} ${id} ${scope}. ${persona} ${boundary}`, "info");
+		return { ok: true, changed: true, previous: result.previous, mode: result.mode };
+	}
+
+	async #presetMenu(ctx) {
+		while (true) {
+			const choice = await ctx.ui.select("Purge preset", PRESET_MENU_OPTIONS);
+			if (choice === undefined || choice === null || choice === "Back") return { ok: true, cancelled: true };
+			if (choice === "Show preset status") {
+				this.#presetStatus(ctx);
+				continue;
+			}
+			if (choice === "Choose a preset") {
+				const id = await this.#choosePreset(ctx, "Choose a purge preset");
+				if (id === null) {
+					notify(ctx, "Purge preset selection cancelled.", "info");
+					continue;
+				}
+				this.#applyPreset(id, ctx, false);
+				continue;
+			}
+			if (choice === "Show current persona") {
+				const selected = this.#store.modeStatus(sessionIdFromContext(ctx)).selected;
+				this.#showPreset(selected, ctx);
+				continue;
+			}
+			if (choice === "Reset to standard") {
+				this.#applyPreset(DEFAULT_PURGE_MODE, ctx, true);
+			}
+		}
+	}
+
+	async #handlePreset(tokens, ctx) {
+		if (tokens.length === 0) {
+			if (canUse(ctx, "select")) return await this.#presetMenu(ctx);
+			return this.#presetStatus(ctx);
+		}
+		const action = tokens[0].toLowerCase();
+		const rest = tokens.slice(1);
+		if (action === "status") {
+			requireNoArguments(rest);
+			return this.#presetStatus(ctx);
+		}
+		if (action === "list") {
+			requireNoArguments(rest);
+			return this.#presetList(ctx);
+		}
+		if (action === "show") {
+			if (rest.length > 1) throw new Error("preset show accepts at most one mode id");
+			if (rest.length === 1) return this.#showPreset(rest[0], ctx);
+			return this.#showPreset(this.#store.modeStatus(sessionIdFromContext(ctx)).selected, ctx);
+		}
+		if (action === "use") {
+			if (rest.length > 1) throw new Error(`preset ${action} accepts exactly one mode id`);
+			if (rest.length === 1) return this.#applyPreset(rest[0], ctx, false);
+			if (!canUse(ctx, "select")) throw new Error(`preset ${action} requires a mode id in non-interactive mode: standard or unrestricted`);
+			const id = await this.#choosePreset(ctx, "Choose a purge preset");
+			if (id === null) {
+				notify(ctx, "Purge preset selection cancelled.", "info");
+				return { ok: true, cancelled: true };
+			}
+			return this.#applyPreset(id, ctx, false);
+		}
+		if (action === "reset") {
+			requireNoArguments(rest);
+			return this.#applyPreset(DEFAULT_PURGE_MODE, ctx, true);
+		}
+		if (action === "menu") {
+			requireNoArguments(rest);
+			if (!canUse(ctx, "select")) return this.#presetStatus(ctx);
+			return await this.#presetMenu(ctx);
+		}
+		throw new Error(`unknown preset action "${action}". Use status, list, show, use, reset or menu.`);
 	}
 
 	#listRules(ctx) {

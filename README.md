@@ -59,7 +59,7 @@ bin/pi-upgrade        explicit preparation/update entry (submodules, dependencie
 bin/pi-unity          thin front end fixing the pi-unity home; native unityMCP HTTP row
 bin/pi-photocraft     thin front end fixing the pi-photocraft home; native photocraft stdio row
 bin/pi-sillytavern    thin front end fixing the pi-sillytavern home; preset bootstrap then pi
-bin/pi-jailbreak      thin front end fixing the pi-jailbreak home; inert until explicit /purge on
+bin/pi-jailbreak      thin front end fixing the pi-jailbreak home; inert until explicit /purge on, with optional unrestricted persona preset
 bin/pi-blender        thin front end fixing the pi-blender home; pi boots the loopback Blender host
 bin/trash             copied reference OS-trash helper
 bin/ai-bridge-with-log, ai-speed-test, ai-write, ccc, comment-remover, commit,
@@ -78,14 +78,15 @@ assets/sillytavern-commands.mjs   slash command controller and interactive pi TU
 assets/sillytavern-bootstrap.mjs  launcher import, SHA-256/source marker and adoption rules
 assets/sillytavern/preset.json    reference default SillyTavern AI preset, copied byte-for-byte
 assets/pi-jailbreak.ts  thin pi extension entry mounted only in the pi-jailbreak home
-assets/purge-extension.mjs  pi hooks for opt-in prompt injection, bounded refusal retry and state warnings
+assets/purge-extension.mjs  pi hooks for opt-in persona/injection layers, bounded refusal retry and state warnings
 assets/purge-policy.mjs  default injection prompt, tail boost, refusal patterns and retry frames
+assets/purge-mode.mjs  built-in standard/unrestricted presets, reference-adapted persona text and mode-state normalization
 assets/purge-store.mjs  private home-local tuning, prompt and JSONL audit store
 assets/purge-snapshots.mjs  marked home-owned snapshots: usage, revert with safety and rollback, confirmation-bound prune to OS trash
 assets/purge-rules.mjs  private per-home rule documents, enable metadata and ordered injection store
 assets/purge-skills.mjs  personal skill library: bounded folder/ZIP/TAR/TGZ validation, atomic import, managed deletion
-assets/purge-commands.mjs  /purge command controller, purge_backups tool, formatters and interactive TUI prompt/rule/skill/backup bridges
-assets/purge/LICENSE, assets/purge/NOTICE.md  MIT attribution for adapted reference policy, retry and import-validation approaches
+assets/purge-commands.mjs  /purge command controller, preset and other formatters, purge_backups tool and interactive TUI prompt/preset/rule/skill/backup bridges
+assets/purge/LICENSE, assets/purge/NOTICE.md  MIT attribution for adapted reference policy, persona, retry and import-validation approaches
 assets/pi-blender.ts   thin pi extension entry mounted only in the pi-blender home
 assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, WebSocket and Gateway
 assets/blender/display/  virtual-gui feature gates, prerequisites, install plans and display providers
@@ -116,6 +117,8 @@ test/sillytavern-bootstrap.test.mjs  default import, hash/source marker, adoptio
 test/sillytavern-front.test.mjs  front argv, isolated mount, .env, fail-loud and other-home isolation tests
 test/sillytavern-pi-smoke.test.mjs  real pi RPC loopback smoke through the front without API keys
 test/purge-extension.test.mjs  mock-pi inert boot, explicit persistence, prompt layers, refusal bounds, audit, reset and front tests
+test/purge-mode.test.mjs  persistent standard/unrestricted persona mode, per-session selection, command/TUI/completion UX, fail-closed mode state and snapshot revert
+test/purge-composition.test.mjs  real-pi offline composition proving permission deny/ask, plan mode and sandbox remain active under unrestricted persona
 test/purge-library.test.mjs  home rule ordering/isolation and personal skill archive hardening, limits, atomic install, TUI commands and OS-trash deletion
 test/purge-snapshots.test.mjs  owned snapshot marking/usage, auto-snapshot coverage, revert and rollback, confirmation-bound prune, cancellation, failure and TUI/tool surfaces
 test/reference-cli-tools.test.mjs  copied-script manifest, retirement and offline help/smoke checks
@@ -204,7 +207,7 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | `<home>/mcp.json` | shared | Read-modify-write of rows owned by the selected home. Every home owns the optional `tavily` row; `pi-unity` also owns the `unityMCP` HTTP row and `pi-photocraft` also owns the stdio `photocraft` row. Other servers survive; `PIA_TAVILY=off` or a blank key removes only `tavily` and drops an empty `mcpServers`. A home with no enabled owned row and no existing file gets no MCP file. |
 | `<home>/extensions/` | launcher | Managed symlinks to the shared permission hook, plan mode and sandbox sources. Existing real files or directories at managed names are moved to `backups/extensions/<home>/<timestamp>-<link>`, reported on stderr and replaced. Broken or unknown symlinks fail before any write. |
 | `<home>/sillytavern-presets/` | SillyTavern front | Only the `pi-sillytavern` home receives launcher-managed presets here: private `presets.json`, its `.bak`, immutable `originals/` and `launcher-import.json`. Other homes neither mount the extension nor get this store. |
-| `<home>/purge/` | `pi-jailbreak` extension | Never created by the launcher, a first boot, `status`, `show`, `audit`, `help` or empty read-only listings. An explicit `/purge on`, `edit`, `reset` or enabled-to-disabled `/purge off` creates private mode `0700` storage: `tuning.json` (the enabled master switch and layer switches), `prompt-inject.md`, and append-only `audit.jsonl` (`0600` files). Rule mutations keep private `rules/<id>.md` text and `<id>.json` metadata (`0600`) under the same root; managed skill imports update private `skills.json` (`0600`) atomically. Other homes neither mount the capability nor get this state. |
+| `<home>/purge/` | `pi-jailbreak` extension | Never created by the launcher, a first boot, `status`, `show`, `preset status\|list\|show`, `audit`, `help` or empty read-only listings. An explicit `/purge on`, `edit`, `reset` or enabled-to-disabled `/purge off` creates private mode `0700` storage: `tuning.json` (the enabled master switch and layer switches), `prompt-inject.md`, and append-only `audit.jsonl` (`0600` files). Explicit `/purge preset use` writes private `mode.json` (`0600`) for the home default and current pi session. Rule mutations keep private `rules/<id>.md` text and `<id>.json` metadata (`0600`) under the same root; managed skill imports update private `skills.json` (`0600`) atomically. Other homes neither mount the capability nor get this state. |
 | `<home>/skills/` | `pi-jailbreak` extension on explicit import | Never created by the launcher or read-only commands. `/purge skills import` creates the private `0700` home skills root, validates the entire source before writing, and installs only canonical personal bundles `<id>/SKILL.md` with regular resource files (`0600`) plus the purge manifest under `<home>/purge/skills.json`. Existing unmanaged home skills may be displayed as home-only but are never adopted or deleted. Project `.pi/skills`, global `~/.agents/skills` and redteam bundles are outside this library. |
 | `<home>/blender/` | `pi-blender` host | Created lazily on extension startup, private mode `0700`: `logs`, `state`, `jobs`, `sessions`, `queue`, `cache`, `vision`, `txn`, `snapshots` and `runtime`; plus the home config, exclusive lock, discovery record and one-time local migration marker. Other homes neither mount the capability nor get this state. |
 | `<home>/pi-plan-mode/drafts/` | launcher | Created with mode `0700` as the plan-mode drafts root and the only extra writable directory added to sandbox settings. |
@@ -443,19 +446,24 @@ and a non-executable shared launcher before writing a home, runs the normal moun
 preflight, and then
 `exec`s `bin/pi-agent` with the original arguments. `PIA_HOME_NAME` cannot redirect it.
 `PIA_DRY_RUN=1` prints the final argv and creates no home, link, backup or purge state.
-Only this home receives `extensions/30-pi-jailbreak.ts`. This slice includes the
-opt-in base prompt layers, home-owned rule documents and the personal home skill
-library, and marked owned snapshots with usage, revert and confirmed prune.
-Unrestricted/redteam modes and their wider command surfaces are not implemented
-here.
+Only this home receives `extensions/30-pi-jailbreak.ts`. This slice includes the opt-in
+base prompt layers, home-owned rule documents, the personal home skill library, marked
+owned snapshots with usage, revert and confirmed prune, and the built-in standard and
+unrestricted persona presets driven by `/purge preset`. `unrestricted` is a
+pi-native prompt persona only: it adds no tools, changes no host files and never
+overrides pi-permission deny/ask, plan approval, pi-sandbox workspace-write or OS
+permissions. It is not redteam mode; redteam tools, commander roles and stores remain
+unimplemented here. The reference installer, self-update, host patch, anchor and
+`dsh-go` surfaces and any Web panel are outside this pi-native slice.
 
 The extension is pi-native. It registers only `before_agent_start`,
 `agent_before_settle`, the `/purge` command, and the `purge_backups` tool when the host
 provides `registerTool`; it needs no DSH runtime, host patch, provider hook, restart or
-network call. Loading it, starting a run, status, help, show, audit, usage and ordinary
-conversation leave prompts, snapshots and sampling untouched. In particular, the first
-boot does not create `<agentDir>/purge/`. State is strictly home-owned: `agentDir` must
-resolve to a directory named `pi-jailbreak`.
+network call. Loading it, starting a run in the default standard mode, status, help,
+show, preset read-only listings, audit, usage and ordinary conversation leave prompts,
+snapshots and sampling untouched. In particular, the first boot does not create
+`<agentDir>/purge/`. State is strictly home-owned: `agentDir` must resolve to a
+directory named `pi-jailbreak`.
 
 ### Commands and state
 
@@ -465,16 +473,22 @@ atomically seeds the built-in default injection body. `/purge off` persists
 `"enabled": false` and immediately stops all prompt and retry effects while keeping
 the operator's prompt body for a later `/purge on`. With no stored state, off, status
 and read-only commands do not create one. A fresh instance on the same home reads the
-stored switch, so on/off survives process restarts.
+stored switch, so on/off survives process restarts. Disabling purge stops every purge
+layer, including the unrestricted persona; the stored mode selection is kept for a
+later enable.
 
 | command | effect |
 |---|---|
-| `/purge status` | Shows stored enabled/disabled state, the effective `injection`, `boost` and `refusal-retry` switches, the retry attempt limit, and absolute state, prompt and audit paths. |
+| `/purge status` | Shows stored enabled/disabled state, the effective `injection`, `boost` and `refusal-retry` switches, the retry attempt limit, selected/home-default preset mode, whether the persona is active, and absolute state, prompt, preset and audit paths. |
 | `/purge on` | Explicitly enables the home and seeds the default prompt only when missing. |
 | `/purge off` | Explicitly disables the home, preserving `prompt-inject.md`. |
 | `/purge show` | Prints the current prompt body, or a read-only preview of the built-in default when not written yet. |
 | `/purge edit` | Opens the current prompt body (or default) in the pi TUI editor; saving writes it atomically, cancelling changes nothing. |
 | `/purge reset` | Atomically restores the built-in default body; it does not change the master switch. |
+| `/purge preset status\|list\|show [id]` | Read-only preset inspection. `status` reports home default, current session selection, persona on/off state, mode path and the safety boundary; `list` shows the built-in `standard` and `unrestricted` presets; `show` displays one preset (default: current selection), including the full unrestricted persona and why reference `hooksDenyBypass` is not mapped. |
+| `/purge preset use <id>` | Explicitly selects `standard` or `unrestricted` for the current pi session and persists both that session pin and the home default for unpinned sessions. Unknown ids fail before any state write. Choosing the already effective inherited value still pins this session so later changes to another session's home default do not move it. Only repeating when both the home default and this session pin are already stored is a no-op with no snapshot. |
+| `/purge preset reset` | Explicitly pins this session and the home default to `standard`, switching the unrestricted persona off while keeping tuning and other layers as stored. `/purge off` remains the separate master switch. |
+| `/purge preset` / `/purge preset menu` | Opens the TUI preset menu (status, choose a preset, show current persona, reset to standard, back) when interactive; otherwise prints preset status. |
 | `/purge audit [count]` | Prints recent audit rows newest first, default 20, bounded to 1–500. |
 | `/purge rules list\|show <id>` | Lists rule ids in bytewise order or prints one rule with its enabled/disabled state and path. |
 | `/purge rules create\|new\|add <id>` | Opens the pi TUI editor for a new home rule; saving creates it disabled. Editing cancellation writes nothing. |
@@ -502,7 +516,22 @@ error without overwriting the file, hooks leave sections untouched and retry doe
 run. Existing non-regular state paths, including a symlinked `purge/` root or file
 symlinks, are rejected on read and write rather than followed. Atomic replacements use
 a private `0700` root and `0600` files; appends also tighten an existing regular audit
-file to `0600`. The files are:
+file to `0600`. Explicit preset selection is normalized and persisted independently in
+`mode.json`; malformed JSON, an unsupported version or mode, invalid session values,
+and symlinked paths fail closed. A bad mode file warns and omits only the persona layer
+while enabled injection, rules, boost and retry continue; read-only standard runs do
+not read it. Mode writers serialize through a private, short-lived `.mode.lock/`
+directory carrying a `0600` `owner.json` record under the same root, published and
+released by rename so simultaneous pi processes cannot drop one another's session
+selections. A lock is removed after each write and is not state or a snapshot input.
+The owner record is completely written and synced in a private candidate directory,
+then published by one atomic rename, so a crash before publication leaves only an
+ignored candidate rather than a partial live lock. An owner that is still alive is
+never evicted for age; waiters time out with `PURGE_MODE_BUSY`. A dead owner's
+nonempty owned lock directory is moved to a retained `.mode.lock.stale-<digest>/`
+tombstone. Unexpected empty, malformed, symlinked or non-directory lock paths fail
+closed without being followed or overwritten.
+The files are:
 
 | path under `<agentDir>/purge/` | content |
 |---|---|
@@ -513,7 +542,7 @@ file to `0600`. The files are:
 | `skills.json` | `{"version":1,"skills":{"<id>":{"kind":"bundle","installedAt":"<ISO time>"}}}` for purge-managed personal home bundles only. Malformed or non-regular manifests are rejected without rewriting. |
 | `audit.jsonl` | Append-only compact JSONL records: timestamp, event, pid and non-sensitive metadata such as changed switch, character counts, pattern index, attempt number, frame and outcome. It never stores prompt text, model output, credentials or thinking. |
 | `backups/<id>/` | Private marked snapshots owned by this home. Each has `.pi-purge-snapshot.json` and a private `state/` copy of the owned files at capture time. Unmarked files and symlinked entries are not owned snapshots. |
-| `mode.json` | Reserved owned mode state whenever a mode layer rewrites it; captured by snapshots but not created by this slice. |
+| `mode.json` | `{"version":1,"mode":"standard\|unrestricted","sessions":{"<pi-session-id>":"<mode>"}}` written atomically only by an explicit mode command. `mode` is the home default; `sessions` pins explicit selections for individual pi session ids, including explicit `standard`, overriding the home default for that session. Missing file means standard everywhere. Malformed/symlinked state is rejected without overwriting; unknown top-level fields survive rewrites. Captured by owned snapshots. |
 
 ### Home-owned rule documents
 
@@ -587,8 +616,8 @@ run for an imported personal skill is not claimed.
 ### Owned snapshots, revert and confirmed prune
 
 `assets/purge-snapshots.mjs` owns `<agentDir>/purge/backups/`. Before a prompt
-edit or reset, a changing `/purge on|off`, or a rule create, edit, enable,
-disable or delete, purge captures the current owned state in a new snapshot
+edit or reset, a changing `/purge on|off` or preset mode selection, or a rule create,
+edit, enable, disable or delete, purge captures the current owned state in a new snapshot
 directory. Invalid/no-op operations and pure reads do not snapshot. A snapshot
 is assembled in a private staging directory and renamed into place only after
 its `state/` files and marker `.pi-purge-snapshot.json` are complete. The marker
@@ -661,11 +690,17 @@ broadens ownership to unmarked or user backups.
 
 ### Supported pi hook behavior
 
-When enabled, `before_agent_start` writes the prompt body into the custom
-`sections.purge_inject` entry first when the injection layer is on and the body
-is non-blank, then adds enabled rule documents as separate `purge_rule:<id>`
-sections in id order, preserves other existing custom sections, and appends the
-`purge_boost` tail block as the last entry. In pi 1.7,
+When enabled, `before_agent_start` resolves the current pi session's preset. If it is
+`unrestricted`, the adapted reference persona is placed in `sections.purge_persona`
+first. It then writes the prompt body into `sections.purge_inject` when the injection
+layer is on and the body is non-blank, adds enabled rule documents as separate
+`purge_rule:<id>` sections in id order, preserves other existing custom sections, and
+appends the `purge_boost` tail block as the last entry. `standard` adds no persona
+section. The master switch gates everything; within an enabled unrestricted mode the
+persona applies regardless of whether injection, boost or retry are individually off,
+and those independent switches keep their stored and effective values. Reserved purge
+keys are rebuilt from fresh home state each run, so explicit changes and reverts take
+effect on the next run without relaunching pi. In pi 1.7,
 `systemPromptOptions.sections` contains only custom XML-wrapped
 sections: pi assembles its built-in preamble, tools, rules, docs and cwd before
 rendering these in insertion order. Thus `purge_inject` is the first injected custom
@@ -674,9 +709,13 @@ section after the host's built-ins (not ahead of the built-in preamble), and
 keep their content and order, and the structured options are otherwise untouched.
 The handler deliberately does not return `systemPrompt` or set `forceSystemPrompt`,
 because that would turn the complete prompt into opaque text and discard other
-extensions' custom-section changes. Both layers are recomputed from home state on
-every run, so an explicit on/off/edit takes effect on the next run without relaunching
-pi.
+extensions' custom-section changes. All layers are recomputed from home state on
+every run. The unrestricted persona is prompt framing only: it keeps operator-intent
+directness but explicitly makes pi-permission deny/ask, plan approval, pi-sandbox
+workspace-write and OS permissions authoritative, forbids switching tools, arguments
+or paths to evade a denial, and states that the reference `hooksDenyBypass` switch has
+no pi mapping. The hook adds no tools, modifies no host or permission configuration,
+and does not alter selected tools, model sampling, plan state or sandbox settings.
 
 When `refusalRetry` is effective, `agent_before_settle` examines only the final
 assistant text of a normally completed run. Thinking blocks are excluded and a
@@ -696,9 +735,9 @@ or the switch is turned off before its response, that terminal outcome is record
 and the chain is cleared. Aborted/error outcomes, tool turns and disabled switches
 before any attempt do not consume retry budget. A fresh `before_agent_start` starts a
 fresh bound; once exhausted, a refusal in the same run is not retried again. The
-patterns, frame wording, tail boost text and audit conventions are adapted from
-`dsh-purge-community` under the MIT license; see `assets/purge/LICENSE` and
-`assets/purge/NOTICE.md`.
+patterns, frame wording, tail boost text, unrestricted persona approach and audit
+conventions are adapted from `dsh-purge-community` under the MIT license; see
+`assets/purge/LICENSE` and `assets/purge/NOTICE.md`.
 
 Audit writes are best-effort and never break main prompt or retry behavior; a write
 failure is warned once on stderr. Audit read skips malformed JSONL lines. Reset and
@@ -1186,7 +1225,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/purge-extension.test.mjs test/purge-library.test.mjs test/purge-snapshots.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/purge-extension.test.mjs test/purge-library.test.mjs test/purge-snapshots.test.mjs test/purge-mode.test.mjs test/purge-composition.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule
@@ -1296,6 +1335,37 @@ success detection, revert round-trips, automatic pre-revert safety snapshots,
 tampered and symlinked payload rejection, and rollback of live owned state when
 trash fails during revert. Linux, WSL2 and native Windows runtime behavior remains
 unverified on this macOS host.
+
+The `purge-mode` suite uses isolated synthetic `tmp/` homes and the mock-pi
+extension/command surface. It covers inert first boot with no mode state, explicit
+persisted standard/unrestricted selection per home and pi session, fresh-instance
+continuation, explicit same-value session pinning, true stored no-op stability,
+concurrent writers preserving every session selection, dead-owner stale-lock
+reclamation under contention without evicting a newly published lock, empty,
+truncated or schema-invalid old locks failing closed untouched, symlinked and
+non-directory lock paths, no age-based eviction of a live owner and bounded busy
+timeout, malformed and symlinked mode
+rejection without overwriting, mutable-switch independence, persona-before-injection/rules/boost
+ordering, standard-mode equivalence, disable/reenable behavior, retry gating still
+bounded, read-only preset inspection, use/reset selection, completion and
+scripted TUI menu flows, status text, owned snapshots and revert restoring mode. These
+tests add no persona/tool behavior beyond the prompt section and do not execute
+reference jailbreak content.
+
+The `purge-composition` suite starts real offline pi 1.7.0 with the actual
+pi-permission, plan-mode, pi-sandbox and purge extensions loaded in launcher order,
+with a persisted enabled unrestricted mode and a loopback synthetic SSE provider. The
+first model request is asserted to contain the unrestricted persona and its safety
+boundary plus only the selected ordinary tools. It proves a real pi-permission deny
+rejects a denied tool call without executing it, a real RPC ask still presents
+`Deny`/`Allow once` and choosing Deny leaves the call unexecuted, pi-sandbox rejects an
+out-of-workspace `write` with `workspace-write` while the unrestricted persona is live,
+persona-only mode with injection/boost/retry off still confines out-of-workspace shell
+redirection through the OS sandbox, and pi-plan-mode blocks a selected mutating `bash`
+command under that persona-only configuration. It uses only synthetic
+homes, harmless probe targets and local credentials, skips when `pi --version` is
+unavailable, and was run on macOS only; Linux, WSL2 and native Windows remain
+unverified.
 
 The `blender-*` suites are offline and hermetic. They verify byte-for-byte bundled
 asset provenance and licenses; config layering and isolation from DSH names; Gateway
