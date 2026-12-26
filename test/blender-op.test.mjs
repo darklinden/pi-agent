@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createBlenderGateway } from "../assets/blender/gateway.mjs";
@@ -141,11 +141,13 @@ test("reference schema, policy sets, caps and per-family routes cover every entr
 		assert.equal(OP_TOOL_PARAMETERS.properties[key].type, raw.type, key);
 	}
 	const policy = JSON.parse(readFileSync(join(referenceRoot, "contracts/source/op-policy.json"), "utf8"));
-	assert.deepEqual(OP_POLICY.readOnlyOps, policy.readOnlyOps);
+	assert.deepEqual([...policy.readOnlyOps].sort(), [...OP_POLICY.readOnlyOps, "montage"].sort());
+	assert.equal(policy.readOnlyOps.includes("montage"), true);
+	assert.equal(OP_POLICY.readOnlyOps.includes("montage"), false);
 	assert.deepEqual(OP_POLICY.hostLocalOps, policy.hostLocalOps);
 	assert.deepEqual(OP_POLICY.sessionReadOps, policy.sessionReadOps);
 	assert.deepEqual(OP_POLICY.sessionFreeOps, policy.sessionFreeOps);
-	assert.equal(OP_POLICY.readOnlyOps.length, 98);
+	assert.equal(OP_POLICY.readOnlyOps.length, 97);
 	assert.equal(OP_POLICY.hostLocalOps.length, 8);
 	assert.deepEqual(OP_POLICY.sessionReadOps, ["animation_report", "animation_help"]);
 	assert.equal(OP_POLICY.sessionFreeOps.length, 15);
@@ -157,11 +159,11 @@ test("reference schema, policy sets, caps and per-family routes cover every entr
 		assert.equal(OP_NAMES_LOOKUP(entry), entry);
 		assert.equal(entry.requiresSession, family.requiresSession);
 		assert.equal(entry.writeScope, family.writeScope);
-		assert.equal(entry.caps.readOnly, policy.readOnlyOps.includes(entry.fullName) || policy.hostLocalOps.includes(entry.fullName) || policy.sessionFreeOps.includes(entry.fullName));
+		assert.equal(entry.caps.readOnly, OP_POLICY.readOnlyOps.includes(entry.fullName) || policy.hostLocalOps.includes(entry.fullName) || policy.sessionFreeOps.includes(entry.fullName));
 		assert.equal(entry.caps.hostLocal, policy.hostLocalOps.includes(entry.fullName));
 		assert.equal(entry.caps.sessionRead, policy.sessionReadOps.includes(entry.fullName));
 		assert.equal(entry.caps.sessionFree, policy.sessionFreeOps.includes(entry.fullName));
-		assert.equal(entry.caps.write, !entry.caps.readOnly && !entry.caps.sessionRead);
+		assert.equal(entry.caps.write, entry.fullName === "montage" || (!entry.caps.readOnly && !entry.caps.sessionRead));
 		assert.ok(entry.route.kind);
 		assert.equal(typeof entry.route.kind, "string");
 		kinds.add(entry.route.kind);
@@ -942,6 +944,39 @@ test("ticket 15 receipts retain pixel-only fallback, calibrated lengths and repr
 	assert.equal(generator.receipt.objects, 3);
 });
 
+test("montage requires write authority and rejects escape or symlink output paths before dispatch", async () => {
+	const paths = fixture("montage-path-guard");
+	const gateway = makeGateway(paths);
+	await gateway.start();
+	const port = gateway.port;
+	const first = await connectScriptedAddon(gateway, () => ({ value: { ok: true, path: "/must-not-run" } }));
+	const attachedMain = gateway.sessions.attach(MAIN, { instanceId: "inst-op" });
+	assert.equal(attachedMain.ok, true);
+	const child = { ...SUB, sessionId: MAIN.sessionId };
+	const basic = { images: ["tmp/a.png", "tmp/b.png"] };
+	const outside = paths.root + "-outside-sentinel";
+	fixturesRoots.add(outside);
+	mkdirSync(outside, { recursive: true });
+	for (const out of ["../outside-sentinel/sheet.png", join(outside, "sheet.png")]) {
+		const escaped = await post(port, "/plan", { op: "montage", args: { ...basic, out }, sessionId: attachedMain.session.id }, MAIN);
+		assert.equal(escaped.status, 400, JSON.stringify(escaped.json));
+		assert.equal(escaped.json.code, "path_outside_guard");
+	}
+	const link = join(paths.root, "escape-link");
+	symlinkSync(outside, link);
+	const linked = await post(port, "/plan", { op: "montage", args: { ...basic, out: "escape-link/sheet.png" }, sessionId: attachedMain.session.id }, MAIN);
+	assert.equal(linked.status, 400);
+	assert.equal(linked.json.code, "path_outside_guard");
+	assert.equal(existsSync(join(outside, "sheet.png")), false);
+	assert.equal(first.executes.length, 0);
+	const attached = gateway.sessions.attach(child, { instanceId: "inst-op" });
+	assert.equal(attached.ok, true, JSON.stringify(attached));
+	const denied = await post(port, "/plan", { op: "montage", args: basic, sessionId: attached.session.id }, child);
+	assert.equal(denied.json.ok, false);
+	assert.equal(denied.json.code, "scope_required");
+	assert.equal(first.executes.length, 0);
+});
+
 function makeGateway(paths) {
 	const gateway = createBlenderGateway({
 		agentDir: paths.agentDir,
@@ -1103,7 +1138,9 @@ test("live Gateway routes ticket-16 alias, render and montage families to the bu
 	assert.equal(addon.executes.length, beforeMontage + 1);
 	const montageCode = addon.executes.at(-1).code;
 	assert.ok(montageCode.includes('K.api("render.montage")["montage"](**_pi_op_args)'));
-	assert.ok(montageCode.includes(JSON.stringify(JSON.stringify(montageKwargs(montageArgs).kwargs))));
+	const reviewedMontageOut = resolve(gateway.config.cwd, montageArgs.out);
+	assert.ok(montageCode.includes(JSON.stringify(JSON.stringify({ ...montageKwargs(montageArgs).kwargs, out: reviewedMontageOut }))), montageCode);
+	assert.equal(montageCode.includes(JSON.stringify(montageArgs.out)), false);
 	assert.equal(montageCode.includes('"images"'), false);
 	for (const badArgs of [
 		{ paths: ["a.png"], unexpected: true },

@@ -18,3 +18,20 @@ Independent security evidence covers the shipped third-party baseline, copied/bu
 ## Verification
 
 Tracked security assessment references exact source versions and reproducible tests/observations. Re-test fixes for every blocking finding in the owning ticket; scanner output alone is insufficient. Final report distinguishes verified behavior, unverified runtime cells and accepted residual risk; update ticket 25 only when gate passes.
+
+## Verification evidence and remaining blockers (2026-12-26)
+
+`docs/security/adapted-plugins.md` records exact input digests, repaired controls,
+regression files and residual boundaries. Repaired findings include hardened
+archive/skill loading, bounded preset macros, capability provenance, private
+home preparation, redteam replay/rebinding, full prepared-runtime tree pinning,
+transactional vision installation, reviewed-baseline gating before Rust builds,
+montage write authorization/JSON-guard containment and guarded executor output
+paths.
+
+This ticket is not resolved. Remaining blocking work includes reconciling
+installed dependency licenses and missing package metadata (without inventing
+maintainer acceptance), authenticating Blender loopback HTTP/WebSocket callers,
+and confining generator/direct-worker output paths. Non-macOS
+platform cells and the other migration gaps remain unverified. No accepted-risk
+record is claimed here.

@@ -1,7 +1,22 @@
 #!/usr/bin/env node
 
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import {
+	chmodSync,
+	closeSync,
+	constants as fsConstants,
+	existsSync,
+	fstatSync,
+	fsyncSync,
+	lstatSync,
+	mkdirSync,
+	openSync,
+	readFileSync,
+	renameSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 
@@ -78,13 +93,62 @@ function isPlainObject(value) {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function backup(path, label) {
+function realDirectory(path, mode) {
+	const absolute = resolve(path);
+	const root = parse(absolute).root;
+	let current = root;
+	for (const part of absolute.slice(root.length).split(/[\\/]+/).filter(Boolean)) {
+		current = join(current, part);
+		let info;
+		try {
+			info = lstatSync(current);
+		} catch (error) {
+			if (error?.code !== "ENOENT") throw error;
+			mkdirSync(current, { mode });
+			info = lstatSync(current);
+		}
+		if (info.isSymbolicLink() || !info.isDirectory()) {
+			throw new Error(`${current} is not a real directory`);
+		}
+	}
+	chmodSync(absolute, mode);
+	return absolute;
+}
+
+function readRegularFile(path) {
+	let info;
+	try {
+		info = lstatSync(path);
+	} catch (error) {
+		if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return undefined;
+		throw error;
+	}
+	if (info.isSymbolicLink() || !info.isFile()) {
+		throw new Error(`${path} must be a regular file, not a symlink or special file`);
+	}
+	let descriptor;
+	try {
+		descriptor = openSync(path, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+		if (!fstatSync(descriptor).isFile()) {
+			throw new Error(`${path} must be a regular file`);
+		}
+		return readFileSync(descriptor, "utf8");
+	} catch (error) {
+		if (error?.code === "ELOOP") throw new Error(`${path} must not be a symbolic link`);
+		if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return undefined;
+		throw error;
+	} finally {
+		if (descriptor !== undefined) closeSync(descriptor);
+	}
+}
+
+function backup(path, label, bytes) {
 	if (!backupRoot) return undefined;
 	const dir = join(backupRoot, label);
 	try {
-		mkdirSync(dir, { recursive: true, mode: 0o700 });
+		realDirectory(dir, 0o700);
 		const target = join(dir, `${stamp()}-${basename(path)}`);
-		writeFileSync(target, readFileSync(path), { mode: FILE_MODE });
+		writeFileSync(target, bytes ?? readRegularFile(path) ?? "", { mode: FILE_MODE, flag: "wx" });
 		return target;
 	} catch (error) {
 		console.error(`prepare-home: WARNING - could not back up ${path}: ${error.message}`);
@@ -97,8 +161,13 @@ function readJson(path, label) {
 	if (jsonCache.has(path)) return jsonCache.get(path);
 	let raw;
 	try {
-		raw = readFileSync(path, "utf8");
+		raw = readRegularFile(path);
 	} catch {
+		console.error(`prepare-home: refusing unsafe state file ${path}`);
+		jsonCache.set(path, undefined);
+		throw new Error(`prepare-home: state file ${path} must be a regular file`);
+	}
+	if (raw === undefined) {
 		jsonCache.set(path, undefined);
 		return undefined;
 	}
@@ -110,7 +179,7 @@ function readJson(path, label) {
 		const parsed = JSON.parse(raw);
 		if (!isPlainObject(parsed)) {
 			console.error(`prepare-home: ${label} is not a JSON object; rewriting it`);
-			backup(path, label);
+			backup(path, label, raw);
 			jsonCache.set(path, undefined);
 			return undefined;
 		}
@@ -118,15 +187,25 @@ function readJson(path, label) {
 		return parsed;
 	} catch (error) {
 		console.error(`prepare-home: ${label} is not valid JSON (${error.message}); rewriting it`);
-		backup(path, label);
+		backup(path, label, raw);
 		jsonCache.set(path, undefined);
 		return undefined;
 	}
 }
 
 function writeAtomic(path, text) {
-	const temporary = `${path}.tmp-${process.pid}`;
-	writeFileSync(temporary, text, { mode: FILE_MODE });
+	const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`);
+	const descriptor = openSync(
+		temporary,
+		fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0),
+		FILE_MODE,
+	);
+	try {
+		writeFileSync(descriptor, text, "utf8");
+		fsyncSync(descriptor);
+	} finally {
+		closeSync(descriptor);
+	}
 	renameSync(temporary, path);
 }
 
@@ -146,16 +225,13 @@ function persist(path, next, label, owned) {
 }
 
 function ensurePrivateDirectory(path) {
-	mkdirSync(path, { recursive: true, mode: 0o700 });
-	const stat = lstatSync(path);
-	if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`${path} is not a real directory`);
-	chmodSync(path, 0o700);
+	realDirectory(path, 0o700);
 }
 
 const planDir = join(agentDir, "pi-plan-mode");
 const draftsDir = join(planDir, "drafts");
 try {
-	mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+	ensurePrivateDirectory(agentDir);
 	ensurePrivateDirectory(planDir);
 	ensurePrivateDirectory(draftsDir);
 } catch (error) {

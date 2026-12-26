@@ -432,6 +432,20 @@ build_rust() {
         SUMMARY+=("rust-stale $name: $state")
         return 0
     fi
+    if [ ! -f "$ROOT/assets/reviewed-baseline.mjs" ]; then
+        err "refusing to build $name: reviewed baseline gate is missing"
+        SUMMARY+=("rust-blocked-unreviewed $name")
+        STEP_FAILED=1
+        return 1
+    fi
+    baseline_report="$(node "$ROOT/assets/reviewed-baseline.mjs" --root "$ROOT" --require-match --summary 2>&1)"
+    baseline_status=$?
+    if [ "$baseline_status" -ne 0 ]; then
+        err "refusing to build $name: $baseline_report (baseline gate exit $baseline_status)"
+        SUMMARY+=("rust-blocked-unreviewed $name")
+        STEP_FAILED=1
+        return 1
+    fi
     if [ ! -f "$sub/Cargo.toml" ]; then
         err "missing $sub/Cargo.toml — submodule not checked out?"
         SUMMARY+=("rust-failed $name")
@@ -449,7 +463,7 @@ build_rust() {
     fi
     print ""
     print "==> building $name ($state)"
-    if ! cargo build --release --manifest-path "$sub/Cargo.toml"; then
+    if ! cargo build --release --locked --manifest-path "$sub/Cargo.toml"; then
         err "cargo build failed for $name; the previous binary is kept."
         SUMMARY+=("rust-failed $name")
         STEP_FAILED=1

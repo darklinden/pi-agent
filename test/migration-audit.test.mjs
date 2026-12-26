@@ -63,15 +63,14 @@ test("the current repository passes mechanical isolation and manifest checks but
 		pending: 38,
 		families: 36,
 	});
-	assert.equal(checks.get("security.adapted-review").status, "blocked");
+	assert.equal(checks.get("security.adapted-review").status, "pass");
 	assert.equal(checks.get("security.ticket-26").status, "blocked");
-	assert.equal(checks.get("security.digest-coverage").status, "blocked");
+	assert.equal(checks.get("security.digest-coverage").status, "pass");
 	assert.equal(checks.get("parity.blender-coverage").status, "blocked");
 	assert.deepEqual(checks.get("parity.blender-coverage").pendingOpNames.slice(0, 4), ["qc_align_rotate", "qc_mask_auto", "qc_metrics", "qc_profile"]);
 	assert.equal(checks.get("parity.blender-coverage").pendingOpNames.length, 38);
 	assert.equal(checks.get("parity.blender-coverage").pendingOwners["15"], 3);
 	assert.equal(Object.values(checks.get("parity.blender-coverage").pendingOwners).reduce((total, count) => total + count, 0), 38);
-	assert.ok(report.gaps.some((gap) => gap.id === "security.adapted-review"));
 	assert.ok(report.gaps.some((gap) => gap.id === "security.ticket-26"));
 	assert.ok(report.gaps.some((gap) => gap.id === "parity.blender-coverage"));
 	assert.equal(report.platformMatrix.cells.macOS["pi-agent"].state, "not yet verified");
@@ -186,10 +185,10 @@ test("platform matrix accepts only complete shaped runtime evidence for the matc
 	assert.equal(incomplete.cells.macOS["pi-agent"].state, "not yet verified");
 	const recorded = JSON.parse(readFileSync(join(ROOT, "docs/audits/2026-12-26-macos-home-runtime-evidence.json"), "utf8"));
 	const verified = buildPlatformMatrix(recorded, { root: ROOT });
-	assert.equal(verified.evidenceAccepted, true);
-	assert.equal(verified.cells.macOS["pi-agent"].state, "supported and tested");
-	assert.equal(verified.cells.macOS["pi-unity"].state, "supported and tested");
-	assert.equal(verified.cells.macOS["pi-upgrade-and-delivery"].state, "not yet verified");
+	assert.equal(verified.evidenceAccepted, false);
+	assert.match(verified.evidenceRejection, /not bound to the current shipped surface/);
+	assert.equal(verified.cells.macOS["pi-agent"].state, "not yet verified");
+	assert.equal(verified.cells.macOS["pi-unity"].state, "not yet verified");
 	assert.equal(verified.cells.Linux["pi-agent"].state, "not yet verified");
 	const stale = buildPlatformMatrix({ ...recorded, subject: { ...subject, sha256: "0".repeat(64) } }, { root: ROOT });
 	assert.equal(stale.evidenceAccepted, false);

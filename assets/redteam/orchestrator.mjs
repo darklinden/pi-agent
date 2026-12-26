@@ -169,6 +169,10 @@ export class RedteamOrchestrator {
 		const { rootId, keys } = this.bindingKeys(session);
 		if (keys.length === 0) throw publicError("当前调用缺少 pi 会话上下文（session id 不可用）", "REDTEAM_SESSION_REQUIRED");
 		this.assertRootSession(session, rootId, "建立或更换靶标绑定");
+		const previous = this.coordination.getBinding(rootId);
+		if (previous !== engagementId && this.coordination.hasLiveChildrenForRoot(rootId)) {
+			throw publicError("该根会话仍有子会话运行，不能更换靶标绑定；等待子会话结束或取消后再切换。", "REDTEAM_CHILDREN_ACTIVE");
+		}
 		this.coordination.bindRoot(rootId, engagementId, nowIso());
 		this.bindings.set(rootId, engagementId);
 	}
@@ -232,6 +236,9 @@ export class RedteamOrchestrator {
 		const session = this.requireSession(exec);
 		const lineage = this.resolveLineage(session);
 		this.assertRootSession(session, lineage.rootId, "打开或切换靶标");
+		if (this.coordination.hasLiveChildrenForRoot(lineage.rootId)) {
+			throw publicError("该根会话仍有子会话运行，不能打开并切换到新靶标；等待子会话结束或取消后再切换。", "REDTEAM_CHILDREN_ACTIVE");
+		}
 		const opened = this.store.openEngagement(target, args.scope, { bindCurrent: false });
 		this.bindSession(session, opened.id);
 		return {

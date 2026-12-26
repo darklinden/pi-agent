@@ -3,10 +3,13 @@ import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	readdirSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -31,7 +34,7 @@ function readJson(path) {
 	return JSON.parse(readFileSync(path, "utf8"));
 }
 
-function prepare(fixtureValue, extra = {}) {
+function prepareAttempt(fixtureValue, extra = {}) {
 	const env = {
 		PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
 		HOME: fixtureValue.root,
@@ -47,11 +50,15 @@ function prepare(fixtureValue, extra = {}) {
 		TAVILY_API_KEY: "synthetic-tavily-secret",
 		...extra,
 	};
-	const result = spawnSync(process.execPath, [join(projectRoot, "assets/prepare-home.mjs")], {
+	return spawnSync(process.execPath, [join(projectRoot, "assets/prepare-home.mjs")], {
 		cwd: fixtureValue.root,
 		encoding: "utf8",
 		env,
 	});
+}
+
+function prepare(fixtureValue, extra = {}) {
+	const result = prepareAttempt(fixtureValue, extra);
 	assert.equal(result.status, 0, result.stderr || result.stdout);
 	return JSON.parse(result.stdout);
 }
@@ -197,4 +204,80 @@ test("disabling Tavily removes only the home-owned tavily row", () => {
 		userSetting: "preserved",
 	});
 	assert.equal(summary.tavily, "off");
+});
+
+test("state writes ignore pre-planted predictable temp symlinks and preserve external sentinels", { skip: process.platform === "win32" }, () => {
+	const value = fixture("predictable-temp");
+	const outside = join(value.root, "outside");
+	mkdirSync(outside, { recursive: true });
+	const sentinel = "external sentinel must remain untouched\n";
+	for (const name of ["settings.json", "models.json", "mcp.json"]) {
+		const target = join(outside, name);
+		writeFileSync(target, sentinel);
+		symlinkSync(target, join(value.home, `${name}.tmp-${process.pid}`));
+	}
+	const summary = prepare(value, { PIA_HOME_NAME: "pi-blender" });
+	for (const name of ["settings.json", "models.json", "mcp.json"]) {
+		assert.equal(readFileSync(join(outside, name), "utf8"), sentinel);
+		const written = lstatSync(join(value.home, name));
+		assert.equal(written.isFile(), true);
+		assert.equal(written.isSymbolicLink(), false);
+		assert.equal(written.mode & 0o777, 0o600);
+	}
+	assert.equal(stateByFile(summary).settings, "created");
+	assert.equal(stateByFile(summary).models, "created");
+	assert.equal(stateByFile(summary).mcp, "created");
+});
+
+test("symlinked state targets fail closed before reading, backing up or replacing external content", { skip: process.platform === "win32" }, () => {
+	for (const name of ["settings.json", "models.json", "mcp.json"]) {
+		const value = fixture(`state-link-${name.replace(".", "-")}`);
+		const outside = join(value.root, "outside.txt");
+		const sentinel = '{"preserved":"external-sentinel"}\n';
+		writeFileSync(outside, sentinel);
+		symlinkSync(outside, join(value.home, name));
+		const result = prepareAttempt(value);
+		assert.notEqual(result.status, 0);
+		assert.match(result.stderr, /regular file|state file/);
+		assert.equal(readFileSync(outside, "utf8"), sentinel);
+		assert.equal(lstatSync(join(value.home, name)).isSymbolicLink(), true);
+		assert.equal(existsSync(value.backups), false);
+	}
+});
+
+test("symlinked home, plan directory and backup label are rejected without touching external directories", { skip: process.platform === "win32" }, () => {
+	const linkedHome = fixture("linked-home");
+	const externalHome = join(linkedHome.root, "external-home");
+	mkdirSync(externalHome, { mode: 0o755 });
+	chmodSync(externalHome, 0o755);
+	const homeLink = join(linkedHome.root, "home-link");
+	symlinkSync(externalHome, homeLink, "dir");
+	const homeResult = prepareAttempt({ ...linkedHome, home: homeLink });
+	assert.notEqual(homeResult.status, 0);
+	assert.deepEqual(readdirSync(externalHome), []);
+	assert.equal(statSync(externalHome).mode & 0o777, 0o755);
+
+	const linkedPlan = fixture("linked-plan");
+	const externalPlan = join(linkedPlan.root, "external-plan");
+	mkdirSync(externalPlan, { mode: 0o755 });
+	chmodSync(externalPlan, 0o755);
+	symlinkSync(externalPlan, join(linkedPlan.home, "pi-plan-mode"), "dir");
+	const planResult = prepareAttempt(linkedPlan);
+	assert.notEqual(planResult.status, 0);
+	assert.deepEqual(readdirSync(externalPlan), []);
+	assert.equal(statSync(externalPlan).mode & 0o777, 0o755);
+	assert.equal(existsSync(join(linkedPlan.home, "settings.json")), false);
+
+	const linkedBackup = fixture("linked-backup");
+	const externalBackup = join(linkedBackup.root, "external-backup");
+	mkdirSync(externalBackup, { mode: 0o700 });
+	writeFileSync(join(linkedBackup.home, "settings.json"), "{ synthetic invalid json");
+	for (const label of ["settings.json", "settings"]) {
+		mkdirSync(linkedBackup.backups, { recursive: true });
+		symlinkSync(externalBackup, join(linkedBackup.backups, label), "dir");
+	}
+	const backupResult = prepareAttempt(linkedBackup);
+	assert.equal(backupResult.status, 0, backupResult.stderr);
+	assert.deepEqual(readdirSync(externalBackup), []);
+	assert.equal(JSON.parse(readFileSync(join(linkedBackup.home, "settings.json"), "utf8")).defaultModel, "synthetic-model");
 });

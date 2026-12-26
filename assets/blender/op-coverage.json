@@ -6339,12 +6339,12 @@
       "status": "delivered",
       "fixture": "t16-montage",
       "caps": {
-        "readOnly": true,
+        "readOnly": false,
         "declaredReadOnly": true,
         "hostLocal": false,
         "sessionRead": false,
         "sessionFree": false,
-        "write": false
+        "write": true
       },
       "write_scope": "exclusive",
       "requires_session": true,

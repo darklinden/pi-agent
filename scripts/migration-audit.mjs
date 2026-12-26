@@ -166,10 +166,10 @@ const PLATFORM_NOTES = {
 const BLENDER_REVIEWED_COUNTS = { components: 9, files: 212, ops: 239, delivered: 201, pending: 38, families: 36 };
 const BLENDER_REVIEWED_SHA256 = {
 	"assets/blender/manifest.json": "ac8b04c5ba95cb8b4be247f41ca826935f54c3a8e99f909b009a32d14c90fdb9",
-	"assets/blender/op-coverage.json": "96e94928928d03ba708a9c9de051c25e7c2bf32d63fff94d2d0d0f220532d64e",
+	"assets/blender/op-coverage.json": "6eeb8456834a4bb283260decddd2d88a7f8e83b4cc16b9ee81144269b21678fc",
 	"assets/blender/op-fixtures.json": "84a3f2ebb485d7e93f4ee45737dc468eadd08f667de89a1bf58e7a17dc7d1bfb",
 };
-const PINNED_ADAPTED_SECURITY_REVIEW = { path: "docs/security/adapted-plugins.md", sha256: null };
+const PINNED_ADAPTED_SECURITY_REVIEW = { path: "docs/security/adapted-plugins.md", sha256: "6a62624d1abc6d645960c364e26506a51f97fb2c0a41d290e5b04096d9710fd4" };
 const PINNED_TICKET26_CLOSURE = { path: `${ISSUE}/26-security-verification-and-adversarial-review.md`, sha256: null };
 
 function sha256(value) {

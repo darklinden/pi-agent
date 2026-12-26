@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,43 +36,104 @@ function runtimeTargets(kitDir) {
 	return targets;
 }
 
-function newestMtime(path) {
-	const stat = statSync(path);
-	if (stat.isFile()) return stat.mtimeMs;
-	if (!stat.isDirectory()) return 0;
-	let newest = stat.mtimeMs;
-	for (const name of readdirSync(path)) newest = Math.max(newest, newestMtime(join(path, name)));
-	return newest;
+function readBaseline(root) {
+	const path = join(root, "assets/extension-runtime-baseline.json");
+	const baseline = JSON.parse(readFileSync(path, "utf8"));
+	if (baseline?.schemaVersion !== 1 || typeof baseline.compiler?.version !== "string" || !/^\d+\.\d+\.\d+$/.test(baseline.compiler.version)) {
+		throw new Error(`invalid extension runtime baseline: ${path}`);
+	}
+	const digest = baseline.treeDigest;
+	if (digest?.algorithm !== "sha256" || !/^[a-f0-9]{64}$/.test(digest.sha256 ?? "") || !Number.isSafeInteger(digest.files) || digest.files < 1 || !Number.isSafeInteger(digest.bytes) || digest.bytes < 1) {
+		throw new Error(`invalid extension runtime tree digest: ${path}`);
+	}
+	return baseline;
 }
 
-function inspectRuntime(kitDir) {
+function inspectRuntime(kitDir, baseline) {
 	const targets = runtimeTargets(kitDir);
 	const missing = [];
 	const nonRegular = [];
-	let oldestTarget = Number.POSITIVE_INFINITY;
 	for (const target of targets) {
 		try {
-			const stat = statSync(join(kitDir, target));
-			if (stat.isFile()) oldestTarget = Math.min(oldestTarget, stat.mtimeMs);
-			else nonRegular.push(target);
+			const stat = lstatSync(join(kitDir, target));
+			if (!stat.isFile() || stat.isSymbolicLink()) nonRegular.push(target);
 		} catch {
 			missing.push(target);
 		}
 	}
-	let newestInput = 0;
-	for (const input of ["package.json", "tsconfig.build.json", "src"]) {
+	const dist = join(kitDir, "dist");
+	const files = [];
+	const invalid = [];
+	let bytes = 0;
+	const walk = (directory, relativeDirectory) => {
+		let names;
 		try {
-			newestInput = Math.max(newestInput, newestMtime(join(kitDir, input)));
+			names = readdirSync(directory);
 		} catch {
-			continue;
+			return;
 		}
-	}
+		names.sort((left, right) => {
+			const a = relativeDirectory ? relativeDirectory + "/" + left : left;
+			const b = relativeDirectory ? relativeDirectory + "/" + right : right;
+			return a < b ? -1 : a > b ? 1 : 0;
+		});
+		for (const name of names) {
+			const full = join(directory, name);
+			const relativePath = relativeDirectory ? relativeDirectory + "/" + name : name;
+			const stat = lstatSync(full);
+			if (stat.isSymbolicLink() || (!stat.isFile() && !stat.isDirectory())) {
+				invalid.push(relativePath);
+				continue;
+			}
+			if (stat.isDirectory()) {
+				walk(full, relativePath);
+				continue;
+			}
+			if (!stat.isFile() || stat.nlink !== 1) invalid.push(relativePath);
+			const content = readFileSync(full);
+			files.push({ path: relativePath, line: `${createHash("sha256").update(content).digest("hex")}  ${relativePath}\n` });
+			bytes += content.length;
+		}
+	};
+	const distEntry = lstatSync(dist, { throwIfNoEntry: false });
+	if (distEntry?.isSymbolicLink() || (distEntry && !distEntry.isDirectory())) invalid.push("dist");
+	else if (distEntry?.isDirectory()) walk(dist, "");
+	files.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+	const treeSha256 = createHash("sha256").update(files.map((file) => file.line).join(""), "utf8").digest("hex");
+	const expected = baseline.treeDigest;
+	const matches = invalid.length === 0 && files.length === expected.files && bytes === expected.bytes && treeSha256 === expected.sha256;
 	return {
 		targets,
 		missing,
 		nonRegular,
-		stale: targets.length > 0 && missing.length === 0 && nonRegular.length === 0 && oldestTarget < newestInput,
+		files: files.length,
+		bytes,
+		treeSha256,
+		matches,
+		invalid,
+		compilerVersion: baseline.compiler.version,
 	};
+}
+
+function compilerVersion(tsc, cwd) {
+	const probe = spawnSync(tsc, ["--version"], { cwd, encoding: "utf8" });
+	if (probe.error) throw new Error(`cannot execute TypeScript compiler '${tsc}': ${probe.error.message}`);
+	if (probe.status !== 0) throw new Error(`cannot determine TypeScript compiler version from '${tsc}'`);
+	const match = /^Version\s+(\d+\.\d+\.\d+)\s*$/.exec(String(probe.stdout ?? "").trim());
+	if (!match) throw new Error(`unexpected TypeScript compiler version output from '${tsc}'`);
+	return match[1];
+}
+
+function verifyDigest(runtime, baseline) {
+	const problems = [];
+	if (runtime.missing.length > 0) problems.push(`missing prepared runtime files:\n  ${runtime.missing.join("\n  ")}`);
+	if (runtime.nonRegular.length > 0) problems.push(`prepared runtime targets are not regular files:\n  ${runtime.nonRegular.join("\n  ")}`);
+	if (runtime.invalid.length > 0) problems.push(`prepared runtime contains links, hard links or special files:\n  ${runtime.invalid.join("\n  ")}`);
+	if (!runtime.matches) {
+		const expected = baseline.treeDigest;
+		problems.push(`prepared runtime digest mismatch: expected ${expected.files} files/${expected.bytes} bytes sha256 ${expected.sha256}; got ${runtime.files} files/${runtime.bytes} bytes sha256 ${runtime.treeSha256}`);
+	}
+	return problems;
 }
 
 function parseArguments(argv) {
@@ -104,20 +166,20 @@ function main(argv) {
 		if (!existsSync(join(kitDir, "package.json")) || !existsSync(join(kitDir, "tsconfig.build.json"))) {
 			throw new Error(`pinned pi-tui-kit sources are missing under ${kitDir}; initialize submodules first`);
 		}
+		const baseline = readBaseline(root);
 		if (options.check) {
-			const runtime = inspectRuntime(kitDir);
-			const problems = [];
-			if (runtime.missing.length > 0) problems.push(`missing prepared runtime files:\n  ${runtime.missing.join("\n  ")}`);
-			if (runtime.nonRegular.length > 0) {
-				problems.push(`prepared runtime targets are not regular files:\n  ${runtime.nonRegular.join("\n  ")}`);
-			}
-			if (runtime.stale) problems.push("prepared runtime is older than the pinned sources; rerun without --check");
+			const runtime = inspectRuntime(kitDir, baseline);
+			const problems = verifyDigest(runtime, baseline);
 			if (problems.length > 0) {
 				process.stderr.write(`prepare-extension-runtime: ${problems.join("\n")}\n`);
 				return 1;
 			}
-			process.stdout.write(`${JSON.stringify({ ok: true, kitDir, targets: runtime.targets.length })}\n`);
+			process.stdout.write(`${JSON.stringify({ ok: true, kitDir, targets: runtime.targets.length, files: runtime.files, bytes: runtime.bytes, treeSha256: runtime.treeSha256, compilerVersion: runtime.compilerVersion })}\n`);
 			return 0;
+		}
+		const detectedVersion = compilerVersion(options.tsc, kitDir);
+		if (detectedVersion !== baseline.compiler.version) {
+			throw new Error(`reviewed TypeScript compiler ${baseline.compiler.version} is required; '${options.tsc}' reports ${detectedVersion}`);
 		}
 		const tempRoot = join(root, "tmp");
 		mkdirSync(tempRoot, { recursive: true });
@@ -142,13 +204,12 @@ function main(argv) {
 			process.stderr.write(compiled.stderr || "");
 			throw new Error(`TypeScript compiler exited with status ${compiled.status}`);
 		}
-		const runtime = inspectRuntime(kitDir);
-		if (runtime.missing.length > 0 || runtime.nonRegular.length > 0) {
-			throw new Error(
-				`compiler did not produce regular runtime files: ${[...runtime.missing, ...runtime.nonRegular].join(", ")}`,
-			);
+		const runtime = inspectRuntime(kitDir, baseline);
+		const problems = verifyDigest(runtime, baseline);
+		if (problems.length > 0) {
+			throw new Error(`generated runtime does not match the reviewed tree; ${problems.join("; ")}`);
 		}
-		process.stdout.write(`${JSON.stringify({ ok: true, kitDir, targets: runtime.targets.length })}\n`);
+		process.stdout.write(`${JSON.stringify({ ok: true, kitDir, targets: runtime.targets.length, files: runtime.files, bytes: runtime.bytes, treeSha256: runtime.treeSha256, compilerVersion: detectedVersion })}\n`);
 		return 0;
 	} catch (error) {
 		process.stderr.write(`prepare-extension-runtime: ${error instanceof Error ? error.message : String(error)}\n`);

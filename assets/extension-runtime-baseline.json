@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "review": "docs/security/adapted-plugins.md",
+  "compiler": {
+    "command": "tsc",
+    "version": "6.0.2",
+    "arguments": [
+      "-p",
+      "tmp/prepare-extension-runtime.tsconfig.json",
+      "--pretty",
+      "false"
+    ]
+  },
+  "treeDigest": {
+    "algorithm": "sha256",
+    "format": "sha256(file) two spaces posix-relative-path newline, sorted by UTF-8 path, covering every regular file under dist/",
+    "sha256": "98cd148ffe6bde0c11aa01997f01e8928b1c932000558c3b316d4ef43607f131",
+    "files": 130,
+    "bytes": 589778
+  }
+}

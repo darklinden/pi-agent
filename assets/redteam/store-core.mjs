@@ -2313,6 +2313,8 @@ export class RedteamStore {
       return {
         seq: i + 1,
         id: h.id,
+        replay_untrusted: replayCmd !== null || replayHttp !== null,
+        replay_never_auto_execute: true,
         point_id: h.point_id,
         step_id: h.step_id === null || h.step_id === undefined ? null : h.step_id,
         point_rule: h.point_rule === null || h.point_rule === undefined ? null : h.point_rule,

@@ -10,7 +10,7 @@ const scriptPath = fileURLToPath(import.meta.url);
 const projectRoot = dirname(dirname(scriptPath));
 
 const HELP = [
-	"Usage: reviewed-baseline.mjs [--root <dir>] [--baseline <file>] [--json] [--summary]",
+	"Usage: reviewed-baseline.mjs [--root <dir>] [--baseline <file>] [--require-match] [--json] [--summary]",
 	"",
 	"Report whether checked-out submodule commits and lockfiles still match",
 	"the tracked security-reviewed baseline. This is a report only: it never",
@@ -21,9 +21,10 @@ const HELP = [
 	"  --baseline <file> baseline file (default: <root>/assets/third-party-baseline.json)",
 	"  --json            machine-readable report",
 	"  --summary         one summary line only",
+	"  --require-match   fail closed unless a non-empty baseline matches",
 	"  -h, --help        show this help",
 	"",
-	"Exit codes: 0 report produced (match or drift); 1 baseline unreadable; 2 usage error.",
+	"Exit codes: 0 report produced (match or drift); 1 baseline unreadable; 2 usage error; with --require-match, 3 means the baseline is empty or drifting.",
 	"",
 ].join("\n");
 
@@ -46,13 +47,18 @@ function sourceState(root, source) {
 		};
 	}
 	const head = current.stdout.trim();
+	const worktree = spawnSync("git", ["-C", join(root, source.path), "status", "--porcelain", "--untracked-files=all"], { encoding: "utf8" });
+	const lockRelative = source.lockfile?.path?.startsWith(source.path + "/") ? source.lockfile.path.slice(source.path.length + 1) : null;
+	const dirtyEntries = worktree.status !== 0 ? ["unavailable"] : worktree.stdout.split(/\r?\n/).map((line) => line.slice(3)).filter((entry) => entry !== "" && entry !== lockRelative);
+	const dirty = dirtyEntries.join("\n");
 	return {
 		path: source.path,
 		kind: "source",
 		expected: source.commit,
 		current: head,
-		state: head === source.commit ? "match" : "drift",
-		ok: head === source.commit,
+		worktreeDirty: dirty !== "",
+		state: head !== source.commit ? "drift" : dirty === "" ? "match" : "drift",
+		ok: head === source.commit && dirty === "",
 	};
 }
 
@@ -125,7 +131,7 @@ function printReport(report) {
 }
 
 function parseArgs(argv) {
-	const options = { root: projectRoot, baselinePath: null, json: false, summary: false, help: false };
+	const options = { root: projectRoot, baselinePath: null, json: false, summary: false, requireMatch: false, help: false };
 	for (let index = 0; index < argv.length; index += 1) {
 		const arg = argv[index];
 		const value = () => {
@@ -136,6 +142,7 @@ function parseArgs(argv) {
 		if (arg === "-h" || arg === "--help") options.help = true;
 		else if (arg === "--json") options.json = true;
 		else if (arg === "--summary") options.summary = true;
+		else if (arg === "--require-match") options.requireMatch = true;
 		else if (arg === "--root") options.root = resolve(value());
 		else if (arg === "--baseline") options.baselinePath = resolve(value());
 		else throw new UsageError(`unknown argument: ${arg}`);
@@ -154,6 +161,18 @@ async function main(argv) {
 		if (options.json) process.stdout.write(`${JSON.stringify(report)}\n`);
 		else if (options.summary) process.stdout.write(`${baselineSummary(report)}\n`);
 		else printReport(report);
+		if (options.requireMatch) {
+			const covered = (report.counts?.sources.total ?? 0) + (report.counts?.lockfiles.total ?? 0) > 0;
+			if (report.error) {
+				process.stderr.write(`reviewed baseline: refusing build without a readable baseline (${report.error})\n`);
+				return 1;
+			}
+			if (!report.ok || !covered) {
+				const reason = covered ? baselineSummary(report) : "baseline contains no reviewed sources or lockfiles";
+				process.stderr.write(`reviewed baseline: refusing unreviewed build (${reason})\n`);
+				return 3;
+			}
+		}
 		return report.error ? 1 : 0;
 	} catch (error) {
 		if (error instanceof UsageError) {

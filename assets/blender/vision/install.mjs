@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -210,13 +210,15 @@ async function resolveWheelUrl(pkg, fetchImpl) {
 
 function ownFile(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (fs.existsSync(file)) {
+  const existing = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (existing) {
+    if (!existing.isFile() || existing.nlink !== 1) throw new Error(`refusing to use non-private file: ${file}`);
     const current = fs.readFileSync(file);
     const next = Buffer.isBuffer(data) ? data : Buffer.from(data, "utf8");
     if (current.equals(next)) return;
     throw new Error(`refusing to overwrite modified file: ${file}`);
   }
-  fs.writeFileSync(file, data, { mode: 0o644 });
+  fs.writeFileSync(file, data, { mode: 0o644, flag: "wx" });
 }
 
 function probeInstalledRuntime(python, env) {
@@ -227,9 +229,32 @@ function probeInstalledRuntime(python, env) {
 
 function writeJsonAtomic(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temporary = `${file}.tmp-${String(process.pid)}`;
-  fs.writeFileSync(temporary, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
+  const temporary = `${file}.tmp-${randomUUID()}`;
+  fs.writeFileSync(temporary, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   fs.renameSync(temporary, file);
+}
+
+function readOptional(file) {
+  try {
+    return fs.readFileSync(file);
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function writeBytesAtomic(file, bytes) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temporary = `${file}.rollback-${randomUUID()}`;
+  fs.writeFileSync(temporary, bytes, { mode: 0o600, flag: "wx" });
+  fs.renameSync(temporary, file);
+}
+
+function discard(directory, emit) {
+  if (!directory || !fs.existsSync(directory)) return;
+  const trash = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../bin/trash");
+  const result = spawnSync(trash, [directory], { encoding: "utf8", windowsHide: true });
+  if (result.error || result.status !== 0) emit(`warning: retired staging path left at ${directory}`);
 }
 
 export async function installVisionRuntime(options) {
@@ -264,17 +289,34 @@ export async function installVisionRuntime(options) {
   log(
     `assembling pi-blender vision runtime: python ${String(pythonInfo.major)}.${String(pythonInfo.minor)}.${String(pythonInfo.micro)} (${pythonInfo.executable}), platform ${platformTag(platform, arch)}`,
   );
-  log(`venv ${layout.venvDir}`);
-  run(pythonInfo.executable, ["-m", "venv", layout.venvDir], {
-    env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: "1" },
-  });
-  if (!fs.existsSync(layout.python)) {
-    throw new Error(`venv creation did not produce ${layout.python}`);
-  }
-  const wheelPaths = [];
-  for (const wheel of wheels) {
-    const url = await resolveWheelUrl(wheel, fetchImpl);
-    wheelPaths.push(
+  const env = { ...process.env, PYTHONNOUSERSITE: "1", PYTHONDONTWRITEBYTECODE: "1" };
+  fs.mkdirSync(layout.sharedVisionDir, { recursive: true, mode: 0o700 });
+  const stagingDir = path.join(layout.sharedVisionDir, `.install-stage-${randomUUID()}`);
+  fs.mkdirSync(stagingDir, { mode: 0o700 });
+  const stagedVenvDir = path.join(stagingDir, "venv");
+  const stagedModelsDir = path.join(stagingDir, "models");
+  const relativePython = path.relative(layout.venvDir, layout.python);
+  const stagedPython = path.join(stagedVenvDir, relativePython);
+  const requirementsFile = path.join(layout.sharedVisionDir, "install-requirements.lock");
+  const requirementsData =
+    wheels
+      .map((wheel) => `${wheel.requirement} --hash=sha256:${wheel.sha256}`)
+      .join("\n") + "\n";
+  const modelTarget = path.join(layout.modelsDir, model.filename);
+  const labelsName = pins.labels_file;
+  const docsData = fs.readFileSync(GPU_GUIDE_FILE);
+  let versions;
+  let committed = false;
+  try {
+    log(`venv staging ${stagedVenvDir} for ${layout.venvDir}`);
+    run(pythonInfo.executable, ["-m", "venv", stagedVenvDir], {
+      env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: "1" },
+    });
+    if (!fs.existsSync(stagedPython)) {
+      throw new Error(`venv creation did not produce ${stagedPython}`);
+    }
+    for (const wheel of wheels) {
+      const url = await resolveWheelUrl(wheel, fetchImpl);
       await obtainPinnedFile({
         url,
         destination: path.join(wheelDir, wheel.filename),
@@ -283,119 +325,196 @@ export async function installVisionRuntime(options) {
         size: wheel.size,
         fetchImpl,
         log,
-      }),
+      });
+    }
+    const stagedRequirements = path.join(stagingDir, "install-requirements.lock");
+    fs.writeFileSync(stagedRequirements, requirementsData, { mode: 0o644, flag: "wx" });
+    log("installing verified wheels with pip --no-index --require-hashes into staged venv");
+    run(
+      stagedPython,
+      [
+        "-m",
+        "pip",
+        "install",
+        "--no-index",
+        "--find-links",
+        wheelDir,
+        "--only-binary=:all:",
+        "--no-deps",
+        "--require-hashes",
+        "--no-input",
+        "--disable-pip-version-check",
+        "-r",
+        stagedRequirements,
+      ],
+      { env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: "1", PYTHONNOUSERSITE: "1" } },
     );
-  }
-  fs.mkdirSync(layout.sharedVisionDir, { recursive: true });
-  const requirementsFile = path.join(layout.sharedVisionDir, "install-requirements.lock");
-  fs.writeFileSync(
-    requirementsFile,
-    wheels
-      .map((wheel) => `${wheel.requirement} --hash=sha256:${wheel.sha256}`)
-      .join("\n") + "\n",
-    { mode: 0o644 },
-  );
-  log("installing verified wheels with pip --no-index --require-hashes");
-  run(
-    layout.python,
-    [
-      "-m",
-      "pip",
-      "install",
-      "--no-index",
-      "--find-links",
-      wheelDir,
-      "--only-binary=:all:",
-      "--no-deps",
-      "--require-hashes",
-      "--no-input",
-      "--disable-pip-version-check",
-      "-r",
-      requirementsFile,
-    ],
-    { env: { ...process.env, PIP_DISABLE_PIP_VERSION_CHECK: "1", PYTHONNOUSERSITE: "1" } },
-  );
-  fs.mkdirSync(layout.modelsDir, { recursive: true });
-  await obtainPinnedFile({
-    url: model.url,
-    destination: path.join(modelCacheDir, model.filename),
-    filename: model.filename,
-    sha256: model.sha256,
-    size: model.bytes,
-    fetchImpl,
-    log,
-  });
-  const modelTarget = path.join(layout.modelsDir, model.filename);
-  if (fs.existsSync(modelTarget)) {
-    const existing = fs.readFileSync(modelTarget);
-    if (sha256(existing) !== model.sha256) {
-      throw new Error(`refusing to overwrite modified model: ${modelTarget}`);
-    }
-  } else {
-    const temporaryModel = `${modelTarget}.tmp-${String(process.pid)}`;
-    fs.copyFileSync(path.join(modelCacheDir, model.filename), temporaryModel);
-    if (sha256(fs.readFileSync(temporaryModel)) !== model.sha256) {
-      throw new Error(`copied model failed pin verification: ${temporaryModel}`);
-    }
-    fs.renameSync(temporaryModel, modelTarget);
-  }
-  ownFile(path.join(layout.modelsDir, pins.labels_file), pins.labels.join("\n") + "\n");
-  ownFile(layout.modelsYml, pins.models_yml);
-  ownFile(layout.docsFile, fs.readFileSync(GPU_GUIDE_FILE));
-  const env = { ...process.env, PYTHONNOUSERSITE: "1", PYTHONDONTWRITEBYTECODE: "1" };
-  const versions = probeInstalledRuntime(layout.python, env);
-  const licenses = [
-    ...wheels.map((wheel) => ({
-      name: wheel.name,
-      version: wheel.version,
-      license: wheel.license,
-      source: wheel.source,
-      sha256: wheel.sha256,
-    })),
-    {
-      name: model.id,
-      version: "yolov5 v7.0 ONNX",
-      license: model.license,
-      source: model.url,
+    await obtainPinnedFile({
+      url: model.url,
+      destination: path.join(modelCacheDir, model.filename),
+      filename: model.filename,
       sha256: model.sha256,
-    },
-    {
-      name: "dsh-blender-plugin runtime/vision/worker",
-      version: "3.1.0-alpha.2",
-      license: "BSD-3-Clause",
-      source: "https://github.com/sixtysevenlf/dsh-blender-plugin",
-      revision: "b56b892bdcc28e8e8798a30e985b9ecf8329ba6d",
-    },
-  ];
-  const state = {
-    version: VISION_INSTALL_STATE_VERSION,
-    status: "ready",
-    source: "managed",
-    home: homeDir,
-    venv: layout.venvDir,
-    python: layout.python,
-    pythonVersion: `${String(pythonInfo.major)}.${String(pythonInfo.minor)}.${String(pythonInfo.micro)}`,
-    backend: "opencv",
-    device: "cpu",
-    hashPolicy: "require-hashes",
-    hashVerified: true,
-    env: { source: "managed", venv: layout.venvDir, python: layout.python, ...versions },
-    models: {
-      dir: layout.modelsDir,
-      modelsYml: layout.modelsYml,
-      configured: "yolov5n",
-      available: ["yolov5n"],
-      availableCount: 1,
-      modelSha256: model.sha256,
-    },
-    docs: { localPath: layout.docsFile },
-    licenses,
-    logPath: layout.logFile,
-    updatedAt: new Date(now()).toISOString(),
-  };
-  writeJsonAtomic(layout.stateFile, state);
-  log(`vision runtime ready: cv2 ${versions.cv2}, numpy ${versions.numpy}, model yolov5n verified`);
-  return state;
+      size: model.bytes,
+      fetchImpl,
+      log,
+    });
+    fs.mkdirSync(stagedModelsDir, { mode: 0o700 });
+    const stagedModel = path.join(stagedModelsDir, model.filename);
+    fs.copyFileSync(path.join(modelCacheDir, model.filename), stagedModel, fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(stagedModel, 0o600);
+    if (sha256(fs.readFileSync(stagedModel)) !== model.sha256) {
+      throw new Error(`copied model failed pin verification: ${stagedModel}`);
+    }
+    ownFile(path.join(stagedModelsDir, labelsName), pins.labels.join("\n") + "\n");
+    ownFile(path.join(stagedModelsDir, "models.yml"), pins.models_yml);
+    ownFile(path.join(stagedModelsDir, "GPU-DIY.md"), docsData);
+    versions = probeInstalledRuntime(stagedPython, env);
+    const finalModel = fs.lstatSync(modelTarget, { throwIfNoEntry: false });
+    if (finalModel) {
+      if (!finalModel.isFile() || finalModel.nlink !== 1 || sha256(fs.readFileSync(modelTarget)) !== model.sha256) {
+        throw new Error(`refusing to overwrite modified model: ${modelTarget}`);
+      }
+    }
+    const managedFiles = [
+      [path.join(stagedModelsDir, model.filename), modelTarget],
+      [path.join(stagedModelsDir, labelsName), path.join(layout.modelsDir, labelsName)],
+      [path.join(stagedModelsDir, "models.yml"), layout.modelsYml],
+      [path.join(stagedModelsDir, "GPU-DIY.md"), layout.docsFile],
+    ];
+    for (const [staged, final] of managedFiles.slice(1)) {
+      const existing = fs.lstatSync(final, { throwIfNoEntry: false });
+      if (!existing) continue;
+      if (!existing.isFile() || existing.nlink !== 1 || !fs.readFileSync(final).equals(fs.readFileSync(staged))) {
+        throw new Error(`refusing to overwrite modified file: ${final}`);
+      }
+    }
+    const backupVenv = path.join(layout.sharedVisionDir, `.venv-previous-${randomUUID()}`);
+    let movedOld = false;
+    let movedNew = false;
+    const installed = [];
+    const backedUp = [];
+    const previousRequirements = readOptional(requirementsFile);
+    const previousState = readOptional(layout.stateFile);
+    let touchedRequirements = false;
+    let touchedState = false;
+    try {
+      if (fs.existsSync(layout.venvDir)) {
+        fs.renameSync(layout.venvDir, backupVenv);
+        movedOld = true;
+      }
+      fs.renameSync(stagedVenvDir, layout.venvDir);
+      movedNew = true;
+      fs.mkdirSync(layout.modelsDir, { recursive: true });
+      for (const [index, [staged, final]] of managedFiles.entries()) {
+        if (index === 0 && fs.existsSync(final)) continue;
+        if (fs.existsSync(final)) {
+          const backupDir = path.join(stagingDir, "previous-outputs");
+          fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+          const backup = path.join(backupDir, String(index));
+          fs.renameSync(final, backup);
+          backedUp.push([backup, final]);
+        }
+        fs.renameSync(staged, final);
+        installed.push(final);
+      }
+      writeBytesAtomic(requirementsFile, Buffer.from(requirementsData, "utf8"));
+      touchedRequirements = true;
+      const state = {
+        version: VISION_INSTALL_STATE_VERSION,
+        status: "ready",
+        source: "managed",
+        home: homeDir,
+        venv: layout.venvDir,
+        python: layout.python,
+        pythonVersion: `${String(pythonInfo.major)}.${String(pythonInfo.minor)}.${String(pythonInfo.micro)}`,
+        backend: "opencv",
+        device: "cpu",
+        hashPolicy: "require-hashes",
+        hashVerified: true,
+        env: { source: "managed", venv: layout.venvDir, python: layout.python, ...versions },
+        models: {
+          dir: layout.modelsDir,
+          modelsYml: layout.modelsYml,
+          configured: "yolov5n",
+          available: ["yolov5n"],
+          availableCount: 1,
+          modelSha256: model.sha256,
+        },
+        docs: { localPath: layout.docsFile },
+        licenses: [
+          ...wheels.map((wheel) => ({
+            name: wheel.name,
+            version: wheel.version,
+            license: wheel.license,
+            source: wheel.source,
+            sha256: wheel.sha256,
+          })),
+          {
+            name: model.id,
+            version: "yolov5 v7.0 ONNX",
+            license: model.license,
+            source: model.url,
+            sha256: model.sha256,
+          },
+          {
+            name: "dsh-blender-plugin runtime/vision/worker",
+            version: "3.1.0-alpha.2",
+            license: "BSD-3-Clause",
+            source: "https://github.com/sixtysevenlf/dsh-blender-plugin",
+            revision: "b56b892bdcc28e8e8798a30e985b9ecf8329ba6d",
+          },
+        ],
+        logPath: layout.logFile,
+        updatedAt: new Date(now()).toISOString(),
+      };
+      writeJsonAtomic(layout.stateFile, state);
+      touchedState = true;
+      committed = true;
+      log(`vision runtime ready: cv2 ${versions.cv2}, numpy ${versions.numpy}, model yolov5n verified`);
+      if (movedOld) discard(backupVenv, (line) => log(line));
+      return state;
+    } catch (error) {
+      for (const final of installed.reverse()) {
+        try {
+          if (fs.existsSync(final)) fs.renameSync(final, path.join(stagingDir, "rollback-" + path.basename(final)));
+        } catch {}
+      }
+      for (const [backup, final] of backedUp.reverse()) {
+        try {
+          if (fs.existsSync(backup) && !fs.existsSync(final)) fs.renameSync(backup, final);
+        } catch {}
+      }
+      if (touchedRequirements) {
+        try {
+          if (previousRequirements === null) fs.renameSync(requirementsFile, path.join(stagingDir, "rolled-back-requirements.lock"));
+          else writeBytesAtomic(requirementsFile, previousRequirements);
+        } catch {}
+      }
+      if (touchedState) {
+        try {
+          if (previousState === null) fs.renameSync(layout.stateFile, path.join(stagingDir, "rolled-back-state.json"));
+          else writeBytesAtomic(layout.stateFile, previousState);
+        } catch {}
+      }
+      if (movedNew) {
+        try {
+          fs.renameSync(layout.venvDir, stagedVenvDir);
+        } catch {}
+      }
+      if (movedOld) {
+        try {
+          fs.renameSync(backupVenv, layout.venvDir);
+        } catch {}
+      }
+      throw error;
+    }
+  } finally {
+    if (!committed) {
+      if (fs.existsSync(stagingDir)) discard(stagingDir, (line) => emit(line));
+    } else if (fs.existsSync(stagingDir)) {
+      discard(stagingDir, (line) => emit(line));
+    }
+  }
 }
 
 function parseArgs(argv) {

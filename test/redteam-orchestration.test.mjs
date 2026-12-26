@@ -111,6 +111,26 @@ function createFakeDriver() {
 	return { driver, state };
 }
 
+test("root target rebinding is rejected while a delegated child is active and allowed after it settles", async (t) => {
+	const { driver, state } = createFakeDriver();
+	const { store, orchestrator } = fixture(t, "rebind-active-child", { driver });
+	const root = sessionExec("root-rebind");
+	const first = orchestrator.openEngagement({ target: "Synthetic Rebind One", scope: ["10.96.0.0/24"] }, root).engagement.id;
+	const second = store.openEngagement("Synthetic Rebind Two", ["10.96.1.0/24"]).id;
+	const pending = orchestrator.delegate({ role: "recon", task: "Synthetic child holding root target" }, { exec: root });
+	await until(() => state.started.length === 1, "recon child started");
+	const before = store.listEngagements({ includeStats: false }).length;
+	assert.throws(() => orchestrator.bindEngagement({ engagement: second }, root), (error) => error.code === "REDTEAM_CHILDREN_ACTIVE");
+	assert.throws(() => orchestrator.openEngagement({ target: "Synthetic Phantom", scope: ["10.96.2.0/24"] }, root), (error) => error.code === "REDTEAM_CHILDREN_ACTIVE");
+	assert.equal(store.listEngagements({ includeStats: false }).length, before);
+	assert.equal(orchestrator.bindingView(root).bound_engagement, first);
+	assert.equal(orchestrator.slotState(first).used, 1);
+	state.started[0].resolve("synthetic completed output");
+	assert.equal((await pending).engagement, first);
+	assert.equal(orchestrator.bindEngagement({ engagement: second }, root).engagement.id, second);
+	assert.equal(orchestrator.bindingView(root).bound_engagement, second);
+});
+
 async function until(predicate, message = "condition") {
 	for (let attempt = 0; attempt < 200; attempt += 1) {
 		if (predicate()) return;

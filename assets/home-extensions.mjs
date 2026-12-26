@@ -166,6 +166,7 @@ const HOME_CAPABILITIES = new Map([
 				"assets/blender/home.mjs",
 				"assets/blender/inspect.mjs",
 				"assets/blender/inspect-tool.mjs",
+				"assets/blender/path-guard.mjs",
 				"assets/blender/protocol.mjs",
 				"assets/blender/settings.mjs",
 				"assets/blender/ws.mjs",
@@ -681,7 +682,7 @@ function discoveredCapability(root, linkPath, homeName) {
 	const relativeSource = relative(repositoryRoot, destination).split(sep).join("/");
 	if (!relativeSource.startsWith("assets/") && !relativeSource.startsWith("third-party/")) return null;
 	const owner = HOME_SCOPED_CAPABILITY_SOURCES.get(relativeSource);
-	if (owner !== undefined && (owner.homeName !== homeName || owner.linkName !== linkName)) return null;
+	if (owner === undefined || owner.homeName !== homeName || owner.linkName !== linkName) return null;
 	try {
 		if (!statSync(linkPath).isFile()) return null;
 	} catch {

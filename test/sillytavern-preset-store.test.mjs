@@ -1139,3 +1139,52 @@ test("store rejects symlink escapes and keeps private directories and files", { 
 	assert.equal(readFileSync(join(outsideOriginals, `${imported.id}.json`), "utf8"), tamperedText);
 	assert.equal((await afterSymlink.getActivePreset()).id, imported.id);
 });
+
+test("hostile macro amplification is stopped before preview, while summaries stay diagnosable and unchanged", async (t) => {
+	const home = makeHome(t);
+	const store = new SillyTavernPresetStore({ agentDir: home, now: () => 70_000 });
+	const document = syntheticMacroDocument();
+	document.preset_name = "Unbounded macro fixture";
+	document.prompts = [
+		{
+			identifier: "amplifier",
+			name: "Amplifier",
+			role: "system",
+			content: `{{setvar::payload::${"x".repeat(1000)}}}${"{{getvar::payload}}".repeat(20_000)}`,
+			enabled: true,
+		},
+	];
+	document.prompt_order = [{ character_id: 100000, order: [{ identifier: "amplifier", enabled: true }] }];
+	const imported = await store.importPreset(document, { fileName: "hostile-macro.json" });
+	await store.selectPreset(imported.id);
+	const state = await store.getState();
+	const summary = state.presets.find((preset) => preset.id === imported.id);
+	assert.equal(summary.effectivePromptCount, null);
+	assert.equal(summary.renderLimited, true);
+	const stateFile = join(home, "sillytavern-presets", "presets.json");
+	const before = readFileSync(stateFile, "utf8");
+	const started = Date.now();
+	await assert.rejects(
+		store.previewPreset(imported.id),
+		(error) => error instanceof SillyTavernPresetError && error.code === "PRESET_RENDER_LIMIT",
+	);
+	assert.equal(Date.now() - started < 1500, true);
+	assert.equal(readFileSync(stateFile, "utf8"), before);
+	const active = await store.getActivePreset();
+	assert.equal(active.id, imported.id);
+});
+
+test("unbalanced macro delimiters render in linear time without unbounded recursion", async (t) => {
+	const home = makeHome(t);
+	const store = new SillyTavernPresetStore({ agentDir: home });
+	const payload = "prefix-" + "{{".repeat(100_000);
+	const document = syntheticMacroDocument();
+	document.prompts = [{ identifier: "plain", name: "Plain", role: "system", content: payload, enabled: true }];
+	document.prompt_order = [{ character_id: 100000, order: [{ identifier: "plain", enabled: true }] }];
+	const imported = await store.importPreset(document, { fileName: "unbalanced-delimiters.json" });
+	const started = Date.now();
+	const preview = await store.previewPreset(imported.id);
+	assert.equal(Date.now() - started < 1500, true);
+	assert.equal(preview.effectivePromptCount, 1);
+	assert.equal(preview.text.endsWith(payload), true);
+});

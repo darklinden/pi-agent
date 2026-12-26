@@ -18,6 +18,7 @@ import {
 } from "./job-args.mjs";
 import { MAX_RESULT_JSON, PROCESS_LOG_CAP, jobFailure } from "./job-model.mjs";
 import { ProcessSupervisor } from "./process-supervisor.mjs";
+import { assertGuardedPath } from "./path-guard.mjs";
 
 export { normalizeHeadlessRequest, tokenizeCommandArgs };
 
@@ -31,6 +32,9 @@ function errorText(error) {
 }
 
 function configFailure(error) {
+	if (error?.code === "path_outside_guard") {
+		return jobFailure(error.code, "config", error.message, "Choose an output path inside the configured guard root without symbolic links, then resubmit.", { path: error.path });
+	}
 	if (error instanceof RenderOutputError) {
 		return jobFailure(error.code, "config", error.message, "Correct output/outdir so both name the same directory, then resubmit.", { field: error.field });
 	}
@@ -79,7 +83,7 @@ function writeLogs(jobDir, stdout, stderr) {
 	return { stdout: stdoutFile, stderr: stderrFile };
 }
 
-function persistParsed(parsed, jobDir, outJson, cwd) {
+function persistParsed(parsed, jobDir, outJson, cwd, guardRoot = null) {
 	if (parsed === undefined) return {};
 	let serialized;
 	try {
@@ -89,8 +93,9 @@ function persistParsed(parsed, jobDir, outJson, cwd) {
 	}
 	if (outJson) {
 		const target = resolve(cwd, outJson);
-		mkdirSync(dirname(target), { recursive: true });
-		writeFileSync(target, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+		if (guardRoot) assertGuardedPath(guardRoot, target, "out_json");
+		mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+		writePrivateFile(target, `${JSON.stringify(parsed, null, 2)}\n`);
 		return { resultFile: target };
 	}
 	if (serialized !== undefined && serialized.length > MAX_RESULT_JSON) {
@@ -115,6 +120,7 @@ export class HeadlessJobExecutor {
 		if (!stateDir) throw new TypeError("HeadlessJobExecutor requires stateDir");
 		this.stateDir = resolve(stateDir);
 		this.cwd = options.cwd ? resolve(options.cwd) : process.cwd();
+		this.guardRoot = options.guardRoot ? resolve(options.guardRoot) : this.cwd;
 		this.env = options.env || process.env;
 		this.homedir = options.homedir || this.env.HOME || os.homedir();
 		this.platform = options.platform || process.platform;
@@ -169,7 +175,8 @@ export class HeadlessJobExecutor {
 		let stage = null;
 		try {
 			mkdirSync(jobDir, { recursive: true, mode: 0o700 });
-			outdir = normalized.outdir ? resolve(this.cwd, normalized.outdir) : join(jobDir, "frames");
+			outdir = normalized.outdir ? assertGuardedPath(this.guardRoot, resolve(this.cwd, normalized.outdir), "headless outdir").requested : join(jobDir, "frames");
+			if (normalized.out_json) assertGuardedPath(this.guardRoot, resolve(this.cwd, normalized.out_json), "headless out_json");
 			try {
 				mkdirSync(outdir, { recursive: true });
 				if (!statSync(outdir).isDirectory()) throw new Error("not a directory");
@@ -178,13 +185,15 @@ export class HeadlessJobExecutor {
 			}
 			cwd = this.cwd;
 			if (normalized.workdir) {
-				cwd = resolve(this.cwd, normalized.workdir);
+				cwd = assertGuardedPath(this.guardRoot, resolve(this.cwd, normalized.workdir), "headless workdir").requested;
 				if (!statSync(cwd).isDirectory()) throw new HeadlessParamError(`workdir is not a directory: ${cwd}`, "workdir");
+				normalized.workdir = cwd;
 			}
+			if (normalized.file) assertGuardedPath(this.guardRoot, resolve(cwd, normalized.file), "headless file");
 			let script = null;
 			let scriptName = null;
 			if (normalized.script_file) {
-				const source = resolve(this.cwd, normalized.script_file);
+				const source = assertGuardedPath(this.guardRoot, resolve(cwd, normalized.script_file), "headless script_file").requested;
 				try {
 					script = readFileSync(source, "utf8");
 				} catch (error) {
@@ -297,13 +306,13 @@ export class HeadlessJobExecutor {
 		if (failure) output.error = failure;
 		if (output.parsed !== undefined && normalized.out_json) {
 			try {
-				Object.assign(output, persistParsed(output.parsed, jobDir, normalized.out_json, this.cwd));
+				Object.assign(output, persistParsed(output.parsed, jobDir, normalized.out_json, this.cwd, this.guardRoot));
 			} catch (error) {
 				output.error = jobFailure("out_json_write_failed", "output", `Could not write out_json: ${errorText(error)}`, "Choose a writable out_json path, then resubmit.", { path: normalized.out_json });
 			}
 		} else if (output.parsed !== undefined) {
 			try {
-				Object.assign(output, persistParsed(output.parsed, jobDir, null, this.cwd));
+				Object.assign(output, persistParsed(output.parsed, jobDir, null, this.cwd, this.guardRoot));
 			} catch {}
 		}
 		cleanupStage(stage);
@@ -317,6 +326,7 @@ export class RenderJobExecutor {
 		if (!options.stateDir) throw new TypeError("RenderJobExecutor requires stateDir");
 		this.stateDir = resolve(options.stateDir);
 		this.cwd = options.cwd ? resolve(options.cwd) : options.gateway?.options?.cwd || process.cwd();
+		this.guardRoot = options.guardRoot ? resolve(options.guardRoot) : options.gateway?.config?.guardRoot ? resolve(options.gateway.config.guardRoot) : this.cwd;
 		this.artifactLimit = Number.isFinite(options.artifactLimit) && options.artifactLimit > 0 ? options.artifactLimit : 40;
 	}
 
@@ -334,6 +344,7 @@ export class RenderJobExecutor {
 				outdir: normalized.outdir,
 				fallbackDir: join(jobDir, "frames"),
 				cwd: this.cwd,
+				guardRoot: this.guardRoot,
 			});
 			const script = buildRenderPython(normalized, plan);
 			const baseline = artifactBaseline(plan.hostOutdir, {});
@@ -422,7 +433,7 @@ export class RenderJobExecutor {
 		}
 		if (output.parsed !== undefined) {
 			try {
-				Object.assign(output, persistParsed(output.parsed, jobDir, null, this.cwd));
+				Object.assign(output, persistParsed(output.parsed, jobDir, null, this.cwd, this.guardRoot));
 			} catch {}
 		}
 		return output;
@@ -437,6 +448,7 @@ export function createJobExecutor(options = {}) {
 		blenderExe: options.blenderExe ?? gateway?.config?.blenderExe ?? null,
 		detectBlender: options.detectBlender,
 		cwd: options.cwd ?? gateway?.config?.cwd ?? process.cwd(),
+		guardRoot: options.guardRoot ?? gateway?.config?.guardRoot ?? options.cwd ?? gateway?.config?.cwd,
 		env: options.env ?? gateway?.env ?? process.env,
 		homedir: options.homedir ?? gateway?.homedir ?? os.homedir(),
 		platform: options.platform ?? gateway?.platform ?? process.platform,
@@ -451,6 +463,7 @@ export function createJobExecutor(options = {}) {
 		gateway,
 		stateDir,
 		cwd: options.cwd ?? gateway?.config?.cwd ?? process.cwd(),
+		guardRoot: options.guardRoot ?? gateway?.config?.guardRoot ?? options.cwd ?? gateway?.config?.cwd,
 		artifactLimit: options.artifactLimit,
 	});
 	return {

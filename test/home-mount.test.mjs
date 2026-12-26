@@ -266,24 +266,41 @@ test("capability links follow shared plumbing in deterministic sorted order", ()
 	]);
 });
 
-test("dry-run discovers an existing home-owned capability link after shared plumbing", { skip: !hasZsh }, () => {
-	const root = buildLauncherFixture("capability-discovery");
-	writeFileSync(join(root, "assets/synthetic-capability.ts"), "export default function () {}\n");
+test("dry-run refuses undeclared asset aliases instead of mounting another home's runtime", { skip: !hasZsh }, () => {
+	const root = buildLauncherFixture("alias-refusal");
 	const home = join(root, "pi-home/pi-agent");
 	const extensions = join(home, "extensions");
 	mkdirSync(extensions, { recursive: true });
-	symlinkSync(join(root, "assets/synthetic-capability.ts"), join(extensions, "30-synthetic.ts"));
+	symlinkSync(join(root, "assets/pi-permission.ts"), join(extensions, "31-foreign.ts"));
 	const before = snapshotTree(join(root, "pi-home"));
 	const result = launch(root);
-	assert.equal(result.status, 0, result.stderr || result.stdout);
-	const { extensions: argvExtensions } = extensionArguments(result.stdout);
-	assert.deepEqual(argvExtensions, [
-		join(extensions, "00-pi-permission.ts"),
-		join(extensions, "10-pi-plan-mode.ts"),
-		join(extensions, "20-pi-sandbox.ts"),
-		join(extensions, "30-synthetic.ts"),
-	]);
+	assert.notEqual(result.status, 0);
+	assert.match(result.stderr, /unknown extension link/);
+	assert.doesNotMatch(result.stdout, /exec pi/);
 	assert.deepEqual(snapshotTree(join(root, "pi-home")), before);
+});
+
+test("other homes cannot auto-mount SillyTavern runtime module aliases or cross-scope canonical sources", () => {
+	for (const [relativeSource, linkName] of [
+		["assets/sillytavern-extension.mjs", "31-anything.ts"],
+		["assets/sillytavern-commands.mjs", "31-commands.ts"],
+		["assets/sillytavern-presets.mjs", "31-presets.ts"],
+		["assets/pi-sillytavern.ts", "30-pi-sillytavern.ts"],
+		["assets/purge-extension.mjs", "32-redteam-helper.ts"],
+	]) {
+		const root = fixturize("foreign-runtime");
+		const agentDir = join(root, "pi-other");
+		const extensionsDir = join(agentDir, "extensions");
+		mkdirSync(extensionsDir, { recursive: true });
+		symlinkSync(join(projectRoot, relativeSource), join(extensionsDir, linkName));
+		const before = snapshotTree(agentDir);
+		assert.throws(
+			() => reconcileHomeExtensions({ root: projectRoot, agentDir, homeName: "pi-other", backupsRoot: join(root, "backups") }),
+			(error) => error instanceof HomeExtensionError && error.code === "unknown_link",
+		);
+		assert.deepEqual(snapshotTree(agentDir), before);
+		assert.equal(existsSync(join(root, "backups")), false);
+	}
 });
 
 test("real user files at managed link paths are backed up, reported and replaced", () => {

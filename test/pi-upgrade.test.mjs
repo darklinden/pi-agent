@@ -11,6 +11,7 @@ import {
 	readFileSync,
 	readdirSync,
 	readlinkSync,
+	renameSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
@@ -392,7 +393,8 @@ test("a failed cargo build keeps the previous binary and invalidates the stamp",
 	mkdirSync(sub, { recursive: true });
 	writeText(join(sub, "Cargo.toml"), '[package]\nname = "ai-bridge"\n');
 	const repo = gitRepo(sub);
-	repo.commit("seed");
+	const commit = repo.commit("seed");
+	writeBaseline(root, [{ path: "third-party/ai-bridge", commit }]);
 	writeText(join(root, "bin/ai-bridge"), "OLD-BINARY\n");
 	chmodSync(join(root, "bin/ai-bridge"), 0o755);
 	const log = join(root, "invocation.log");
@@ -401,8 +403,61 @@ test("a failed cargo build keeps the previous binary and invalidates the stamp",
 	assert.equal(result.status, 1, result.stderr || result.stdout);
 	assert.equal(readFileSync(join(root, "bin/ai-bridge"), "utf8"), "OLD-BINARY\n");
 	assert.equal(readFileSync(join(root, "var/build/ai-bridge.commit"), "utf8"), "unknown\n");
-	assert.match(readFileSync(log, "utf8"), /cargo build --release --manifest-path/);
+	assert.match(readFileSync(log, "utf8"), /cargo build --release --locked --manifest-path/);
 	assert.match(result.stderr, /previous binary is kept/);
+});
+
+test("build gate refuses drifting or missing reviewed baselines before cargo or binary replacement", { skip: !hasZsh }, () => {
+	const args = ["--no-pi", "--no-submodules", "--no-photocraft", "--no-magpie", "--no-home-links"];
+	const root = coreFixture("build-baseline-drift");
+	const sub = join(root, "third-party/ai-bridge");
+	mkdirSync(sub, { recursive: true });
+	writeText(join(sub, "Cargo.toml"), '[package]\nname = "ai-bridge"\n');
+	const repo = gitRepo(sub);
+	const reviewed = repo.commit("reviewed");
+	writeText(join(sub, "src.txt"), "unreviewed\n");
+	const current = repo.commit("unreviewed");
+	assert.notEqual(current, reviewed);
+	writeBaseline(root, [{ path: "third-party/ai-bridge", commit: reviewed }]);
+	writeText(join(root, "bin/ai-bridge"), "OLD-BINARY\n");
+	chmodSync(join(root, "bin/ai-bridge"), 0o755);
+	writeText(join(root, "var/build/ai-bridge.commit"), "OLD-STAMP\n");
+	fakeCargo(root, 0);
+	const log = join(root, "invocation.log");
+	const drifted = upgrade(root, args, { PI_UPGRADE_TEST_LOG: log });
+	assert.equal(drifted.status, 1, drifted.stderr || drifted.stdout);
+	assert.match(drifted.stdout, /rust-blocked-unreviewed ai-bridge/);
+	assert.match(drifted.stderr, /refusing to build ai-bridge.*DRIFT/);
+	assert.equal(existsSync(log), false);
+	assert.equal(readFileSync(join(root, "bin/ai-bridge"), "utf8"), "OLD-BINARY\n");
+	assert.equal(readFileSync(join(root, "var/build/ai-bridge.commit"), "utf8"), "OLD-STAMP\n");
+
+	const missingRoot = coreFixture("build-baseline-missing");
+	const missingSub = join(missingRoot, "third-party/ai-bridge");
+	mkdirSync(missingSub, { recursive: true });
+	writeText(join(missingSub, "Cargo.toml"), '[package]\nname = "ai-bridge"\n');
+	gitRepo(missingSub).commit("unreviewed-without-baseline");
+	writeText(join(missingRoot, "bin/ai-bridge"), "OLD-BINARY\n");
+	chmodSync(join(missingRoot, "bin/ai-bridge"), 0o755);
+	writeText(join(missingRoot, "var/build/ai-bridge.commit"), "OLD-STAMP\n");
+	writeText(join(missingRoot, "assets/third-party-baseline.json"), JSON.stringify({ schemaVersion: 1, reviewedAt: "2026-12-24", sources: [], installs: [] }));
+	fakeCargo(missingRoot, 0);
+	const missingLog = join(missingRoot, "invocation.log");
+	const missing = upgrade(missingRoot, args, { PI_UPGRADE_TEST_LOG: missingLog });
+	assert.equal(missing.status, 1, missing.stderr || missing.stdout);
+	assert.match(missing.stdout, /rust-blocked-unreviewed ai-bridge/);
+	assert.match(missing.stderr, /refusing to build ai-bridge[\s\S]*no reviewed sources/);
+	assert.equal(existsSync(missingLog), false);
+	assert.equal(readFileSync(join(missingRoot, "bin/ai-bridge"), "utf8"), "OLD-BINARY\n");
+	assert.equal(readFileSync(join(missingRoot, "var/build/ai-bridge.commit"), "utf8"), "OLD-STAMP\n");
+	renameSync(join(missingRoot, "assets/third-party-baseline.json"), join(missingRoot, "assets/baseline-not-provided.json"));
+	const absent = upgrade(missingRoot, args, { PI_UPGRADE_TEST_LOG: missingLog });
+	assert.equal(absent.status, 1, absent.stderr || absent.stdout);
+	assert.match(absent.stdout, /rust-blocked-unreviewed ai-bridge/);
+	assert.match(absent.stderr, /refusing to build ai-bridge.*baseline unreadable/);
+	assert.equal(existsSync(missingLog), false);
+	assert.equal(readFileSync(join(missingRoot, "bin/ai-bridge"), "utf8"), "OLD-BINARY\n");
+	assert.equal(readFileSync(join(missingRoot, "var/build/ai-bridge.commit"), "utf8"), "OLD-STAMP\n");
 });
 
 function makePhotocraftZip(root, version) {

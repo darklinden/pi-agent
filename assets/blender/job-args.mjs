@@ -1,6 +1,7 @@
-import { mkdirSync, readdirSync, statSync, writeFileSync, chmodSync } from "node:fs";
+import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertGuardedPath } from "./path-guard.mjs";
 
 const ASSET_ROOT = dirname(fileURLToPath(import.meta.url));
 const RUNTIME_ROOT = join(ASSET_ROOT, "python");
@@ -279,7 +280,7 @@ function relativeInside(root, target) {
 	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
-export function resolveRenderOutput({ file = null, output = null, outdir = null, fallbackDir, cwd = process.cwd() } = {}) {
+export function resolveRenderOutput({ file = null, output = null, outdir = null, fallbackDir, cwd = process.cwd(), guardRoot = null } = {}) {
 	if (!fallbackDir) throw new RenderOutputError("render output requires a fallback directory", "outdir");
 	const explicitOutdir = present(outdir) ? resolve(cwd, stringValue(outdir, "outdir")) : null;
 	let hostOutdir;
@@ -310,7 +311,11 @@ export function resolveRenderOutput({ file = null, output = null, outdir = null,
 		hostOutdir = explicitOutdir || resolve(cwd, fallbackDir);
 		blenderOutput = join(hostOutdir, "frame_####");
 	}
-	mkdirSync(hostOutdir, { recursive: true });
+	if (guardRoot && (present(output) || present(outdir))) {
+		assertGuardedPath(guardRoot, hostOutdir, "render outdir");
+		assertGuardedPath(guardRoot, blenderOutput, "render output");
+	}
+	mkdirSync(hostOutdir, { recursive: true, mode: 0o700 });
 	return { hostOutdir, blenderOutput };
 }
 
@@ -589,10 +594,18 @@ export function buildHeadlessWrapper({ normalized, outdir, scriptPath, scriptNam
 }
 
 export function writePrivateFile(path, content, mode = 0o600) {
-	writeFileSync(path, content, { encoding: "utf8", mode });
+	const existing = lstatSync(path, { throwIfNoEntry: false });
+	if (existing && (existing.isSymbolicLink() || !existing.isFile() || existing.nlink !== 1)) throw new Error(`private output must be a regular non-linked file: ${path}`);
+	const flags = fsConstants.O_WRONLY | fsConstants.O_NOFOLLOW | (existing ? fsConstants.O_TRUNC : fsConstants.O_CREAT | fsConstants.O_EXCL);
+	const fd = openSync(path, flags, mode);
 	try {
-		chmodSync(path, mode);
-	} catch {}
+		const opened = fstatSync(fd);
+		if (!opened.isFile() || opened.nlink !== 1) throw new Error(`private output changed while opening: ${path}`);
+		fchmodSync(fd, mode);
+		writeFileSync(fd, content, { encoding: "utf8" });
+	} finally {
+		closeSync(fd);
+	}
 }
 
 export { ASSET_ROOT, RUNTIME_PACKAGE, RUNTIME_ROOT, FORMAT_EXTENSIONS, kernelEnvironment };

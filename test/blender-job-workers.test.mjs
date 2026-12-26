@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -377,6 +377,53 @@ test("headless executor uses persistent per-job frames by default, writes out_js
 	assert.equal(JSON.parse(readFileSync(outJson, "utf8")).ok, true);
 	assert.equal(result.resultFile, outJson);
 	await handle.cancel();
+});
+
+test("render and headless executors reject guarded output escapes and symlink targets before spawning", async () => {
+	const root = fixture("guard-paths");
+	const outside = fixture("guard-outside");
+	const stateDir = join(root, "state");
+	mkdirSync(stateDir, { recursive: true });
+	const external = join(outside, "sentinel.png");
+	writeFileSync(external, "outside-sentinel");
+	symlinkSync(outside, join(root, "linked-outside"));
+	symlinkSync(external, join(root, "linked-file.json"));
+	let spawned = 0;
+	const supervisor = { start: () => { spawned += 1; throw new Error("must not spawn"); } };
+	const executor = new HeadlessJobExecutor({ supervisor, blenderExe: "/synthetic/blender", stateDir, cwd: root, guardRoot: root });
+	const requests = [
+		{ outdir: join(outside, "escaped-frames") },
+		{ outdir: "linked-outside/nested" },
+		{ out_json: join(outside, "escaped-result.json") },
+		{ out_json: "linked-outside/result.json" },
+		{ out_json: "linked-file.json" },
+		{ workdir: join(outside, "work") },
+		{ workdir: "linked-outside/work" },
+	];
+	for (const params of requests) {
+		const outcome = await executor.start({ id: "guarded", kind: "headless", params: { script: "print(1)", ...params } }).done;
+		assert.equal(outcome.error.code, "path_outside_guard", JSON.stringify(params));
+		assert.equal(outcome.error.stage, "config");
+	}
+	assert.equal(spawned, 0);
+	assert.equal(readFileSync(external, "utf8"), "outside-sentinel");
+	assert.deepEqual(existsSync(join(outside, "escaped-frames")), false);
+	assert.deepEqual(existsSync(join(outside, "nested")), false);
+	assert.deepEqual(existsSync(join(outside, "escaped-result.json")), false);
+	assert.deepEqual(existsSync(join(outside, "result.json")), false);
+	const fallback = join(stateDir, "fallback");
+	for (const args of [
+		{ outdir: join(outside, "render") },
+		{ outdir: "linked-outside/render" },
+		{ output: join(outside, "frame.png") },
+		{ output: "linked-outside/frame.png" },
+	]) {
+		assert.throws(() => resolveRenderOutput({ ...args, fallbackDir: fallback, cwd: root, guardRoot: root }), (error) => error.code === "path_outside_guard");
+	}
+	assert.equal(readFileSync(external, "utf8"), "outside-sentinel");
+	const relative = resolveRenderOutput({ outdir: "safe/render", fallbackDir: fallback, cwd: root, guardRoot: root });
+	assert.equal(relative.hostOutdir, join(root, "safe", "render"));
+	assert.equal(existsSync(relative.hostOutdir), true);
 });
 
 test("headless executor maps missing executable, missing script, timeout and spawn failures to structured errors without deleting artifacts", async () => {

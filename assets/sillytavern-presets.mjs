@@ -20,6 +20,13 @@ const MAX_CONTENT_CHARS = 2_000_000;
 const MAX_PROMPTS = 2000;
 const MAX_GROUPS = 32;
 const MAX_ENTRIES = 2000;
+const MAX_MACRO_PASSES = 3;
+const MAX_MACRO_DEPTH = 4;
+const MAX_MACRO_OPERATIONS = 100_000;
+const MAX_MACRO_OUTPUT_CHARS = 8_000_000;
+const MAX_MACRO_VARIABLES = 1024;
+const MAX_MACRO_VARIABLE_CHARS = 4_000_000;
+const MAX_MACRO_KEY_CHARS = 256;
 const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,239}$/;
@@ -443,60 +450,132 @@ function publicPreset(preset) {
 	return structuredClone(preset);
 }
 
-function expandMacros(input, variables, macros, depth = 0) {
-	if (depth > 4) return String(input ?? "");
-	let text = String(input ?? "");
-	for (let pass = 0; pass < 3; pass += 1) {
+function macroLimit(message) {
+	fail("PRESET_RENDER_LIMIT", message);
+}
+
+function chargeMacroOutput(state, text) {
+	state.outputChars += text.length;
+	if (state.outputChars > MAX_MACRO_OUTPUT_CHARS) {
+		macroLimit("This preset expands beyond the safe rendered-size limit.");
+	}
+	return text;
+}
+
+function chargeMacroOperation(state) {
+	state.operations += 1;
+	if (state.operations > MAX_MACRO_OPERATIONS) {
+		macroLimit("This preset exceeds the safe macro-operation limit.");
+	}
+}
+
+function macroKey(value) {
+	const key = value.trim();
+	if (key.length > MAX_MACRO_KEY_CHARS) {
+		macroLimit("This preset uses a macro variable name that is too long.");
+	}
+	return key;
+}
+
+function setMacroVariable(state, variables, key, next) {
+	const previous = variables.get(key) ?? "";
+	if (!variables.has(key) && variables.size >= MAX_MACRO_VARIABLES) {
+		macroLimit("This preset exceeds the safe macro-variable count limit.");
+	}
+	const projected = state.variableChars - previous.length + next.length;
+	if (projected > MAX_MACRO_VARIABLE_CHARS) {
+		macroLimit("This preset exceeds the safe macro-variable storage limit.");
+	}
+	variables.set(key, next);
+	state.variableChars = projected;
+}
+
+function expandMacros(input, variables, macros, state, depth = 0) {
+	const text = String(input ?? "");
+	if (depth > MAX_MACRO_DEPTH) return chargeMacroOutput(state, text);
+	let current = text;
+	for (let pass = 0; pass < MAX_MACRO_PASSES; pass += 1) {
 		let changed = false;
-		const next = text.replace(/\{\{([\s\S]*?)\}\}/g, (whole, body) => {
-			const inner = String(body).trim();
-			if (inner === "") return whole;
+		const pieces = [];
+		let cursor = 0;
+		while (cursor < current.length) {
+			const start = current.indexOf("{{", cursor);
+			if (start < 0) {
+				pieces.push(current.slice(cursor));
+				break;
+			}
+			if (start > cursor) pieces.push(current.slice(cursor, start));
+			const end = current.indexOf("}}", start + 2);
+			if (end < 0) {
+				pieces.push(current.slice(start));
+				break;
+			}
+			cursor = end + 2;
+			const whole = current.slice(start, cursor);
+			const inner = whole.slice(2, -2).trim();
+			if (inner === "") {
+				pieces.push(whole);
+				continue;
+			}
 			if (inner.startsWith("//")) {
+				chargeMacroOperation(state);
 				changed = true;
-				return "";
+				continue;
 			}
 			const parts = inner.split("::");
 			const command = parts[0].trim().toLowerCase();
 			if (command === "trim") {
+				chargeMacroOperation(state);
 				changed = true;
-				return "";
+				continue;
 			}
 			if (command === "setvar" && parts.length >= 3) {
+				chargeMacroOperation(state);
+				setMacroVariable(state, variables, macroKey(parts[1]), parts.slice(2).join("::"));
 				changed = true;
-				variables.set(parts[1].trim(), parts.slice(2).join("::"));
-				return "";
+				continue;
 			}
 			if (command === "getvar" && parts.length >= 2) {
+				chargeMacroOperation(state);
+				const key = macroKey(parts[1]);
 				changed = true;
-				return expandMacros(variables.get(parts[1].trim()) ?? "", variables, macros, depth + 1);
+				pieces.push(expandMacros(variables.get(key) ?? "", variables, macros, state, depth + 1));
+				continue;
 			}
 			if (command === "addvar" && parts.length >= 3) {
+				chargeMacroOperation(state);
+				const key = macroKey(parts[1]);
+				setMacroVariable(state, variables, key, (variables.get(key) ?? "") + parts.slice(2).join("::"));
 				changed = true;
-				const key = parts[1].trim();
-				variables.set(key, (variables.get(key) ?? "") + parts.slice(2).join("::"));
-				return "";
+				continue;
 			}
 			if (command === "incvar" && parts.length >= 2) {
+				chargeMacroOperation(state);
+				const key = macroKey(parts[1]);
+				const currentValue = Number(variables.get(key) ?? 0);
+				setMacroVariable(state, variables, key, String(Number.isFinite(currentValue) ? currentValue + 1 : 1));
 				changed = true;
-				const key = parts[1].trim();
-				const current = Number(variables.get(key) ?? 0);
-				variables.set(key, String(Number.isFinite(current) ? current + 1 : 1));
-				return "";
+				continue;
 			}
 			if (command === "user" && macros.user !== "") {
+				chargeMacroOperation(state);
 				changed = true;
-				return macros.user;
+				pieces.push(macros.user);
+				continue;
 			}
 			if (command === "char" && macros.char !== "") {
+				chargeMacroOperation(state);
 				changed = true;
-				return macros.char;
+				pieces.push(macros.char);
+				continue;
 			}
-			return whole;
-		});
-		if (!changed || next === text) return next;
-		text = next;
+			pieces.push(whole);
+		}
+		const next = chargeMacroOutput(state, pieces.join(""));
+		if (!changed || next === current) return next;
+		current = next;
 	}
-	return text;
+	return current;
 }
 
 function renderPresetBlocks(preset) {
@@ -508,6 +587,7 @@ function renderPresetBlocks(preset) {
 	const byIdentifier = new Map((preset.prompts ?? []).map((prompt) => [prompt.identifier, prompt]));
 	const macros = normalizeMacros(preset.macros);
 	const variables = new Map();
+	const state = { outputChars: 0, operations: 0, variableChars: 0 };
 	const blocks = [];
 	const seen = new Set();
 	for (const entry of group.entries) {
@@ -516,7 +596,7 @@ function renderPresetBlocks(preset) {
 		const prompt = byIdentifier.get(entry.identifier);
 		if (prompt === undefined || prompt.marker || prompt.enabled === false) continue;
 		if (prompt.content.trim() === "") continue;
-		const content = expandMacros(prompt.content, variables, macros).trim();
+		const content = expandMacros(prompt.content, variables, macros, state).trim();
 		if (content === "") continue;
 		blocks.push(`## ${prompt.name || prompt.identifier}\n\n${content}`);
 	}
@@ -622,6 +702,15 @@ export function exportPresetDocument(preset, raw) {
 }
 
 function summary(preset, state) {
+	let effectivePromptCount;
+	let renderLimited = false;
+	try {
+		effectivePromptCount = countEffectivePrompts(preset);
+	} catch (error) {
+		if (!(error instanceof SillyTavernPresetError) || error.code !== "PRESET_RENDER_LIMIT") throw error;
+		effectivePromptCount = null;
+		renderLimited = true;
+	}
 	return {
 		id: preset.id,
 		name: preset.name,
@@ -632,7 +721,8 @@ function summary(preset, state) {
 		active: state.activeId === preset.id,
 		effective: state.enabled && state.activeId === preset.id && !preset.archived,
 		promptCount: preset.prompts.length,
-		effectivePromptCount: countEffectivePrompts(preset),
+		effectivePromptCount,
+		renderLimited,
 		orderGroupCount: preset.orderGroups.length,
 		selectedOrderIndex: preset.selectedOrderIndex,
 		temperature: preset.params.temperature,

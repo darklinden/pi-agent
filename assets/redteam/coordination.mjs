@@ -163,6 +163,13 @@ export class RedteamCoordination {
 		});
 	}
 
+	hasLiveChildrenForRoot(rootId) {
+		return this.transaction((db) => {
+			this.prune(db);
+			return db.prepare("SELECT 1 AS present FROM active_children WHERE root_session = ? LIMIT 1").get(String(rootId)) !== undefined;
+		});
+	}
+
 	acquireReservation(engagement, label, max, ownerPid) {
 		return this.transaction((db) => {
 			this.prune(db);

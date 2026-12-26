@@ -11,7 +11,9 @@ const toolsData = JSON.parse(contractBytes["tools.json"].toString("utf8"));
 const policyData = JSON.parse(contractBytes["op-policy.json"].toString("utf8"));
 const dispatchData = JSON.parse(contractBytes["dispatch.json"].toString("utf8"));
 
-const READ_ONLY_OPS = new Set(policyData.readOnlyOps);
+const ADAPTED_WRITE_OPS = new Set(["montage"]);
+const DECLARED_READ_ONLY_OPS = new Set(policyData.readOnlyOps);
+const READ_ONLY_OPS = new Set(policyData.readOnlyOps.filter((name) => !ADAPTED_WRITE_OPS.has(name)));
 const HOST_LOCAL_OPS = new Set(policyData.hostLocalOps);
 const SESSION_READ_OPS = new Set(policyData.sessionReadOps);
 const SESSION_FREE_OPS = new Set(policyData.sessionFreeOps);
@@ -26,7 +28,7 @@ export const OP_SOURCE = Object.freeze({
 });
 
 export const OP_POLICY = Object.freeze({
-	readOnlyOps: Object.freeze([...policyData.readOnlyOps]),
+	readOnlyOps: Object.freeze([...READ_ONLY_OPS]),
 	hostLocalOps: Object.freeze([...policyData.hostLocalOps]),
 	sessionReadOps: Object.freeze([...policyData.sessionReadOps]),
 	sessionFreeOps: Object.freeze([...policyData.sessionFreeOps]),
@@ -93,11 +95,11 @@ function routeFor(entry) {
 }
 
 function makeCaps(fullName) {
-	const declaredReadOnly = READ_ONLY_OPS.has(fullName);
+	const declaredReadOnly = DECLARED_READ_ONLY_OPS.has(fullName);
 	const hostLocal = HOST_LOCAL_OPS.has(fullName);
 	const sessionRead = SESSION_READ_OPS.has(fullName);
 	const sessionFree = SESSION_FREE_OPS.has(fullName);
-	const readOnly = declaredReadOnly || hostLocal || sessionFree;
+	const readOnly = READ_ONLY_OPS.has(fullName) || hostLocal || sessionFree;
 	return Object.freeze({
 		readOnly,
 		declaredReadOnly,

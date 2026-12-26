@@ -22,6 +22,7 @@ for required in \
     assets/blender/home.mjs \
     assets/blender/inspect.mjs \
     assets/blender/inspect-tool.mjs \
+    assets/blender/path-guard.mjs \
     assets/blender/protocol.mjs \
     assets/blender/settings.mjs \
     assets/blender/ws.mjs \

@@ -4,6 +4,7 @@ import {
 	chmodSync,
 	existsSync,
 	lstatSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -892,6 +893,12 @@ test("folder symlinks, symlinked home skills roots, tampered managed paths and t
 	writeFileSync(join(source, "SKILL.md"), skillDocument("linked-folder", "Folder with link"));
 	symlinkSync(externalFile, join(source, "leak.txt"));
 	assert.throws(() => library.importPath(source), /link|symlink/i);
+	assert.equal(existsSync(join(home, "skills")), false);
+	const hardSource = join(dir, "hardlinked-folder");
+	mkdirSync(hardSource, { recursive: true });
+	writeFileSync(join(hardSource, "SKILL.md"), skillDocument("hardlinked-folder", "Folder with hard link"));
+	linkSync(externalFile, join(hardSource, "leak.txt"));
+	assert.throws(() => library.importPath(hardSource), /link/i);
 	assert.equal(existsSync(join(home, "skills")), false);
 	const linkedSource = join(dir, "source-link");
 	symlinkSync(source, linkedSource, "dir");

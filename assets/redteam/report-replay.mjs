@@ -68,6 +68,16 @@ function parseCurl(tool) {
   }
 }
 
+function unsafeHttpText(value) {
+  return /[\u0000-\u001f\u007f]/.test(String(value))
+}
+
+function shellQuote(value) {
+  const text = String(value)
+  if (unsafeHttpText(text)) return null
+  return "'" + text.replace(/'/g, "'\\''") + "'"
+}
+
 function buildHttpRequest(options = {}) {
   const target = parseTarget(options.url)
   if (target === null) return null
@@ -81,13 +91,17 @@ function buildHttpRequest(options = {}) {
     ? options.path
     : (target.path || '/')
   const method = String(options.method || (options.data === undefined || options.data === null ? 'GET' : 'POST')).toUpperCase()
+  if (!/^[A-Z!#$%&'*+.^_`|~-]+$/.test(method)) return null
+  if (unsafeHttpText(path) || /\s/.test(path)) return null
   const lines = [method + ' ' + path + ' HTTP/1.1', 'Host: ' + hostHeader]
   const headers = Array.isArray(options.headers) ? options.headers.slice() : []
+  if (unsafeHttpText(hostHeader) || headers.some((header) => unsafeHttpText(header))) return null
   const hasHeader = (name) => headers.some((h) => String(h).toLowerCase().startsWith(name.toLowerCase() + ':'))
   if (!hasHeader('User-Agent')) headers.push('User-Agent: Mozilla/5.0')
   if (!hasHeader('Accept')) headers.push('Accept: */*')
   if (options.cookie && !hasHeader('Cookie')) headers.push('Cookie: ' + options.cookie)
   const body = options.data === undefined || options.data === null ? '' : String(options.data)
+  if (unsafeHttpText(body) || (options.cookie && unsafeHttpText(options.cookie))) return null
   if (body !== '' && !hasHeader('Content-Type')) {
     headers.push(/^\{.*\}$/.test(body.trim()) ? 'Content-Type: application/json' : 'Content-Type: application/x-www-form-urlencoded')
   }
@@ -109,10 +123,24 @@ function buildCurlCommand(options = {}) {
     : hostText
   const url = scheme + '://' + hostPart + (options.path || target.path || '/')
   const parts = ['curl -i -s' + (options.insecure ? ' -k' : '') + (options.followRedirect ? ' -L' : '')]
-  if (options.method && String(options.method).toUpperCase() !== 'GET') parts.push('-X ' + String(options.method).toUpperCase())
-  if (options.cookie) parts.push("-b '" + options.cookie + "'")
-  if (options.data !== undefined && options.data !== null && options.data !== '') parts.push("-d '" + String(options.data).replace(/'/g, "'\\''") + "'")
-  parts.push("'" + url + "'")
+  const quotedUrl = shellQuote(url)
+  if (quotedUrl === null) return null
+  if (options.method && String(options.method).toUpperCase() !== 'GET') {
+    const method = String(options.method).toUpperCase()
+    if (!/^[A-Z!#$%&'*+.^_`|~-]+$/.test(method)) return null
+    parts.push('-X ' + shellQuote(method))
+  }
+  if (options.cookie) {
+    const cookie = shellQuote(options.cookie)
+    if (cookie === null) return null
+    parts.push('-H ' + shellQuote('Cookie: ' + options.cookie))
+  }
+  if (options.data !== undefined && options.data !== null && options.data !== '') {
+    const data = shellQuote(options.data)
+    if (data === null) return null
+    parts.push('--data-raw ' + data)
+  }
+  parts.push(quotedUrl)
   return parts.join(' ')
 }
 

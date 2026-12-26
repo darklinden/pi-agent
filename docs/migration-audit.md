@@ -38,7 +38,7 @@ it is not a completion record or maintainer acceptance of residual risk.
 
 ```text
 migration audit: INCOMPLETE (needs-info)
-13/17 checks passed; 4 blocked; 5 unverified reference entries; 6/28 matrix cells verified
+15/17 checks passed; 2 blocked; 5 unverified reference entries; 0/28 matrix cells verified
 ```
 
 Without `--runtime-evidence`, no matrix cell is promoted: all 28 remain
@@ -55,14 +55,21 @@ Windows cell remain `not yet verified`.
 | `isolation.runtime-references` | 130 tracked shipped source files had no forbidden DSH import, state path or command. Three pinned non-runtime mentions (two in copied `bin/ai-write`, one diagnostic in `assets/blender/gateway.mjs`) are explicitly classified below. |
 | `isolation.dry-run.<home>` | Six launchers emitted the exact ordered argv with 3 extensions for `pi-agent`, `pi-photocraft`, `pi-unity` and 4 for `pi-blender`, `pi-jailbreak`, `pi-sillytavern`; `pi-jailbreak` also emitted `--no-skills`; byte-level snapshots of the entire disposable root were identical before and after each launch, including the current home path itself remaining absent. |
 | `manifests.redteam` | 64 unique implemented tools, 0 pending; 23 bundled skills match manifest byte sizes and SHA-256; all 23 compare byte-for-byte with the pinned upstream; six purge/redteam license and notice files are present and nonempty. |
-| `manifests.blender` | Reviewed inventory totals 9 components, 212 file records, 36 families and 239 operations; declared byte sizes where present and every SHA-256 match; every delivered operation maps one-to-one to a fixture for the same operation, fixture inventory equals 201 delivered rows, and pending rows claim no delivered evidence. Reviewed SHA-256 pins cover `manifest.json`, `op-coverage.json` and `op-fixtures.json`: `ac8b04c5…0fdb9`, `96e94928…2d64e` and `84a3f2eb…d1bfb`. A consistent shrink, growth or relabelled operation is inventory drift and fails both Blender integrity and coverage parity until reviewed. |
+| `manifests.blender` | Reviewed inventory totals 9 components, 212 file records, 36 families and 239 operations; declared byte sizes where present and every SHA-256 match; every delivered operation maps one-to-one to a fixture for the same operation, fixture inventory equals 201 delivered rows, and pending rows claim no delivered evidence. Reviewed SHA-256 pins cover `manifest.json`, `op-coverage.json` and `op-fixtures.json`: `ac8b04c5…0fdb9`, `6eeb8456…78fc` and `84a3f2eb…d1bfb`. A consistent shrink, growth or relabelled operation is inventory drift and fails both Blender integrity and coverage parity until reviewed. |
 | `security.reviewed-baseline` | The third-party review digest matches `docs/security/third-party-plugins.md`; 8/8 sources, 4/4 lockfiles and installed trees `pi-plan-mode` 4/4 and `pi-sandbox` 3/3 match. |
+| `security.adapted-review` | The tracked `docs/security/adapted-plugins.md` matches its auditor-pinned SHA-256. It records both verified controls and unresolved blocking risk; admission is not acceptance. |
+| `security.digest-coverage` | The adapted review records the exact basenames and SHA-256 values for `external-tools-baseline.json`, `requirements.lock` and `model-pins.json`. |
 | `parity.reference-inventory` | All 29 entries in the pinned reference `bin/` are mapped: 12 copied helpers are regular executable files byte-identical to their pinned Git blobs, seven pi-owned fronts exist, and five explicit exclusions do not exist in the migrated checkout. The reference working tree is never trusted for copied-byte comparison, so making it and the migrated target equally dirty cannot pass. |
 
 The reference commit is pinned in the auditor to
 `981f45bfeea037580a66aedcadcc2b8ec6646a6e`. The five exclusions cite ADR-0008
 (`dsh-stop`, `dsh-pi-tui-build`) or ADR-0010 (`wrong-cmd`, `wrong-cmd-subcmd`,
 `wrong-cmd.d`).
+
+The two remaining blocked checks are `parity.blender-coverage` (38 pending
+operations owned by tickets 15 and 28–35) and `security.ticket-26` (the ticket is
+still `needs-info`; unresolved licensing, Blender authentication/generator path
+boundaries and platform evidence are listed in `docs/security/adapted-plugins.md`).
 
 Five managed artifacts remain `unverified`, not failed and not passed: built
 `ai-bridge` and `ma`, plus downloaded `data`, `magpie` and `photocraft-cli`. Pinned

@@ -1,4 +1,6 @@
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { assertGuardedPath, guardRootOf } from "./path-guard.mjs";
 import { catalogHelpPayload, catalogPayload, getOp, helpAllText, OP_PLAN_META_OPS, planGateMode, planOpSuggestion } from "./op-catalog.mjs";
 import { buildOptArgs, buildPresetArgs, invalidParams, redactValue } from "./op-response.mjs";
 import { runShapeSearch } from "./op-shape-search.mjs";
@@ -447,6 +449,21 @@ export async function planAction(gateway, caller, rawBody = {}) {
 	if (entry.route.kind === "montage") {
 		const kwargs = montageKwargs(args);
 		if (!kwargs.ok) return { ok: true, op, result: kwargs };
+		const cwd = gateway.config?.cwd ?? process.cwd();
+		const guardRoot = guardRootOf(gateway.config, cwd);
+		let outputPath;
+		if (kwargs.kwargs.out !== undefined) {
+			try {
+				outputPath = assertGuardedPath(guardRoot, resolve(cwd, kwargs.kwargs.out), "montage out").requested;
+			} catch (error) {
+				if (error?.code !== "path_outside_guard") throw error;
+				return fail(error.code, "params", error.message, "将 montage out 指向 guardRoot 内的非链接路径，或省略 out 写入 pi-blender 私有 home。", { path: error.path });
+			}
+		} else {
+			outputPath = join(gateway.paths?.stateDir ?? gateway.config?.home?.stateDir ?? join(cwd, ".pi-blender"), "montage", "dsh_montage.png");
+		}
+		mkdirSync(dirname(outputPath), { recursive: true, mode: 0o700 });
+		kwargs.kwargs.out = outputPath;
 		try {
 			const outcome = await executeCode(gateway, directModuleCode(entry.route.address, "montage", kwargs.kwargs), entry.route.timeoutMs || PLAN_TIMEOUT_MS, gate.instanceId);
 			if (!outcome.ok) return finishGatewayResult(op, outcome);
@@ -583,7 +600,7 @@ export async function presetAction(gateway, caller, rawBody = {}) {
 export function opHttpStatus(result) {
 	if (result?.httpStatus) return result.httpStatus;
 	if (result?.ok === true) return 200;
-	if (result?.code === "invalid_params" || result?.code === "caller_identity_required") return 400;
+	if (["invalid_params", "caller_identity_required", "path_outside_guard"].includes(result?.code)) return 400;
 	if (result?.code === "session_not_found") return 404;
 	if (["session_ambiguous", "session_in_use", "session_not_ready"].includes(result?.code)) return 409;
 	if (["vision_unavailable", "host_local_unavailable", "orchestration_unavailable", "worker_unavailable", "session_unavailable"].includes(result?.code)) return 503;

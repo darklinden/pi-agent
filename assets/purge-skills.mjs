@@ -4,6 +4,9 @@ import {
 	chmodSync,
 	closeSync,
 	fsyncSync,
+	readSync,
+	constants as fsConstants,
+	fstatSync,
 	lstatSync,
 	mkdirSync,
 	openSync,
@@ -572,20 +575,41 @@ function readFolderSource(root, limits) {
 			if (!stat.isFile()) {
 				fail("SKILL_ARCHIVE_NONREGULAR", "Skill source folders support only regular files and directories.");
 			}
+			if (stat.nlink !== 1) fail("SKILL_ARCHIVE_LINK", "Skill source folders cannot contain hard links.");
 			if (stat.size > limits.maxUnpackedBytes - total) {
 				fail("SKILL_ARCHIVE_TOO_LARGE", "Skill source folder unpacked size exceeds the configured limit.");
 			}
-			let data;
+			let fd;
+			let received = 0;
 			try {
-				data = readFileSync(full);
+				fd = openSync(full, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+				const opened = fstatSync(fd);
+				if (!opened.isFile() || opened.nlink !== 1 || opened.ino !== stat.ino || opened.dev !== stat.dev) {
+					fail("SKILL_ARCHIVE_LINK", "Skill source folders cannot contain hard links or changed files.");
+				}
+				if (opened.size > limits.maxUnpackedBytes - total) {
+					fail("SKILL_ARCHIVE_TOO_LARGE", "Skill source folder unpacked size exceeds the configured limit.");
+				}
+				const chunks = [];
+				const buffer = Buffer.allocUnsafe(Math.min(65536, Math.max(1, opened.size)));
+				for (;;) {
+					const read = readSync(fd, buffer, 0, buffer.length, null);
+					if (read === 0) break;
+					received += read;
+					if (received > limits.maxUnpackedBytes - total) {
+						fail("SKILL_ARCHIVE_TOO_LARGE", "Skill source folder unpacked size exceeds the configured limit.");
+					}
+					chunks.push(Buffer.from(buffer.subarray(0, read)));
+				}
+				if (received !== opened.size) fail("SKILL_INVALID_SOURCE", "Skill source file changed while it was read.", { cause: new Error("source size changed") });
+				map.set(normalized.path, { type: "file", data: Buffer.concat(chunks, received) });
 			} catch (error) {
+				if (error?.code?.startsWith("SKILL_")) throw error;
 				fail("SKILL_INVALID_SOURCE", `Cannot read skill source file ${full}: ${error.message}`, { cause: error });
+			} finally {
+				if (fd !== undefined) closeSync(fd);
 			}
-			if (data.length > limits.maxUnpackedBytes - total) {
-				fail("SKILL_ARCHIVE_TOO_LARGE", "Skill source folder unpacked size exceeds the configured limit.");
-			}
-			total += data.length;
-			map.set(normalized.path, { type: "file", data });
+			total += received;
 		}
 	};
 	walk(root, "", 0);
