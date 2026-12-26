@@ -24,6 +24,7 @@ import { createJobExecutor } from "./job-executors.mjs";
 import { jobFailure } from "./job-model.mjs";
 import { JobQueue, QueueError } from "./job-queue.mjs";
 import { JobStore } from "./job-store.mjs";
+import { loopAction, opHttpStatus, optAction, planAction, presetAction } from "./op-gateway.mjs";
 import { buildPythonInvocation, clampFrameSize, parseActOutput, PY_DEFAULT_TIMEOUT_MS, PY_FRAME_TIMEOUT_MS } from "./python-kernel.mjs";
 import {
 	acquireHomeLock,
@@ -1024,6 +1025,22 @@ export class BlenderGateway {
 		return dispatchTxnAction(this.sessions, this.txn, caller, body);
 	}
 
+	async planAction(caller, body = {}) {
+		return planAction(this, caller, body);
+	}
+
+	async loopAction(caller, body = {}) {
+		return loopAction(this, caller, body);
+	}
+
+	async optAction(caller, body = {}) {
+		return optAction(this, caller, body);
+	}
+
+	async presetAction(caller, body = {}) {
+		return presetAction(this, caller, body);
+	}
+
 	async runAddonTxn(op, args) {
 		const runtimeRoot = dirname(this.runtimePackageDir);
 		const payload = JSON.stringify({ runtime_dir: runtimeRoot, win_tmp: this.paths.dirs.snapshots, env: {} });
@@ -1731,6 +1748,19 @@ export class BlenderGateway {
 				const result = pathname === "/perf" ? await this.perfAction(caller, payload) : await this.jobAction(caller, payload);
 				const status = pathname === "/perf" ? (result.ok === true ? 200 : result.code === "invalid_params" ? 400 : 502) : jobResultStatus(result);
 				this.json(response, status, result);
+				return;
+			}
+			if (method === "POST" && (pathname === "/plan" || pathname === "/loop" || pathname === "/opt" || pathname === "/preset")) {
+				const body = await readJsonBody(request);
+				if (!body.ok) {
+					this.json(response, 400, { ok: false, code: body.error, error: body.error });
+					return;
+				}
+				const caller = callerFromHttp(request);
+				const payload = isRecord(body.value) ? body.value : {};
+				const handlers = { "/plan": "planAction", "/loop": "loopAction", "/opt": "optAction", "/preset": "presetAction" };
+				const result = await this[handlers[pathname]](caller, payload);
+				this.json(response, opHttpStatus(result), result);
 				return;
 			}
 			if (method === "POST" && (pathname === "/lease" || pathname === "/release" || pathname === "/txn" || pathname === "/act")) {

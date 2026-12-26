@@ -130,6 +130,10 @@ function scrubSecretPatterns(input) {
 	return value;
 }
 
+export function scrubSecrets(input) {
+	return scrubSecretPatterns(input);
+}
+
 export function redactSecrets(input) {
 	const value = String(input === undefined || input === null ? "" : input)
 		.split(/\r?\n/)

@@ -34,7 +34,7 @@ test("bundled Blender assets carry an unchanged addon archive, runtime tree and 
 	assert.equal(manifest.source.revision, "b56b892bdcc28e8e8798a30e985b9ecf8329ba6d");
 	assert.equal(manifest.source.version, "3.1.0-alpha.2");
 	const byId = new Map(manifest.components.map((component) => [component.id, component]));
-	assert.deepEqual([...byId.keys()], ["addon", "addon-license", "addon-notice", "host-license", "host-notice", "runtime-python", "skill-blender-modeling"]);
+	assert.deepEqual([...byId.keys()], ["addon", "addon-license", "addon-notice", "host-license", "host-notice", "runtime-python", "skill-blender-modeling", "op-contracts"]);
 	const addon = byId.get("addon");
 	assert.equal(addon.version, "2.1.1");
 	assert.equal(addon.protocol, 13);
@@ -132,5 +132,5 @@ test("the Blender host keeps one bundled addon and has no alternate bridge or le
 	const pythonFiles = walkFiles(join(assetRoot, "python"));
 	assert.ok(pythonFiles.every((file) => file.startsWith("dsh_blender_runtime/")));
 	const topLevel = readdirSync(assetRoot).sort();
-	assert.deepEqual(topLevel, ["LICENSE", "NOTICE.md", "addon", "config.mjs", "extension.mjs", "gateway.mjs", "home.mjs", "inspect-tool.mjs", "inspect.mjs", "job-args.mjs", "job-executors.mjs", "job-model.mjs", "job-queue.mjs", "job-store.mjs", "manifest.json", "process-supervisor.mjs", "protocol.mjs", "python", "python-kernel.mjs", "python-tool.mjs", "run-tool.mjs", "see-tool.mjs", "session-tool.mjs", "session.mjs", "settings.mjs", "skills", "txn.mjs", "ws.mjs"]);
+	assert.deepEqual(topLevel, ["LICENSE", "NOTICE.md", "addon", "config.mjs", "contracts", "extension.mjs", "gateway.mjs", "home.mjs", "inspect-tool.mjs", "inspect.mjs", "job-args.mjs", "job-executors.mjs", "job-model.mjs", "job-queue.mjs", "job-store.mjs", "manifest.json", "op-catalog.mjs", "op-coverage.json", "op-fixtures.json", "op-gateway.mjs", "op-response.mjs", "op-tool.mjs", "process-supervisor.mjs", "protocol.mjs", "python", "python-kernel.mjs", "python-tool.mjs", "run-tool.mjs", "see-tool.mjs", "session-tool.mjs", "session.mjs", "settings.mjs", "skills", "txn.mjs", "ws.mjs"]);
 });

@@ -828,6 +828,34 @@
           "bytes": 9866
         }
       ]
+    },
+    {
+      "id": "op-contracts",
+      "license": "BSD-3-Clause",
+      "source": "contracts/source",
+      "path": "assets/blender/contracts",
+      "files": [
+        {
+          "path": "catalog.json",
+          "sha256": "c02d0df0f37151e9e24f42a4fe0471ef2988e6806b3e855561f652be3a5815a9",
+          "bytes": 40704
+        },
+        {
+          "path": "tools.json",
+          "sha256": "c6a968a3f68d6ae0ba91f6602bae46548bcac34080037be4730b93278c997560",
+          "bytes": 30190
+        },
+        {
+          "path": "op-policy.json",
+          "sha256": "e762829100646ae0336a8d4df2b35e019f07eef4d24561a47060e2c09e530b99",
+          "bytes": 3867
+        },
+        {
+          "path": "dispatch.json",
+          "sha256": "22db56adfae49aa25b8c2d47e87d802787f88bd276046acba582b97be700adde",
+          "bytes": 13771
+        }
+      ]
     }
   ]
 }

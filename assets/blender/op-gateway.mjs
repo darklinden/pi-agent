@@ -1,0 +1,338 @@
+import { dirname } from "node:path";
+import { catalogHelpPayload, catalogPayload, getOp, helpAllText, OP_PLAN_META_OPS, planGateMode, planOpSuggestion } from "./op-catalog.mjs";
+import { buildOptArgs, buildPresetArgs, invalidParams, redactValue } from "./op-response.mjs";
+import { callerKey, fail, normalizeCaller, ownerMatches, statusForResult } from "./session.mjs";
+
+const PLAN_TIMEOUT_MS = 300000;
+const LOOP_TIMEOUT_MS = 60000;
+const PRESET_TIMEOUT_MS = 300000;
+const OPT_OPS = new Set(["opt_analyze", "opt_join", "analyze", "join", "help"]);
+
+function plain(value) {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function runtimeBootstrap(gateway) {
+	const runtimeRoot = dirname(gateway.runtimePackageDir);
+	const payload = JSON.stringify({ runtime_dir: runtimeRoot, win_tmp: gateway.paths?.dirs?.snapshots ?? "", env: {} });
+	return [
+		"import sys as _pi_op_sys, json as _pi_op_json",
+		`if ${JSON.stringify(runtimeRoot)} not in _pi_op_sys.path:`,
+		`    _pi_op_sys.path.insert(0, ${JSON.stringify(runtimeRoot)})`,
+		"from dsh_blender_runtime.kernel import boot as _pi_op_boot",
+		`_pi_op_boot.invoke(_pi_op_json.loads(${JSON.stringify(payload)}), globals())`,
+	].join("\n");
+}
+
+async function sendRuntimeCode(gateway, code, timeoutMs, instanceId) {
+	const options = { timeoutMs };
+	if (instanceId) options.instanceId = instanceId;
+	const raw = await gateway.send("execute_code", { code: `${runtimeBootstrap(gateway)}\n${code}` }, options);
+	return raw;
+}
+
+function extractLoopResult(raw) {
+	const text = typeof raw === "string" ? raw : typeof raw?.result === "string" ? raw.result : typeof raw?.raw === "string" ? raw.raw : "";
+	const lines = text.split(/\r?\n/);
+	for (let index = lines.length - 1; index >= 0; index -= 1) {
+		const line = lines[index].trim();
+		if (!line.startsWith("LOOP ")) continue;
+		try {
+			return { ok: true, value: JSON.parse(line.slice(5).trim()) };
+		} catch {}
+	}
+	return { ok: false, error: `addon returned no parseable LOOP result: ${text.slice(0, 240)}` };
+}
+
+function pyString(value) {
+	return JSON.stringify(String(value));
+}
+
+function moduleDispatchCode(address, subOp, args) {
+	return [
+		"import json as _pi_op_json",
+		`_pi_op_out = K.api(${pyString(address)})["dispatch"](${pyString(subOp)}, ${pyString(JSON.stringify(args ?? {}))})`,
+		'print("LOOP " + (_pi_op_out if isinstance(_pi_op_out, str) else _pi_op_json.dumps(_pi_op_out, ensure_ascii=False)))',
+	].join("\n");
+}
+
+async function executeModule(gateway, address, subOp, args, timeoutMs, instanceId) {
+	const raw = await sendRuntimeCode(gateway, moduleDispatchCode(address, subOp, args), timeoutMs, instanceId);
+	const parsed = extractLoopResult(raw);
+	if (!parsed.ok) return { ok: false, code: "addon_result_invalid", stage: "addon", error: parsed.error, raw: raw?.result ?? raw };
+	return { ok: true, value: parsed.value };
+}
+
+function transportFailure(error, op) {
+	const rawMessage = error instanceof Error ? error.message : String(error);
+	const message = redactValue(rawMessage);
+	return {
+		ok: false,
+		op,
+		code: typeof error?.code === "string" ? error.code : "addon_error",
+		stage: error?.stage ?? "transport",
+		error: message,
+		message,
+		retryable: true,
+		...(error?.raw === undefined ? {} : { raw: redactValue(error.raw) }),
+		next_action: "确认 Blender GUI 与 bundled addon 保持连接、会话仍 ready，再重试；不要改用未授权后端。",
+	};
+}
+
+function requireIdentity(caller, op) {
+	const identity = normalizeCaller(caller);
+	if (identity) return { ok: true, identity };
+	return { ok: false, op, code: "caller_identity_required", stage: "session", error: "A caller identity is required for blender_op.", message: "A caller identity is required for blender_op.", next_action: "通过 extension 调用或提供 X-PI-* / X-DSH-* 调用者头。", httpStatus: 400 };
+}
+
+function instanceReady(gateway, instanceId) {
+	if (typeof gateway.listInstances !== "function") return true;
+	const instance = gateway.listInstances().find((row) => String(row.instanceId) === String(instanceId));
+	return !!instance && instance.ready === true;
+}
+
+function selectCallerSession(gateway, identity, body) {
+	const requested = body.sessionId ?? body.session_id;
+	const sessionId = requested === undefined || requested === null || requested === "" ? undefined : String(requested);
+	const instanceId = body.instanceId === undefined || body.instanceId === null || body.instanceId === "" ? undefined : String(body.instanceId);
+	if (sessionId) return { ok: true, session: gateway.sessions.getSession(sessionId) };
+	if (instanceId) return { ok: true, session: gateway.sessions.getSession(`user-gui:${instanceId}`) ?? gateway.sessions.getSession(`virtual-gui:${instanceId}`) };
+	gateway.sessions.prune?.();
+	const candidates = [...gateway.sessions.sessions.values()].filter((session) => (session.owner && ownerMatches(session.owner, identity)) || session.agents.has(callerKey(identity)));
+	const ready = candidates.filter((session) => session.status === "ready" && session.instanceId && instanceReady(gateway, session.instanceId));
+	if (ready.length > 1) return fail("session_ambiguous", "session", "多个就绪 GUI 会话均可由当前调用方写入，无法自动选择", "用 session_id 明确指定目标会话；先 blender_session list 查看会话", { sessions: ready.map((session) => ({ id: session.id, instanceId: session.instanceId })) });
+	if (ready.length === 1) return { ok: true, session: ready[0] };
+	if (candidates.length) return fail("session_not_ready", "session", "调用方的 GUI 会话或其 Blender 实例尚未就绪", "等待会话与实例 ready 后重试；blender_session list 查看状态", { sessions: candidates.map((session) => ({ id: session.id, instanceId: session.instanceId ?? null, status: session.status })) });
+	return { ok: true, session: null };
+}
+
+function resolveReadSession(gateway, identity, body) {
+	const requestedSession = body.sessionId ?? body.session_id;
+	const sessionId = requestedSession === undefined || requestedSession === null ? undefined : String(requestedSession);
+	const instanceId = body.instanceId === undefined || body.instanceId === null || body.instanceId === "" ? undefined : String(body.instanceId);
+	const selected = selectCallerSession(gateway, identity, body);
+	if (!selected.ok) return selected;
+	const gate = gateway.sessions.readGate(identity, { sessionId: selected.session?.id ?? sessionId, instanceId: selected.session ? undefined : instanceId });
+	if (gate) return gate;
+	let session = sessionId ? gateway.sessions.getSession(sessionId) : null;
+	if (!session && instanceId) session = gateway.sessions.getSession(`user-gui:${instanceId}`) ?? gateway.sessions.getSession(`virtual-gui:${instanceId}`);
+	if (!session) session = selected.session;
+	if (!session) return fail("session_unavailable", "session", "no ready GUI session is attached for this caller", "使用 blender_session attach 到就绪的 Blender GUI 会话后重试", { sessionId: sessionId ?? null });
+	if (session.status !== "ready") return fail("session_not_ready", "session", "the selected GUI session is not ready", "等待会话 ready 后重试；blender_session list 查看状态", { sessionId: session.id, status: session.status });
+	if (!session.instanceId || !instanceReady(gateway, session.instanceId)) return fail("session_not_ready", "session", "the GUI instance behind this session is not ready", "确认 Blender GUI 与 bundled addon 已连接后重试", { sessionId: session.id, instanceId: session.instanceId ?? null });
+	return { ok: true, session, instanceId: String(session.instanceId) };
+}
+
+function gatePlan(gateway, identity, body, entry, mode) {
+	if (!mode.needsSession) return { ok: true, session: null, instanceId: undefined };
+	if (mode.sessionRead || mode.readOnly) return resolveReadSession(gateway, identity, body);
+	const requested = body.sessionId ?? body.session_id;
+	const selected = selectCallerSession(gateway, identity, body);
+	if (!selected.ok) return selected;
+	const sessionId = selected.session?.id ?? (requested === undefined || requested === null || requested === "" ? undefined : String(requested));
+	const rawScope = body.write_scope ?? body.write_scopes;
+	const scopes = rawScope === undefined || rawScope === null || rawScope === "" ? "exclusive" : rawScope;
+	if (scopes !== "exclusive") return { ...invalidParams("该操作在 catalog 中声明 write_scope=exclusive，不能自报更窄的 scope", "移除 write_scope 或传 exclusive；按声明的授权范围申请 grant"), stage: "session", httpStatus: 400 };
+	const authorized = gateway.sessions.authorizeWrite(identity, sessionId, scopes, {});
+	if (!authorized.ok) return authorized;
+	const session = gateway.sessions.getSession(authorized.sessionId);
+	if (!session) return fail("session_unavailable", "session", "the authorized GUI session no longer exists", "重新 attach 就绪会话", { sessionId: authorized.sessionId });
+	if (session.status !== "ready" || !instanceReady(gateway, session.instanceId)) return fail("session_not_ready", "session", "the authorized GUI session is not ready", "等待 GUI 会话 ready 后重试", { sessionId: session.id, instanceId: session.instanceId ?? null });
+	return { ok: true, session, instanceId: String(session.instanceId), authorization: authorized };
+}
+
+function finishGatewayResult(op, outcome) {
+	if (!outcome.ok) {
+		const error = redactValue(String(outcome.error || "addon dispatch failed"));
+		return { ok: false, op, code: outcome.code || "addon_error", stage: outcome.stage || "addon", error, message: error, ...(outcome.raw === undefined ? {} : { raw: redactValue(outcome.raw) }) };
+	}
+	return { ok: true, op, result: outcome.value };
+}
+
+export async function planAction(gateway, caller, rawBody = {}) {
+	const identityCheck = requireIdentity(caller, "plan");
+	if (!identityCheck.ok) return identityCheck;
+	const identity = identityCheck.identity;
+	const body = plain(rawBody) ? rawBody : {};
+	const op = String(body.op ?? "").trim() || "status";
+	const entry = getOp(op);
+	if (!entry && !OP_PLAN_META_OPS.includes(op)) {
+		const suggestion = planOpSuggestion(op);
+		return { ok: false, op, code: "invalid_params", stage: "params", error: `unknown plan op: ${op}`, message: `unknown plan op: ${op}`, next_action: "先调用 blender_op action=plan op=catalog args={full:true} 查 239 个可用算子；按 did_you_mean 修正拼写。", ...(suggestion ? { did_you_mean: suggestion } : {}) };
+	}
+	const parsedArgs = buildOptArgs(body.args);
+	if (!parsedArgs.ok) return { ok: false, op, ...invalidParams(parsedArgs.error) };
+	const args = parsedArgs.value;
+	if (op === "catalog") return { ok: true, op, result: catalogPayload(args) };
+	if (op === "catalog_help") return { ok: true, op, result: catalogHelpPayload() };
+	if (op === "help_all") return { ok: true, op, result: { ok: true, op, text: helpAllText() } };
+	const dryRun = body.dry_run === true || args.dry_run === true;
+	const mode = planGateMode(op, dryRun);
+	const gate = gatePlan(gateway, identity, body, entry, mode);
+	if (!gate.ok) return { ...gate, op };
+	if (dryRun) {
+		return {
+			ok: true,
+			op,
+			result: {
+				ok: true,
+				op,
+				dry_run: true,
+				summary: `dry-run: ${op} 仅本地检查参数，不解析会话、不申请写授权、未向 Blender 发送请求`,
+				gate: { readOnly: mode.readOnly, sessionRead: mode.sessionRead, needsSession: mode.needsSession, sessionId: gate.instanceId ? gate.session?.id ?? null : null, authorization: null },
+				route: { kind: entry.route.kind, address: entry.route.address ?? null, subOp: entry.route.subOp ?? null, timeoutMs: entry.route.timeoutMs ?? null },
+			},
+		};
+	}
+	if (entry.route.kind === "host-local") {
+		const code = entry.route.handler === "vision" ? "vision_unavailable" : "host_local_unavailable";
+		return {
+			ok: false,
+			op,
+			stage: entry.route.handler,
+			code,
+			error: `${op} requires the ${entry.route.handler} host-local dispatcher`,
+			message: `${op} 由 Gateway 本地 ${entry.route.handler} 处理器承载；当前 pi Gateway 尚未装配该处理器`,
+			next_action: "该算子的交付归属见 assets/blender/op-coverage.json；不要把它误判为成功，也不要发送给 Blender 模块。",
+			retryable: false,
+			evidence: { op, route: entry.route.handler },
+		};
+	}
+	if (entry.route.kind === "host-orchestration") {
+		return {
+			ok: false,
+			op,
+			stage: "orchestration",
+			code: "orchestration_unavailable",
+			error: `${op} host orchestration is not installed`,
+			message: `${op} 需要 Gateway 多步编排（loop + addon），当前未装配`,
+			next_action: "该算子仍处于 pending 交付范围，见 assets/blender/op-coverage.json。",
+			retryable: false,
+		};
+	}
+	if (entry.route.kind !== "dispatch") {
+		return {
+			ok: false,
+			op,
+			stage: entry.route.kind,
+			code: "route_unimplemented",
+			error: `route kind ${entry.route.kind} is not implemented for ${op}`,
+			message: `${op} 的 ${entry.route.kind} 专用路由尚未实现`,
+			next_action: "检查 assets/blender/op-coverage.json 的 owner_ticket 与 reference route；不要当作成功回执。",
+			retryable: false,
+		};
+	}
+	try {
+		const outcome = await executeModule(gateway, entry.route.address, entry.route.subOp, args, entry.route.timeoutMs || PLAN_TIMEOUT_MS, gate.instanceId);
+		if (!outcome.ok) return finishGatewayResult(op, outcome);
+		const value = outcome.value;
+		if (value && typeof value === "object" && Array.isArray(value.ops) && value.error === "unknown fix op") {
+			const suggestion = planOpSuggestion(op);
+			if (suggestion) value.did_you_mean = suggestion;
+		}
+		return { ok: true, op, result: redactValue(value) };
+	} catch (error) {
+		return transportFailure(error, op);
+	}
+}
+
+function gatedLoop(gateway, caller, body) {
+	const op = String(body.op ?? "").trim() || "status";
+	if (!["start", "status", "stop", "board", "export", "bench", "help"].includes(op)) return { ok: false, op, ...invalidParams(`未知 loop op ${op}`, "action=loop 可用：start | status | stop | board | export | help | bench") };
+	const target = String(body.target ?? "gui");
+	if (target !== "gui" && target !== "session") return { ok: false, op, ...invalidParams("loop target 只能是 gui 或 session", "target=gui 走 GUI 内环；target=session 需要持久无头 worker 支持") };
+	if (target === "session") return { ok: false, op, code: "worker_unavailable", stage: "worker", error: "loop target=session 需要 Gateway 持久无头 worker；当前 pi Gateway 未装配该通道", message: "loop target=session 需要 Gateway 持久无头 worker；当前 pi Gateway 未装配该通道", next_action: "改用 target=gui（需就绪 GUI 会话）；无头 worker 的交付见 coverage manifest", retryable: false };
+	const readOnly = ["status", "board", "help"].includes(op);
+	const gate = readOnly ? resolveReadSession(gateway, caller, body) : gatePlan(gateway, caller, body, null, { readOnly: false, sessionRead: false, needsSession: true });
+	if (!gate.ok) return { ...gate, op };
+	return buildLoopInvocation(gateway, op, body, gate);
+}
+
+function loopCode(op, body) {
+	const preload = "import json as _pi_op_json";
+	if (op === "start") return `${preload}\n_pi_op_out = K.api("kernel.runner")["start"](_pi_op_json.loads(${pyString(JSON.stringify(body.spec ?? {}))}))`;
+	if (op === "status") return `${preload}\n_pi_op_out = K.api("kernel.runner")["status"](${Number(body.history) || 8}, ${Number(body.board) || 0})`;
+	if (op === "stop") return `${preload}\n_pi_op_out = K.api("kernel.runner")["stop"]()`;
+	if (op === "bench") return `${preload}\n_pi_op_out = K.api("kernel.runner")["bench"](${Number(body.iterations) || 5000})`;
+	if (op === "board") return `${preload}\n_pi_op_out = K.api("kernel.runner")["board"](${Number(body.limit) || 10}, ${body.groups === false ? "False" : "True"})`;
+	if (op === "export") return `${preload}\n_pi_op_out = K.api("kernel.runner")["export"](${body.path ? pyString(body.path) : "None"}, ${Number(body.top) || 1}, ${body.include_variants ? "True" : "False"}, ${pyString(body.note ?? "")})`;
+	return `${preload}\n_pi_op_out = K.api("kernel.runner")["help"]()`;
+}
+
+async function buildLoopInvocation(gateway, op, body, gate) {
+	try {
+		const code = `${loopCode(op, body)}\nprint("LOOP " + (_pi_op_out if isinstance(_pi_op_out, str) else _pi_op_json.dumps(_pi_op_out, ensure_ascii=False)))`;
+		const raw = await sendRuntimeCode(gateway, code, LOOP_TIMEOUT_MS, gate.instanceId);
+		const parsed = extractLoopResult(raw);
+		if (!parsed.ok) return finishGatewayResult(op, { ok: false, code: "addon_result_invalid", stage: "addon", error: parsed.error, raw: raw?.result ?? raw });
+		return { ok: true, op, result: redactValue(parsed.value) };
+	} catch (error) {
+		return transportFailure(error, op);
+	}
+}
+
+export async function loopAction(gateway, caller, rawBody = {}) {
+	const identity = normalizeCaller(caller);
+	if (!identity) return requireIdentity(caller, "loop");
+	const body = plain(rawBody) ? rawBody : {};
+	return gatedLoop(gateway, identity, body);
+}
+
+export async function optAction(gateway, caller, rawBody = {}) {
+	const identityCheck = requireIdentity(caller, "opt");
+	if (!identityCheck.ok) return identityCheck;
+	const body = plain(rawBody) ? rawBody : {};
+	const rawOp = String(body.op ?? "").trim() || "opt_analyze";
+	if (!OPT_OPS.has(rawOp)) return { ok: false, op: rawOp, ...invalidParams(`未知 opt op ${rawOp}`, "action=opt 可用：analyze | join | help") };
+	const op = rawOp === "analyze" ? "opt_analyze" : rawOp === "join" ? "opt_join" : rawOp;
+	if (op === "help") return { ok: true, op: "help", result: "OPT help：analyze 分析对象精简候选；join 合并精简后的对象；help 显示本帮助。" };
+	const args = buildOptArgs(body.args);
+	if (!args.ok) return { ok: false, op: rawOp, ...invalidParams(args.error) };
+	const readOnly = op === "opt_analyze";
+	const gate = readOnly ? resolveReadSession(gateway, identityCheck.identity, body) : gatePlan(gateway, identityCheck.identity, body, null, { readOnly: false, sessionRead: false, needsSession: true });
+	if (!gate.ok) return { ...gate, op: rawOp };
+	try {
+		const outcome = await executeModule(gateway, "render.perf", op, args.value, PLAN_TIMEOUT_MS, gate.instanceId);
+		if (!outcome.ok) return { ...finishGatewayResult(rawOp, outcome) };
+		return { ok: true, op: rawOp, result: redactValue(outcome.value) };
+	} catch (error) {
+		return transportFailure(error, rawOp);
+	}
+}
+
+export async function presetAction(gateway, caller, rawBody = {}) {
+	const identityCheck = requireIdentity(caller, "preset");
+	if (!identityCheck.ok) return identityCheck;
+	const body = plain(rawBody) ? rawBody : {};
+	const op = String(body.op ?? "").trim() || "list";
+	if (!["list", "get", "apply", "save", "delete", "export", "import", "help"].includes(op)) return { ok: false, op, ...invalidParams(`未知 preset op ${op}`, "action=preset 可用：list | get | apply | save | delete | export | import | help") };
+	if (op === "help") return { ok: true, op, result: { ok: true, help: "preset list/get/apply/save/delete/export/import/help" } };
+	if (body.args !== undefined && body.args !== null && !plain(body.args)) return { ok: false, op, ...invalidParams("preset args 必须是 JSON 对象") };
+	const built = buildPresetArgs(plain(body.args) ? body.args : {});
+	if (!built.ok) return { ok: false, op, ...invalidParams(built.error, "data 传 JSON 对象或对象字符串，例如 data={\"k\":1}") };
+	const readOnly = ["list", "get"].includes(op);
+	const gate = readOnly ? resolveReadSession(gateway, identityCheck.identity, body) : gatePlan(gateway, identityCheck.identity, body, null, { readOnly: false, sessionRead: false, needsSession: true });
+	if (!gate.ok) return { ...gate, op };
+	try {
+		const outcome = await executeModule(gateway, "workflow.presets", op, built.args, PRESET_TIMEOUT_MS, gate.instanceId);
+		if (!outcome.ok) return { ...finishGatewayResult(op, outcome) };
+		const value = redactValue(outcome.value);
+		if (value && typeof value === "object" && value.ok === false) return { ok: false, op, code: "preset_failed", stage: "preset", error: redactValue(String(value.error || "preset action failed")), message: redactValue(String(value.message || value.error || "preset action failed")), result: value };
+		return { ok: true, op, result: value };
+	} catch (error) {
+		return transportFailure(error, op);
+	}
+}
+
+export function opHttpStatus(result) {
+	if (result?.httpStatus) return result.httpStatus;
+	if (result?.ok === true) return 200;
+	if (result?.code === "invalid_params" || result?.code === "caller_identity_required") return 400;
+	if (result?.code === "session_not_found") return 404;
+	if (["session_ambiguous", "session_in_use", "session_not_ready"].includes(result?.code)) return 409;
+	if (["vision_unavailable", "host_local_unavailable", "orchestration_unavailable", "worker_unavailable", "session_unavailable"].includes(result?.code)) return 503;
+	if (result?.code === "route_unimplemented") return 501;
+	if (["addon_timeout", "addon_unreachable", "addon_send_failed", "addon_result_invalid", "gateway_unreachable"].includes(result?.code)) return 503;
+	if (result?.stage === "transport" || result?.stage === "addon") return 502;
+	return statusForResult(result);
+}
