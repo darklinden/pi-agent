@@ -81,9 +81,12 @@ assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, W
 assets/blender/session.mjs  session ownership, scope grants, pause/presence and write gate
 assets/blender/txn.mjs      transaction ledger, write-scope gate and audit
 assets/blender/session-tool.mjs  model-facing blender_session tool and text presenter
+assets/blender/inspect.mjs  read-only command catalog, gate flags and output shaping
+assets/blender/inspect-tool.mjs  model-facing blender_inspect tool and session selection
+assets/blender/skills/blender-modeling/  bundled MIT modeling skill (SKILL.md, LICENSE, NOTICE.md, references)
 assets/blender/addon/dsh_blender_bridge.zip  unchanged GPL addon 2.1.1 (protocol 13) with LICENSE/NOTICE
 assets/blender/python/dsh_blender_runtime/   unchanged Python runtime bundled for addon settings
-assets/blender/manifest.json  SHA-256/byte manifest for the bundled addon, licenses and runtime tree
+assets/blender/manifest.json  SHA-256 manifest for bundled addon/runtime/skill (byte counts for archives, standalone components and skill files)
 assets/blender/NOTICE.md      pi host BSD attribution and third-party notices
 assets/reviewed-baseline.mjs   report-only drift check against the tracked security-reviewed baseline
 assets/external-tools-baseline.json  pinned checksums for photocraft-cli and magpie
@@ -96,7 +99,7 @@ test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and laun
 test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
 test/native-mcp-fronts.test.mjs  Unity/Photocraft MCP rows, front ends and validation tests
 test/sillytavern-preset-store.test.mjs  synthetic SillyTavern preset normalization, persistence, preview, export and deletion tests
-test/blender-*.test.mjs  Blender asset provenance, config/config precedence, Gateway protocol, session/txn, extension commands, front and real pi smoke
+test/blender-*.test.mjs  Blender asset/skill provenance, config, Gateway protocol/inspect, session/txn, jobs, extension commands, front and real pi smoke/skill discovery
 test/sillytavern-extension.test.mjs  pi hooks, provider payload overrides, slash lifecycle and TUI editor tests
 test/sillytavern-bootstrap.test.mjs  default import, hash/source marker, adoption, force, off and warning fixtures
 test/sillytavern-front.test.mjs  front argv, isolated mount, .env, fail-loud and other-home isolation tests
@@ -208,7 +211,9 @@ The `pi-sillytavern` home also receives `30-pi-sillytavern.ts` → `assets/pi-si
 That capability is selected by the fixed home name, never by another home's files.
 
 The `pi-blender` home also receives `30-pi-blender.ts` → `assets/pi-blender.ts`, together
-with the vendored Blender assets it imports. It is selected only by that home name.
+with the vendored Blender assets it imports, and the managed skill link
+`skills/blender-modeling` → `assets/blender/skills/blender-modeling`. Both are selected
+only by that home name; other homes receive neither the capability nor this skill.
 
 Home-owned capability links already present as `30-…` through `99-…` `.ts` symlinks to a
 regular file under this repository's `assets/` or `third-party/` are mounted after the
@@ -433,10 +438,11 @@ Keepalive uses RFC6455 PING/PONG control frames rather than JSON messages, so th
 unchanged addon's transport handles it directly. Absent Blender is reported as a degraded diagnostic warning; it
 does not prevent the host from starting, and no Blender executable is required by the
 front end. This slice provides the Gateway, lifecycle, discovery and diagnostics. The
-`blender_session`, `blender_py`, `blender_see` and `blender_run` model tools provide
-session ownership/transactions, the persistent Python kernel, GUI observation and
-render/headless jobs. The remaining Blender inspect/op tools and vision operations are
-later tickets and are not registered by this extension.
+`blender_session`, `blender_py`, `blender_see`, `blender_run` and `blender_inspect`
+model tools provide session ownership/transactions, the persistent Python kernel, GUI
+observation, render/headless jobs and read-only addon inspection. The remaining
+Blender op tools and vision operations are later tickets and are not registered by this
+extension.
 
 `blender_session` (registered by the same extension) exposes the reference session
 lifecycle: `list`, `status`, `doctor`, `attach`/`claim`, `detach`, `release`, `grant`,
@@ -560,9 +566,39 @@ queue. `tune` uses the bundled runtime's `render.perf` dispatcher. Parameter
 preloading, render passes, render cache, screenshot/expect modes and later modeling ops
 are not implemented; the tool rejects those inputs rather than silently ignoring them.
 
+`blender_inspect` exposes the reference read-only inspection slice. Default/omitted
+`command` is `help`; it asks Gateway `GET /commands` for the addon flag gates, registry
+argument/pause-safe/network metadata and five integration probes, then lists only
+enabled read-only rows (`name(args)`, flags, description) and disabled gated rows
+separately. `command=<name> args={...}` accepts an object or JSON string and executes
+only a listed read row through the attached ready GUI session; `session_id` selects
+among multiple ready sessions and missing, non-ready or ambiguous selections fail
+structurally. The bundled catalog has 25 registered commands: 21 read (seven behind
+integration gates) and four internal transport commands. Internal commands
+(`execute_code`, `get_viewport_screenshot`, `send_*`) are neither listed nor executable.
+Known removed writes/internal commands return `wrong_tool` with the reference
+migration table (`blender_py`, `blender_see`, `blender_session`, or `none`); guidance
+that names later `blender_op` remains migration text because that tool is not yet
+registered. Unknown names return `unknown_command` plus `did_you_mean`; disabled reads
+return `command_disabled`. Output is `INSPECT <name> ok · <ms>ms · <chars> chars` plus
+the result (strings raw, other values JSON), clipped to 3000 characters. Gateway
+`POST /cmd` independently refuses write/internal/unknown names before addon traffic,
+requires loopback/caller identity and a caller-owned ready session, preserves addon
+timeout/error failures, and `/commands`/`/cmd` add no DSH runtime dependency.
+
+The bundled `blender-modeling` skill is a byte-for-byte copy of the reference MIT
+`skills/blender-modeling` content (`SKILL.md`, `LICENSE`, `NOTICE.md` and five
+`references/*.md` files) with its upstream attribution in its own `NOTICE.md` and in
+`assets/blender/NOTICE.md`. The DSH-only standalone installer and packaging README are
+not bundled. The fixed-home launcher requires its files and `home-extensions.mjs`
+reconciles a single managed symlink only for the `pi-blender` home; repeated runs are
+unchanged, dry runs write nothing, and conflicting user files/directories are moved to
+private backups before replacement. No other home receives a skill directory or link,
+and no launcher or skill state is stored under a DSH home path.
+
 The Gateway also serves `POST /view` with normalized `X-DSH-View` metadata (URL-encoded
 JSON, optional `asJson`), caller-authenticated `POST /job` and `POST /perf`, and
-loopback-only read-only `GET /host/jobs` and `GET /host/state` snapshots. None of the
+loopback-only read-only `GET /commands`, `GET /host/jobs` and `GET /host/state` snapshots. None of the
 GET routes starts Blender or a headless worker. `/host/jobs` reads only this home's
 existing `queue/queue.json` if present and never creates or rewrites it; running entries
 sort first, then duration. The job manager itself writes the queue snapshot only when
@@ -627,9 +663,13 @@ read-only reference `third-party/dsh-blender-plugin` at commit
 `b56b892bdcc28e8e8798a30e985b9ecf8329ba6d` (package `3.1.0-alpha.2`, addon `2.1.1`,
 protocol `13`). The addon remains GPL-3.0-or-later with its own `LICENSE` and `NOTICE`;
 the pi-owned host adaptation retains the reference BSD attribution, recorded in
-`assets/blender/NOTICE.md`, and the runtime's upstream notices are retained. The asset
-manifest records SHA-256 digests and byte counts for the archive, runtime files,
-licenses and notices. There is no alternate bridge or MCP server.
+`assets/blender/NOTICE.md`, and the runtime's upstream notices are retained. The
+reference MIT `blender-modeling` skill files are also copied unchanged under
+`assets/blender/skills/blender-modeling/`, retaining their own MIT `LICENSE` and
+upstream/modification `NOTICE.md`. The asset
+manifest records SHA-256 digests for the runtime and every bundled skill file, byte
+counts for the archive and individual skill files, and SHA-256/byte records for
+standalone license and notice components. There is no alternate bridge or MCP server.
 
 ## Copied reference CLI tools
 
@@ -723,7 +763,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-front.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule
@@ -807,7 +847,14 @@ normalized `/view` headers and read-only `/blender jobs`/`presence` output; and 
 durable queue/model/store lifecycle, real POSIX tree cancellation, fake-worker headless
 and GUI-render integration through a real loopback Gateway, busy-session retention after
 render cancellation, bounded artifacts, retryable cancel failures and staging ownership.
-Real Blender 4.5.4 headless smoke was also run on this macOS host. The
+The inspect suite adds fake-Gateway allowlist/refusal/session/output checks and real
+loopback Gateway `/commands` and `/cmd` checks over a scripted WebSocket addon;
+skill-mount fixtures verify exclusive `pi-blender` links, idempotence, conflicts and
+backups, dry-run and missing-file fail-closed behavior. Skill-discovery runs real
+`pi --mode rpc` `get_commands` against isolated homes and confirms only `pi-blender`
+discovers `skill:blender-modeling`. Real
+Blender 4.5.4 headless smoke was also run on this macOS host; real GUI Blender
+reverse-connect and the other platforms were not exercised by this slice. The
 real-pi smoke skips cleanly when `pi` is unavailable.
 
 ## Updating the rule engine

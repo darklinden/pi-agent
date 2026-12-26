@@ -18,6 +18,18 @@ GPL-3.0-or-later component and is not merged into the pi-owned host source.
 Its complete license is in `assets/blender/addon/LICENSE` and its notices are
 in `assets/blender/addon/NOTICE`.
 
+## Bundled modeling skill
+
+`assets/blender/skills/blender-modeling` is the reference bundled
+`blender-modeling` skill from the same pinned revision. It is a separate MIT
+licensed work: its full license is in
+`assets/blender/skills/blender-modeling/LICENSE` and its upstream copyright,
+attribution and modification notice are in
+`assets/blender/skills/blender-modeling/NOTICE.md`. The reference skill's
+DSH-only standalone installer and packaging README are not bundled. The
+launcher mounts this skill only into the `pi-blender` home's skill discovery
+directory.
+
 The addon is a renamed and modified derivative of blender-mcp by
 Siddharth Ahuja, distributed under the MIT License. That upstream copyright and MIT
 notice are retained in the addon notice and in the addon archive itself.

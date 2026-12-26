@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBlenderGateway } from "./gateway.mjs";
 import { resolveBlenderPaths } from "./home.mjs";
+import { createBlenderInspectTool } from "./inspect-tool.mjs";
 import { createBlenderPythonTool } from "./python-tool.mjs";
 import { createBlenderRunTool } from "./run-tool.mjs";
 import { createBlenderSeeTool } from "./see-tool.mjs";
@@ -268,6 +269,12 @@ export function createBlenderExtension(options = {}) {
 			);
 			pi.registerTool(
 				createBlenderSeeTool({
+					ensureHost: (ctx) => startHost(ctx),
+					callerFor: (ctx, gateway) => callerForContext(ctx, gateway),
+				}),
+			);
+			pi.registerTool(
+				createBlenderInspectTool({
 					ensureHost: (ctx) => startHost(ctx),
 					callerFor: (ctx, gateway) => callerForContext(ctx, gateway),
 				}),

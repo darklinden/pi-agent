@@ -48,6 +48,28 @@ function blenderRuntimeDependencies() {
 	return runtime.files.map((file) => `${runtime.path}/${file.path}`);
 }
 
+function blenderSkillDependencies() {
+	const manifest = JSON.parse(readFileSync(join(projectRoot, "assets/blender/manifest.json"), "utf8"));
+	const skill = manifest.components?.find((component) => component.id === "skill-blender-modeling");
+	if (
+		!skill ||
+		skill.path !== "assets/blender/skills/blender-modeling" ||
+		skill.license !== "MIT" ||
+		!Array.isArray(skill.files) ||
+		skill.files.length === 0 ||
+		skill.files.some((file) => typeof file?.path !== "string" || file.path === "" || isAbsolute(file.path) || file.path.split("/").includes(".."))
+	) {
+		throw new Error("assets/blender/manifest.json must list the bundled MIT Blender modeling skill files");
+	}
+	const listed = new Set(skill.files.map((file) => file.path));
+	for (const required of ["SKILL.md", "LICENSE", "NOTICE.md"]) {
+		if (!listed.has(required)) {
+			throw new Error(`assets/blender/manifest.json skill-blender-modeling must include ${required}`);
+		}
+	}
+	return skill.files.map((file) => `${skill.path}/${file.path}`);
+}
+
 const HOME_CAPABILITIES = new Map([
 	["pi-sillytavern", [
 		{
@@ -73,6 +95,8 @@ const HOME_CAPABILITIES = new Map([
 				"assets/blender/config.mjs",
 				"assets/blender/gateway.mjs",
 				"assets/blender/home.mjs",
+				"assets/blender/inspect.mjs",
+				"assets/blender/inspect-tool.mjs",
 				"assets/blender/protocol.mjs",
 				"assets/blender/settings.mjs",
 				"assets/blender/ws.mjs",
@@ -83,9 +107,22 @@ const HOME_CAPABILITIES = new Map([
 				"assets/blender/addon/LICENSE",
 				"assets/blender/addon/NOTICE",
 				...blenderRuntimeDependencies(),
+				...blenderSkillDependencies(),
 			],
 		},
 	]],
+]);
+
+const HOME_SKILLS = new Map([
+	[
+		"pi-blender",
+		[
+			{
+				name: "blender-modeling",
+				source: "assets/blender/skills/blender-modeling",
+			},
+		],
+	],
 ]);
 
 const HOME_SCOPED_CAPABILITY_SOURCES = new Map(
@@ -217,6 +254,21 @@ export function extensionEntries(options = {}) {
 	return entries.sort(compareEntries);
 }
 
+export function skillEntries(options = {}) {
+	const root = resolve(options.root ?? projectRoot);
+	const entries = [];
+	for (const spec of HOME_SKILLS.get(options.homeName) ?? []) {
+		const name = validLinkName(spec.name, "skill name");
+		entries.push({
+			id: `skill:${name}`,
+			name,
+			relativeSource: spec.source,
+			sourcePath: repositoryRelative(root, spec.source, `skill ${name} source`),
+		});
+	}
+	return entries;
+}
+
 function compareEntries(left, right) {
 	const role = ROLE_ORDER[left.role] - ROLE_ORDER[right.role];
 	if (role !== 0) return role;
@@ -259,6 +311,16 @@ function requireDirectory(path, label, errors) {
 		return false;
 	}
 	return true;
+}
+
+function requireSkillAssets(entries, errors) {
+	for (const entry of entries) {
+		const label = `bundled skill ${entry.name}`;
+		if (!requireDirectory(entry.sourcePath, label, errors)) continue;
+		for (const file of ["SKILL.md", "LICENSE", "NOTICE.md"]) {
+			requireRegularFile(join(entry.sourcePath, file), `${label} ${file}`, errors);
+		}
+	}
 }
 
 function collectRuntimeTargets(value, targets) {
@@ -500,8 +562,8 @@ function sameLinkTarget(linkPath, sourcePath) {
 	return normalizedReal(linkPath) === normalizedReal(sourcePath) || linkDestination(linkPath) === resolve(sourcePath);
 }
 
-function backupDestination(backupsRoot, homeName, label, stamp = new Date().toISOString().replace(/[:.]/g, "-")) {
-	const directory = join(backupsRoot, "extensions", homeName);
+function backupDestination(backupsRoot, homeName, label, stamp = new Date().toISOString().replace(/[:.]/g, "-"), kind = "extensions") {
+	const directory = join(backupsRoot, kind, homeName);
 	let candidate = join(directory, `${stamp}-${label}`);
 	let suffix = 1;
 	while (lstatOrNull(candidate) !== null) {
@@ -520,10 +582,10 @@ function moveToBackup(path, destination) {
 	}
 }
 
-function linkAtomically(sourcePath, destination, directory) {
+function linkAtomically(sourcePath, destination, directory, type = "file") {
 	const temporary = join(directory, `.${basename(destination)}.pi-link-${process.pid}-${temporaryCounter}`);
 	temporaryCounter += 1;
-	symlinkSync(sourcePath, temporary, "file");
+	symlinkSync(sourcePath, temporary, type);
 	renameSync(temporary, destination);
 }
 
@@ -565,6 +627,73 @@ function discoveredCapability(root, linkPath, homeName) {
 	};
 }
 
+function reconcileHomeSkills({ agentDir, homeName, entries, dryRun, backupsRoot }) {
+	if (entries.length === 0) return { actions: [], warnings: [] };
+	const skillsDir = join(agentDir, "skills");
+	const actions = [];
+	const warnings = [];
+	const directoryStat = lstatOrNull(skillsDir);
+	let directoryIsReal = directoryStat !== null && directoryStat.isDirectory() && !directoryStat.isSymbolicLink();
+	if (directoryStat !== null && !directoryIsReal) {
+		const backup = backupDestination(backupsRoot, homeName, "skills", undefined, "skills");
+		warnings.push(`${skillsDir} conflicts with the managed skills directory; backed up to ${backup}`);
+		if (!dryRun) {
+			moveToBackup(skillsDir, backup);
+			mkdirSync(skillsDir, { recursive: true, mode: 0o700 });
+		}
+		actions.push({
+			entry: "skills",
+			state: dryRun ? "planned-conflict-backed-up" : "conflict-backed-up",
+			backup,
+		});
+	}
+	const planned = entries.map((entry) => {
+		const linkPath = join(skillsDir, entry.name);
+		const stat = lstatOrNull(linkPath);
+		if (stat === null) return { entry, linkPath, state: "missing" };
+		if (stat.isSymbolicLink() && sameLinkTarget(linkPath, entry.sourcePath)) return { entry, linkPath, state: "unchanged" };
+		return { entry, linkPath, state: "conflict" };
+	});
+	if (!dryRun) {
+		mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+		ensureManagedDirectory(skillsDir);
+	}
+	for (const { entry, linkPath, state } of planned) {
+		if (state === "unchanged") {
+			actions.push({ entry: `skill:${entry.name}`, state: "unchanged", target: entry.sourcePath });
+			continue;
+		}
+		if (dryRun) {
+			actions.push({
+				entry: `skill:${entry.name}`,
+				state: state === "missing" ? "planned-created" : "planned-conflict-backed-up",
+				target: entry.sourcePath,
+			});
+			continue;
+		}
+		if (state === "conflict") {
+			const backup = backupDestination(backupsRoot, homeName, entry.name, undefined, "skills");
+			moveToBackup(linkPath, backup);
+			warnings.push(`${linkPath} conflicts with a managed skill link; backed up to ${backup}`);
+			linkAtomically(entry.sourcePath, linkPath, skillsDir, "dir");
+			actions.push({
+				entry: `skill:${entry.name}`,
+				state: "conflict-backed-up",
+				target: entry.sourcePath,
+				backup,
+			});
+			continue;
+		}
+		linkAtomically(entry.sourcePath, linkPath, skillsDir, "dir");
+		actions.push({
+			entry: `skill:${entry.name}`,
+			state: "created",
+			target: entry.sourcePath,
+		});
+	}
+	return { actions, warnings };
+}
+
 export function reconcileHomeExtensions(options = {}) {
 	const root = resolve(options.root ?? projectRoot);
 	const agentDir = resolve(options.agentDir ?? fail("invalid_home", "an agent directory is required"));
@@ -576,7 +705,16 @@ export function reconcileHomeExtensions(options = {}) {
 		capabilities: options.capabilities,
 		homeName,
 	});
+	const skills = skillEntries({ root, homeName });
 	if (options.skipValidation !== true) {
+		const skillErrors = [];
+		requireSkillAssets(skills, skillErrors);
+		if (skillErrors.length > 0) {
+			fail(
+				"missing_shared_plumbing",
+				`bundled skill assets are incomplete; launch refused:\n  ${skillErrors.join("\n  ")}`,
+			);
+		}
 		validateSharedPlumbing({
 			root,
 			entries,
@@ -586,6 +724,7 @@ export function reconcileHomeExtensions(options = {}) {
 		});
 	}
 	const extensionsDir = join(agentDir, "extensions");
+	const skillsDir = join(agentDir, "skills");
 	const desired = new Map(entries.map((entry) => [entry.linkName, entry]));
 	const actions = [];
 	const warnings = [];
@@ -681,14 +820,26 @@ export function reconcileHomeExtensions(options = {}) {
 			target: entry.sourcePath,
 		});
 	}
+	const skillResult = reconcileHomeSkills({
+		agentDir,
+		homeName,
+		entries: skills,
+		dryRun,
+		backupsRoot,
+	});
+	actions.push(...skillResult.actions);
+	warnings.push(...skillResult.warnings);
 	return {
 		dryRun,
 		home: homeName,
 		agentDir,
 		extensionsDir,
+		skillsDir,
 		extensions: entries
 			.filter((entry) => options.includePermission !== false || entry.role !== "permission")
 			.map((entry) => join(extensionsDir, entry.linkName)),
+		skills: skills.map((entry) => join(skillsDir, entry.name)),
+		skillActions: skillResult.actions,
 		actions,
 		warnings,
 	};
@@ -697,8 +848,8 @@ export function reconcileHomeExtensions(options = {}) {
 const HELP = [
 	"Usage: home-extensions.mjs --root <repo> --agent-dir <home> --home <name> [options]",
 	"",
-	"Reconcile the selected home's managed extension symlinks and report",
-	"the explicit, permission-first extension order for bin/pi-agent.",
+	"Reconcile the selected home's managed extension symlinks and home-scoped",
+	"bundled skills, and report the explicit, permission-first extension order.",
 	"",
 	"Options:",
 	"  --root <dir>       repository root",

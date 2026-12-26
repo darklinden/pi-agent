@@ -810,7 +810,7 @@ test("/blender presence and jobs read this home read-only and the extension regi
 		detectBlender: () => ({ exe: null, from: "not-found" }),
 		port: 0,
 	})(pi);
-	assert.deepEqual([...pi.tools.keys()].sort(), ["blender_py", "blender_run", "blender_see", "blender_session"]);
+	assert.deepEqual([...pi.tools.keys()].sort(), ["blender_inspect", "blender_py", "blender_run", "blender_see", "blender_session"]);
 	assert.equal(pi.tools.get("blender_see").parameters.properties.viewpoint.type, "string");
 	const command = pi.commands.get("blender");
 	assert.deepEqual(command.getArgumentCompletions("").map((item) => item.value), ["status", "doctor", "jobs", "presence", "help"]);

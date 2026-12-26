@@ -6,6 +6,18 @@ import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBlenderConfig } from "./config.mjs";
+import {
+	asRecord,
+	buildCatalogRows,
+	classifyInspectCommand,
+	COMMAND_CATALOG,
+	decodeFlagsOutput,
+	FLAGS_CODE,
+	INTEGRATION_PROBES,
+	INSPECT_TIMEOUT_MS,
+	jsonPayload,
+	textOf,
+} from "./inspect.mjs";
 import { callerKey, fail, normalizeCaller, runSessionAction, SessionRegistry, statusForResult } from "./session.mjs";
 import { dispatchTxnAction, TransactionService } from "./txn.mjs";
 import { createJobExecutor } from "./job-executors.mjs";
@@ -1249,6 +1261,142 @@ export class BlenderGateway {
 		return this.runPythonCall(caller, body, true);
 	}
 
+	async inspectCatalog(options = {}) {
+		const instanceId =
+			options.instanceId === undefined || options.instanceId === null || options.instanceId === ""
+				? undefined
+				: String(options.instanceId);
+		const timeoutValue = (raw, fallback) => {
+			const value = Number(raw);
+			return Number.isFinite(value) && value > 0 ? value : fallback;
+		};
+		let flagsRaw;
+		try {
+			flagsRaw = await this.send("execute_code", { code: FLAGS_CODE }, {
+				timeoutMs: timeoutValue(options.flagsTimeoutMs ?? options.timeoutMs, 2000),
+				instanceId,
+			});
+		} catch (error) {
+			return {
+				ok: false,
+				code: typeof error?.code === "string" ? error.code : "addon_unreachable",
+				error: error instanceof Error ? error.message : String(error),
+			};
+		}
+		const decoded = decodeFlagsOutput(flagsRaw);
+		const infoTimeoutMs = timeoutValue(options.infoTimeoutMs ?? options.timeoutMs, 2000);
+		const integrationTimeoutMs = timeoutValue(options.integrationTimeoutMs ?? options.timeoutMs, 1500);
+		const info = await this.send("get_addon_info", {}, { timeoutMs: infoTimeoutMs, instanceId }).catch(() => null);
+		const commands = buildCatalogRows(decoded.flags, info);
+		const available = commands.filter((row) => row.enabled).map((row) => row.name);
+		const disabled = commands.filter((row) => !row.enabled).map((row) => row.name);
+		const integrations = await Promise.all(
+			INTEGRATION_PROBES.map(async ({ name, key }) => {
+				try {
+					const response = asRecord(await this.send(name, {}, { timeoutMs: integrationTimeoutMs, instanceId }));
+					return [
+						key,
+						{
+							enabled: response.enabled === true,
+							message: String(response.message ?? "").split("\n")[0].slice(0, 160),
+						},
+					];
+				} catch (error) {
+					const message = (error instanceof Error ? error.message : String(error)).slice(0, 120);
+					const timedOut = /timeout|timed out|aborted|abort/i.test(message);
+					return [
+						key,
+						{
+							enabled: false,
+							timeout: timedOut,
+							message: timedOut ? `timeout（${String(integrationTimeoutMs)}ms）：${message}` : message,
+						},
+					];
+				}
+			}),
+		);
+		return {
+			ok: true,
+			scene: decoded.scene,
+			file: decoded.file,
+			total: available.length,
+			available,
+			disabled,
+			gates: decoded.flags,
+			integrations: Object.fromEntries(integrations),
+			commands,
+		};
+	}
+
+	async inspectCommand(caller, body = {}) {
+		const startedAt = Date.now();
+		const request = asRecord(body);
+		const command = textOf(request.name).trim();
+		const defenseRows = Object.entries(COMMAND_CATALOG).map(([name, entry]) => ({
+			name,
+			access: entry.access,
+			gate: entry.gate,
+			enabled: true,
+		}));
+		const classified = classifyInspectCommand(command, defenseRows);
+		if (!classified.ok) return { ...classified, ms: Math.max(0, Date.now() - startedAt) };
+		const identity = normalizeCaller(caller);
+		if (!identity) {
+			return {
+				ok: false,
+				code: "caller_identity_required",
+				message: "INSPECT 需要调用者身份",
+				next_action: "检查调用者的 hostId / sessionId / agentId 身份字段后重试",
+				ms: Math.max(0, Date.now() - startedAt),
+			};
+		}
+		const requestedSession = textOf(request.sessionId).trim() || undefined;
+		const requestedInstance = textOf(request.instanceId).trim() || undefined;
+		const gate = this.sessions.readGate(identity, { sessionId: requestedSession, instanceId: requestedInstance });
+		if (gate) return gate;
+		let session = requestedSession ? this.sessions.getSession(requestedSession) : null;
+		if (!session && requestedInstance) {
+			session =
+				this.sessions.getSession(`user-gui:${requestedInstance}`) ??
+				this.sessions.getSession(`virtual-gui:${requestedInstance}`);
+		}
+		if (!session) session = this.sessions.findForCaller(identity);
+		if (!session || session.status !== "ready") {
+			return {
+				ok: false,
+				code: "session_not_ready",
+				message: "INSPECT 需要已就绪的 GUI 会话",
+				next_action: "先用 blender_session action=list 找到已连接会话，再 action=attach",
+				ms: Math.max(0, Date.now() - startedAt),
+			};
+		}
+		const instanceId = session.instanceId || requestedInstance;
+		if (!instanceId) {
+			return {
+				ok: false,
+				code: "session_unavailable",
+				message: "GUI 会话没有关联的 addon 实例",
+				next_action: "用 blender_session action=doctor 查看 addon 连接",
+				ms: Math.max(0, Date.now() - startedAt),
+			};
+		}
+		const rawTimeout = Number(request.timeoutMs);
+		const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.min(300000, rawTimeout) : INSPECT_TIMEOUT_MS;
+		const params = jsonPayload(request.params);
+		try {
+			const result = await this.send(command, params, { timeoutMs, instanceId });
+			return { ok: true, ms: Math.max(0, Date.now() - startedAt), result };
+		} catch (error) {
+			return {
+				ok: false,
+				code: typeof error?.code === "string" ? error.code : "backend_error",
+				error: error instanceof Error ? error.message : String(error),
+				diagnosis: typeof error?.code === "string" ? error.code : null,
+				ms: Math.max(0, Date.now() - startedAt),
+			};
+		}
+	}
+
 	async captureFrame(options = {}) {
 		const size = clampFrameSize(options.size);
 		const full = options.full === true;
@@ -1614,6 +1762,28 @@ export class BlenderGateway {
 				}
 				const result = await dispatchTxnAction(this.sessions, this.txn, caller, body.value);
 				this.json(response, statusForResult(result), result);
+				return;
+			}
+			if (method === "GET" && pathname === "/commands") {
+				const result = await this.inspectCatalog();
+				this.json(response, result.ok === true ? 200 : 502, result);
+				return;
+			}
+			if (method === "POST" && pathname === "/cmd") {
+				const body = await readJsonBody(request);
+				if (!body.ok) {
+					this.json(response, 400, { ok: false, code: body.error, error: body.error });
+					return;
+				}
+				const result = await this.inspectCommand(callerFromHttp(request), body.value);
+				const failureStatus = ["wrong_tool", "unknown_command"].includes(result.code)
+					? 400
+					: result.code === "caller_identity_required"
+						? 403
+						: ["backend_error", "addon_unreachable", "addon_not_connected", "addon_timeout"].includes(result.code)
+							? 502
+							: statusForResult(result);
+				this.json(response, result.ok === true ? 200 : failureStatus, result);
 				return;
 			}
 			if (method !== "GET") {

@@ -193,6 +193,8 @@ test("the real front mounts the Blender capability into pi-blender and hands off
 		join(home, "extensions/30-pi-blender.ts"),
 	]);
 	assert.equal(realpathSync(join(home, "extensions/30-pi-blender.ts")), realpathSync(join(root, "assets/pi-blender.ts")));
+	assert.equal(realpathSync(join(home, "skills/blender-modeling")), realpathSync(join(root, "assets/blender/skills/blender-modeling")));
+	assert.equal(existsSync(join(root, "pi-home/pi-other/skills/blender-modeling")), false);
 	assert.equal(existsSync(join(root, "pi-home/pi-other")), false);
 	assert.equal(existsSync(join(home, "blender")), false, "the thin front leaves host state creation to the extension");
 	assert.equal(existsSync(join(root, "operator-home/.dsh")), false);
@@ -201,6 +203,10 @@ test("the real front mounts the Blender capability into pi-blender and hands off
 test("pi-blender refuses to boot before writing when a defining asset or runtime dependency is missing", { skip: !hasZsh }, () => {
 	for (const [label, options, pattern, prefix] of [
 		["missing-module", { missingAsset: "assets/blender/ws.mjs" }, /ws\.mjs/, /^pi-blender: missing defining/m],
+		["missing-inspect-module", { missingAsset: "assets/blender/inspect.mjs" }, /inspect\.mjs/, /^pi-blender: missing defining/m],
+		["missing-skill-instructions", { missingAsset: "assets/blender/skills/blender-modeling/SKILL.md" }, /blender-modeling\/SKILL\.md/, /^pi-blender: missing defining/m],
+		["missing-skill-reference", { missingAsset: "assets/blender/skills/blender-modeling/references/曲面算法.md" }, /references\/曲面算法\.md/, /^pi-blender: missing defining/m],
+		["missing-skill-license", { missingAsset: "assets/blender/skills/blender-modeling/LICENSE" }, /blender-modeling\/LICENSE/, /^pi-blender: missing defining/m],
 		["missing-addon", { missingAsset: "assets/blender/addon/dsh_blender_bridge.zip" }, /dsh_blender_bridge\.zip/, /^pi-blender: missing defining/m],
 		["missing-runtime-marker", { missingAsset: "assets/blender/python/dsh_blender_runtime/__init__.py" }, /dsh_blender_runtime\/__init__\.py/, /^pi-blender: missing defining/m],
 		["missing-runtime-file", { missingAsset: "assets/blender/python/dsh_blender_runtime/_migration.py" }, /dsh_blender_runtime\/_migration\.py/, /^pi-blender: shared plumbing or pi-blender dependencies are missing/m],

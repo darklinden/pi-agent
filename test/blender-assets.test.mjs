@@ -34,7 +34,7 @@ test("bundled Blender assets carry an unchanged addon archive, runtime tree and 
 	assert.equal(manifest.source.revision, "b56b892bdcc28e8e8798a30e985b9ecf8329ba6d");
 	assert.equal(manifest.source.version, "3.1.0-alpha.2");
 	const byId = new Map(manifest.components.map((component) => [component.id, component]));
-	assert.deepEqual([...byId.keys()], ["addon", "addon-license", "addon-notice", "host-license", "host-notice", "runtime-python"]);
+	assert.deepEqual([...byId.keys()], ["addon", "addon-license", "addon-notice", "host-license", "host-notice", "runtime-python", "skill-blender-modeling"]);
 	const addon = byId.get("addon");
 	assert.equal(addon.version, "2.1.1");
 	assert.equal(addon.protocol, 13);
@@ -68,7 +68,10 @@ test("bundled Blender assets carry an unchanged addon archive, runtime tree and 
 	assert.match(noticeText, /GPL-3\.0-or-later/);
 	assert.match(noticeText, /blender-mcp/);
 	assert.match(noticeText, /Siddharth Ahuja/);
+	assert.match(noticeText, /blender-modeling/);
+	assert.match(noticeText, /MIT/);
 	assert.equal(notice.sha256, sha256(Buffer.from(noticeText)));
+	assert.equal(notice.bytes, Buffer.byteLength(noticeText));
 	const runtime = byId.get("runtime-python");
 	assert.equal(runtime.license, "BSD-3-Clause");
 	assert.equal(runtime.source, "blender/python/dsh_blender_runtime");
@@ -82,8 +85,40 @@ test("bundled Blender assets carry an unchanged addon archive, runtime tree and 
 		const expected = readFileSync(join(referenceRoot, runtime.source, relativePath));
 		const actual = readFileSync(join(projectRoot, runtime.path, relativePath));
 		assert.deepEqual(actual, expected, `${relativePath} differs from the pinned reference`);
-		assert.deepEqual(runtime.files[index], { path: relativePath, sha256: sha256(expected) });
+	assert.deepEqual(runtime.files[index], { path: relativePath, sha256: sha256(expected) });
 	}
+	const skill = byId.get("skill-blender-modeling");
+	assert.equal(skill.license, "MIT");
+	assert.equal(skill.source, "skills/blender-modeling");
+	assert.equal(skill.path, "assets/blender/skills/blender-modeling");
+	const bundledSkillFiles = walkFiles(join(projectRoot, skill.path));
+	assert.deepEqual(bundledSkillFiles, [
+		"LICENSE",
+		"NOTICE.md",
+		"SKILL.md",
+		"references/modeling-overview.md",
+		"references/multiview-calibration.md",
+		"references/参考图通用还原SOP.md",
+		"references/曲面算法.md",
+		"references/验收清单.md",
+	]);
+	assert.equal(skill.files.length, bundledSkillFiles.length);
+	for (let index = 0; index < bundledSkillFiles.length; index += 1) {
+		const relativePath = bundledSkillFiles[index];
+		const expected = readFileSync(join(referenceRoot, skill.source, relativePath));
+		const actual = readFileSync(join(projectRoot, skill.path, relativePath));
+		assert.deepEqual(actual, expected, `skill ${relativePath} differs from the pinned reference`);
+		assert.deepEqual(skill.files[index], { path: relativePath, sha256: sha256(expected), bytes: expected.length });
+		assert.doesNotMatch(actual.toString("utf8"), /(?:~\/|\/)\.dsh(?:\/|\b)/, `skill ${relativePath} must not carry a DSH state path`);
+	}
+	assert.equal(existsSync(join(projectRoot, skill.path, "README.md")), false);
+	assert.equal(existsSync(join(projectRoot, skill.path, "install.sh")), false);
+	const skillText = readFileSync(join(projectRoot, skill.path, "SKILL.md"), "utf8");
+	assert.match(skillText, /^---\nname: blender-modeling\n/);
+	assert.match(skillText, /^license: MIT（融合自 RobLe3\/cc-blender-skill 与 arjun988\/blender-skills，见 NOTICE\.md）$/m);
+	assert.match(readFileSync(join(projectRoot, skill.path, "LICENSE"), "utf8"), /^MIT License\n/);
+	assert.match(readFileSync(join(projectRoot, skill.path, "NOTICE.md"), "utf8"), /RobLe3\/cc-blender-skill/);
+	assert.match(readFileSync(join(projectRoot, skill.path, "NOTICE.md"), "utf8"), /arjun988\/blender-skills/);
 	assert.equal(statSync(join(assetRoot, "python/dsh_blender_runtime/__init__.py")).isFile(), true);
 	const protocolSource = readFileSync(join(referenceRoot, "runtime/transport/gateway-schema.generated.ts"), "utf8");
 	assert.match(protocolSource, /export const ADDON_PROTOCOL_VERSION = 13/);
@@ -97,5 +132,5 @@ test("the Blender host keeps one bundled addon and has no alternate bridge or le
 	const pythonFiles = walkFiles(join(assetRoot, "python"));
 	assert.ok(pythonFiles.every((file) => file.startsWith("dsh_blender_runtime/")));
 	const topLevel = readdirSync(assetRoot).sort();
-	assert.deepEqual(topLevel, ["LICENSE", "NOTICE.md", "addon", "config.mjs", "extension.mjs", "gateway.mjs", "home.mjs", "job-args.mjs", "job-executors.mjs", "job-model.mjs", "job-queue.mjs", "job-store.mjs", "manifest.json", "process-supervisor.mjs", "protocol.mjs", "python", "python-kernel.mjs", "python-tool.mjs", "run-tool.mjs", "see-tool.mjs", "session-tool.mjs", "session.mjs", "settings.mjs", "txn.mjs", "ws.mjs"]);
+	assert.deepEqual(topLevel, ["LICENSE", "NOTICE.md", "addon", "config.mjs", "extension.mjs", "gateway.mjs", "home.mjs", "inspect-tool.mjs", "inspect.mjs", "job-args.mjs", "job-executors.mjs", "job-model.mjs", "job-queue.mjs", "job-store.mjs", "manifest.json", "process-supervisor.mjs", "protocol.mjs", "python", "python-kernel.mjs", "python-tool.mjs", "run-tool.mjs", "see-tool.mjs", "session-tool.mjs", "session.mjs", "settings.mjs", "skills", "txn.mjs", "ws.mjs"]);
 });

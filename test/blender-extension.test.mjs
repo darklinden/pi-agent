@@ -86,8 +86,13 @@ test("extension factory is scoped to pi-blender and requires its agent dir", () 
 	assert.equal(pi.tools.has("blender_session"), true);
 	assert.equal(pi.tools.has("blender_py"), true);
 	assert.equal(pi.tools.has("blender_see"), true);
+	assert.equal(pi.tools.has("blender_run"), true);
+	assert.equal(pi.tools.has("blender_inspect"), true);
 	assert.equal(pi.tools.get("blender_py").parameters.properties.code.type, "string");
 	assert.equal(pi.tools.get("blender_see").parameters.properties.viewpoint.type, "string");
+	assert.equal(pi.tools.get("blender_inspect").parameters.properties.command.type, "string");
+	assert.equal(pi.tools.get("blender_inspect").parameters.additionalProperties, false);
+	assert.deepEqual(pi.tools.get("blender_inspect").parameters.properties.args.oneOf, [{ type: "object" }, { type: "string" }]);
 	const command = pi.commands.get("blender");
 	assert.match(command.description, /status/);
 	assert.match(command.description, /doctor/);

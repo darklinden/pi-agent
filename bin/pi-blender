@@ -20,6 +20,8 @@ for required in \
     assets/blender/config.mjs \
     assets/blender/gateway.mjs \
     assets/blender/home.mjs \
+    assets/blender/inspect.mjs \
+    assets/blender/inspect-tool.mjs \
     assets/blender/protocol.mjs \
     assets/blender/settings.mjs \
     assets/blender/ws.mjs \
@@ -30,6 +32,14 @@ for required in \
     assets/blender/addon/LICENSE \
     assets/blender/addon/NOTICE \
     assets/blender/python/dsh_blender_runtime/__init__.py \
+    assets/blender/skills/blender-modeling/SKILL.md \
+    assets/blender/skills/blender-modeling/LICENSE \
+    assets/blender/skills/blender-modeling/NOTICE.md \
+    assets/blender/skills/blender-modeling/references/曲面算法.md \
+    assets/blender/skills/blender-modeling/references/验收清单.md \
+    assets/blender/skills/blender-modeling/references/modeling-overview.md \
+    assets/blender/skills/blender-modeling/references/multiview-calibration.md \
+    assets/blender/skills/blender-modeling/references/参考图通用还原SOP.md \
     assets/home-extensions.mjs \
     assets/prepare-home.mjs \
     bin/pi-agent
