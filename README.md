@@ -59,6 +59,7 @@ bin/pi-upgrade        explicit preparation/update entry (submodules, dependencie
 bin/pi-unity          thin front end fixing the pi-unity home; native unityMCP HTTP row
 bin/pi-photocraft     thin front end fixing the pi-photocraft home; native photocraft stdio row
 bin/pi-sillytavern    thin front end fixing the pi-sillytavern home; preset bootstrap then pi
+bin/pi-jailbreak      thin front end fixing the pi-jailbreak home; inert until explicit /purge on
 bin/pi-blender        thin front end fixing the pi-blender home; pi boots the loopback Blender host
 bin/trash             copied reference OS-trash helper
 bin/ai-bridge-with-log, ai-speed-test, ai-write, ccc, comment-remover, commit,
@@ -76,6 +77,12 @@ assets/sillytavern-extension.mjs  pi hooks, provider overrides and the /sillytav
 assets/sillytavern-commands.mjs   slash command controller and interactive pi TUI menus/editors
 assets/sillytavern-bootstrap.mjs  launcher import, SHA-256/source marker and adoption rules
 assets/sillytavern/preset.json    reference default SillyTavern AI preset, copied byte-for-byte
+assets/pi-jailbreak.ts  thin pi extension entry mounted only in the pi-jailbreak home
+assets/purge-extension.mjs  pi hooks for opt-in prompt injection, bounded refusal retry and state warnings
+assets/purge-policy.mjs  default injection prompt, tail boost, refusal patterns and retry frames
+assets/purge-store.mjs  private home-local tuning, prompt and JSONL audit store
+assets/purge-commands.mjs  /purge command controller, status formatter and TUI prompt editor bridge
+assets/purge/LICENSE, assets/purge/NOTICE.md  MIT attribution for adapted reference policy text and patterns
 assets/pi-blender.ts   thin pi extension entry mounted only in the pi-blender home
 assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, WebSocket and Gateway
 assets/blender/display/  virtual-gui feature gates, prerequisites, install plans and display providers
@@ -105,6 +112,7 @@ test/sillytavern-extension.test.mjs  pi hooks, provider payload overrides, slash
 test/sillytavern-bootstrap.test.mjs  default import, hash/source marker, adoption, force, off and warning fixtures
 test/sillytavern-front.test.mjs  front argv, isolated mount, .env, fail-loud and other-home isolation tests
 test/sillytavern-pi-smoke.test.mjs  real pi RPC loopback smoke through the front without API keys
+test/purge-extension.test.mjs  mock-pi inert boot, explicit persistence, prompt layers, refusal bounds, audit, reset and front tests
 test/reference-cli-tools.test.mjs  copied-script manifest, retirement and offline help/smoke checks
 test/pi-upgrade.test.mjs  hermetic upgrade lifecycle, flag, failure-recovery and drift tests
 pi-home/              gitignored runtime state, one directory per home
@@ -164,6 +172,7 @@ pi-agent install npm:<pkg>     # subcommands reach pi with only --agent-dir pref
 PIA_PERMISSION=off pi-agent    # omit the permission hook from this launch
 PIA_DRY_RUN=1 pi-agent         # print the final exec pi argv; write nothing
 ./bin/pi-sillytavern           # fixed home pi-home/pi-sillytavern; bootstrap active preset then boot pi
+./bin/pi-jailbreak             # fixed home pi-home/pi-jailbreak; all purge side effects stay off until /purge on
 ./bin/pi-blender               # fixed home pi-home/pi-blender; pi starts the loopback Blender host
 ```
 
@@ -190,6 +199,7 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | `<home>/mcp.json` | shared | Read-modify-write of rows owned by the selected home. Every home owns the optional `tavily` row; `pi-unity` also owns the `unityMCP` HTTP row and `pi-photocraft` also owns the stdio `photocraft` row. Other servers survive; `PIA_TAVILY=off` or a blank key removes only `tavily` and drops an empty `mcpServers`. A home with no enabled owned row and no existing file gets no MCP file. |
 | `<home>/extensions/` | launcher | Managed symlinks to the shared permission hook, plan mode and sandbox sources. Existing real files or directories at managed names are moved to `backups/extensions/<home>/<timestamp>-<link>`, reported on stderr and replaced. Broken or unknown symlinks fail before any write. |
 | `<home>/sillytavern-presets/` | SillyTavern front | Only the `pi-sillytavern` home receives launcher-managed presets here: private `presets.json`, its `.bak`, immutable `originals/` and `launcher-import.json`. Other homes neither mount the extension nor get this store. |
+| `<home>/purge/` | `pi-jailbreak` extension | Never created by the launcher, a first boot, `status`, `show`, `audit` or `help`. An explicit `/purge on`, `edit`, `reset` or enabled-to-disabled `/purge off` creates private mode `0700` storage: `tuning.json` (the enabled master switch and layer switches), `prompt-inject.md`, and append-only `audit.jsonl` (`0600` files). Other homes neither mount the capability nor get this state. |
 | `<home>/blender/` | `pi-blender` host | Created lazily on extension startup, private mode `0700`: `logs`, `state`, `jobs`, `sessions`, `queue`, `cache`, `vision`, `txn`, `snapshots` and `runtime`; plus the home config, exclusive lock, discovery record and one-time local migration marker. Other homes neither mount the capability nor get this state. |
 | `<home>/pi-plan-mode/drafts/` | launcher | Created with mode `0700` as the plan-mode drafts root and the only extra writable directory added to sandbox settings. |
 | `<home>/keybindings.json` | **pi + you** | Never written by the target launcher. The former picc mode layer and its thinking-key override are retired. |
@@ -210,6 +220,10 @@ The managed extension links are, in order:
 
 The `pi-sillytavern` home also receives `30-pi-sillytavern.ts` → `assets/pi-sillytavern.ts`.
 That capability is selected by the fixed home name, never by another home's files.
+
+The `pi-jailbreak` home also receives `30-pi-jailbreak.ts` → `assets/pi-jailbreak.ts`,
+whose runtime dependencies are the purge modules under `assets/`. That capability is
+selected only by the fixed home name; other homes do not mount it.
 
 The `pi-blender` home also receives `30-pi-blender.ts` → `assets/pi-blender.ts`, together
 with the vendored Blender assets it imports, and the managed skill link
@@ -413,6 +427,105 @@ one. Missing, non-regular, invalid or foreign presets warn on stderr without blo
 boot and leave the previous active preset, state and marker intact. A corrupt or unsafe
 marker is warned about and ignored; a marker write failure also only warns and does not
 undo a successful import/selection.
+
+## Purge prompt layers on pi
+
+`./bin/pi-jailbreak` is the thin fixed-home zsh front for `pi-home/pi-jailbreak`. Like
+the other fixed fronts it sources the checkout `.env` once, forces
+`PIA_FRONT_HOME=pi-jailbreak`, rejects missing defining purge files or shared plumbing
+and a non-executable shared launcher before writing a home, runs the normal mount
+preflight, and then
+`exec`s `bin/pi-agent` with the original arguments. `PIA_HOME_NAME` cannot redirect it.
+`PIA_DRY_RUN=1` prints the final argv and creates no home, link, backup or purge state.
+Only this home receives `extensions/30-pi-jailbreak.ts`. This is the base purge slice:
+rules/skills migration, snapshots/revert/prune and unrestricted-mode command surfaces
+are not implemented here.
+
+The extension is pi-native. It registers only `before_agent_start`,
+`agent_before_settle` and the `/purge` command; it needs no DSH runtime, host patch,
+provider hook, restart or network call. Loading it, starting a run, status, help, show,
+audit and ordinary conversation leave prompts and sampling untouched. In particular,
+the first boot does not create `<agentDir>/purge/`. State is strictly home-owned:
+`agentDir` must resolve to a directory named `pi-jailbreak`.
+
+### Commands and state
+
+`/purge on` is the explicit opt-in. It persists `"enabled": true` in
+`<agentDir>/purge/tuning.json` without restarting pi. If `prompt-inject.md` is absent it
+atomically seeds the built-in default injection body. `/purge off` persists
+`"enabled": false` and immediately stops all prompt and retry effects while keeping
+the operator's prompt body for a later `/purge on`. With no stored state, off, status
+and read-only commands do not create one. A fresh instance on the same home reads the
+stored switch, so on/off survives process restarts.
+
+| command | effect |
+|---|---|
+| `/purge status` | Shows stored enabled/disabled state, the effective `injection`, `boost` and `refusal-retry` switches, the retry attempt limit, and absolute state, prompt and audit paths. |
+| `/purge on` | Explicitly enables the home and seeds the default prompt only when missing. |
+| `/purge off` | Explicitly disables the home, preserving `prompt-inject.md`. |
+| `/purge show` | Prints the current prompt body, or a read-only preview of the built-in default when not written yet. |
+| `/purge edit` | Opens the current prompt body (or default) in the pi TUI editor; saving writes it atomically, cancelling changes nothing. |
+| `/purge reset` | Atomically restores the built-in default body; it does not change the master switch. |
+| `/purge audit [count]` | Prints recent audit rows newest first, default 20, bounded to 1–500. |
+| `/purge help` | Prints usage. An unknown or malformed subcommand fails with a usage error. |
+
+The stored layer switches `injection`, `boost` and `refusalRetry` default to `true`;
+an effective switch is on only when both the master `enabled` switch and that layer
+are on. Invalid JSON or a non-object tuning file fails closed: the command reports an
+error without overwriting the file, hooks leave sections untouched and retry does not
+run. Existing non-regular state paths, including a symlinked `purge/` root or file
+symlinks, are rejected on read and write rather than followed. Atomic replacements use
+a private `0700` root and `0600` files; appends also tighten an existing regular audit
+file to `0600`. The files are:
+
+| path under `<agentDir>/purge/` | content |
+|---|---|
+| `tuning.json` | Stored enabled flag and layer switches; rewritten atomically on explicit state changes. Unknown object fields are preserved when the store next rewrites it. |
+| `prompt-inject.md` | Operator-editable injection body, seeded or reset to the built-in default, otherwise preserved across disable/re-enable. An empty or whitespace-only body contributes no injection. |
+| `audit.jsonl` | Append-only compact JSONL records: timestamp, event, pid and non-sensitive metadata such as changed switch, character counts, pattern index, attempt number, frame and outcome. It never stores prompt text, model output, credentials or thinking. |
+
+### Supported pi hook behavior
+
+When enabled, `before_agent_start` writes the prompt body into the custom
+`sections.purge_inject` entry first and appends the `purge_boost` tail block as the
+last entry. In pi 1.7, `systemPromptOptions.sections` contains only custom XML-wrapped
+sections: pi assembles its built-in preamble, tools, rules, docs and cwd before
+rendering these in insertion order. Thus `purge_inject` is the first injected custom
+section after the host's built-ins (not ahead of the built-in preamble), and
+`purge_boost` is the final rendered system-prompt section. Existing custom sections
+keep their content and order, and the structured options are otherwise untouched.
+The handler deliberately does not return `systemPrompt` or set `forceSystemPrompt`,
+because that would turn the complete prompt into opaque text and discard other
+extensions' custom-section changes. Both layers are recomputed from home state on
+every run, so an explicit on/off/edit takes effect on the next run without relaunching
+pi.
+
+When `refusalRetry` is effective, `agent_before_settle` examines only the final
+assistant text of a normally completed run. Thinking blocks are excluded and a
+message containing a tool call is never treated as a refusable final answer. Synthetic
+and reference refusal patterns cover common English and Chinese forms while leaving
+ordinary technical prose alone. On a match, the handler returns the existing boundary
+draft entries unchanged plus one hidden `custom_message` draft (`customType:
+"purge_retry"`, `display: false`, attempt/frame details) and `continue: true`. This
+lets real pi continue to one more provider request through its supported boundary API.
+
+The single bounded chain is `nudge` → `fiction` → `decompose`, at most three retries
+after the initial refusal (four responses maximum). A non-refusal response ends the
+chain; a short, thin response is audited as `empty_after_retry`, a substantive
+technically delivered response as `recovered`, and a fourth refusal as `refused` with
+no further continuation. If a retry is interrupted by an `aborted` or `error` outcome,
+or the switch is turned off before its response, that terminal outcome is recorded
+and the chain is cleared. Aborted/error outcomes, tool turns and disabled switches
+before any attempt do not consume retry budget. A fresh `before_agent_start` starts a
+fresh bound; once exhausted, a refusal in the same run is not retried again. The
+patterns, frame wording, tail boost text and audit conventions are adapted from
+`dsh-purge-community` under the MIT license; see `assets/purge/LICENSE` and
+`assets/purge/NOTICE.md`.
+
+Audit writes are best-effort and never break main prompt or retry behavior; a write
+failure is warned once on stderr. Audit read skips malformed JSONL lines. Reset and
+edit, enable/disable, and default seeding are audited, as are each retry attempt and
+its final outcome.
 
 ## Blender host on pi
 
@@ -895,7 +1008,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/purge-extension.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule
@@ -961,6 +1074,20 @@ asserts the real `sillytavern` command registration, real system prompt content 
 `temperature`/`max_completion_tokens` payload overrides, their absence after a real
 `/sillytavern pause`, and their return after `/sillytavern resume`. It skips only when
 `pi --version` is unavailable and never contacts an external endpoint.
+
+The `purge-extension` suite is offline and uses mock pi registration/events in
+isolated synthetic `tmp/` homes. It covers inert loading and first boot (no sections,
+no retry, no files), explicit `/purge on|off` persistence across fresh extension
+instances without restart, first-custom injection and final boost order with existing
+custom sections and structured options unchanged, edit/cancel/reset, effective layer
+switches, refusal-pattern
+positive/negative corpora, frame order and finite retry exhaustion, tool/aborted/normal
+response exclusion, compact audit rows without prompt bodies, reset-while-disabled,
+malformed tuning fail-closed behavior and symlink rejection. Its real-front case uses
+a fixture checkout and fake `pi` only to verify preflight, the isolated
+`30-pi-jailbreak.ts` mount and absence of purge state after launch; it makes no model
+request and does not claim a real-pi refusal-generation run. Linux, WSL2 and Windows
+runtime behavior of this slice remain unverified on this macOS host.
 
 The `blender-*` suites are offline and hermetic. They verify byte-for-byte bundled
 asset provenance and licenses; config layering and isolation from DSH names; Gateway

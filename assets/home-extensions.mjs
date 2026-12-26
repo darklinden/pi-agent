@@ -84,6 +84,22 @@ const HOME_CAPABILITIES = new Map([
 			],
 		},
 	]],
+	["pi-jailbreak", [
+		{
+			id: "capability:pi-jailbreak",
+			role: "capability",
+			linkName: "30-pi-jailbreak.ts",
+			source: "assets/pi-jailbreak.ts",
+			runtimeDependencies: [
+				"assets/purge-extension.mjs",
+				"assets/purge-commands.mjs",
+				"assets/purge-store.mjs",
+				"assets/purge-policy.mjs",
+				"assets/purge/LICENSE",
+				"assets/purge/NOTICE.md",
+			],
+		},
+	]],
 	["pi-blender", [
 		{
 			id: "capability:pi-blender",

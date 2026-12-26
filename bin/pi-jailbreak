@@ -1,0 +1,53 @@
+#!/usr/bin/env zsh
+
+SCRIPT_DIR="$(realpath "$(dirname "$0")")"
+ROOT="$(dirname "$SCRIPT_DIR")"
+
+if [ -f "$ROOT/.env" ]; then
+    set -a
+    source "$ROOT/.env"
+    set +a
+    export PIA_FRONT_ENV_SOURCED="$ROOT/.env"
+fi
+
+export PIA_FRONT_HOME=pi-jailbreak
+
+fail() { print -u2 "pi-jailbreak: $*"; exit 1 }
+
+for required in \
+    assets/pi-jailbreak.ts \
+    assets/purge-extension.mjs \
+    assets/purge-commands.mjs \
+    assets/purge-store.mjs \
+    assets/purge-policy.mjs \
+    assets/purge/LICENSE \
+    assets/purge/NOTICE.md \
+    assets/home-extensions.mjs \
+    assets/prepare-home.mjs \
+    bin/pi-agent
+do
+    [ -f "$ROOT/$required" ] || fail "missing defining purge host extension or dependency $ROOT/$required; launch refused before writing any purge home state. Run pi-upgrade to restore missing shared plumbing"
+done
+
+for executable in bin/pi-agent
+do
+    [ -x "$ROOT/$executable" ] || fail "dependency $ROOT/$executable is not executable; launch refused before writing any purge home state. Run pi-upgrade to restore the shared launcher"
+done
+
+PIA_HOME_ROOT="${PIA_HOME_ROOT:-$ROOT/pi-home}"
+AGENT_DIR="$PIA_HOME_ROOT/pi-jailbreak"
+export PI_AGENT_ROOT="$ROOT"
+
+if [ -n "${PIA_DRY_RUN:-}" ]; then
+    print "Purge: host startup skipped in dry run for $AGENT_DIR"
+else
+    node "$ROOT/assets/home-extensions.mjs" \
+        --root "$ROOT" \
+        --agent-dir "$AGENT_DIR" \
+        --home pi-jailbreak \
+        --backups "$ROOT/backups" \
+        --dry-run >/dev/null \
+        || fail "shared plumbing or pi-jailbreak dependencies are missing; launch refused before writing purge home state. Run pi-upgrade to restore missing shared plumbing"
+fi
+
+exec "$SCRIPT_DIR/pi-agent" "$@"
