@@ -633,6 +633,68 @@ export class SessionRegistry {
 		this.now = typeof options.now === "function" ? options.now : Date.now;
 		this.grantSeq = 0;
 		this.grantId = typeof options.grantId === "function" ? options.grantId : () => `grant_${(++this.grantSeq).toString(16).padStart(4, "0")}`;
+		this.presencePublisher = null;
+	}
+
+	bindPresence(publisher) {
+		this.presencePublisher = typeof publisher === "function" ? publisher : null;
+	}
+
+	publishPresence(session, rows = presenceRows(session)) {
+		if (typeof this.presencePublisher !== "function" || session.kind !== "user-gui" || !session.instanceId) return;
+		try {
+			this.presencePublisher({ instanceId: session.instanceId, agents: rows, paused: session.paused === true, notice: session.notice ?? null });
+		} catch {}
+	}
+
+	observableSession(caller, sessionId) {
+		this.prune();
+		const session = this.sessions.get(String(sessionId));
+		if (!session) return fail("session_not_found", "session", "the session does not exist", "attach first", {});
+		if (!session.agents.has(callerKey(caller))) return fail("session_in_use", "session", "the caller is not attached to this GUI session", "attach this agent to the session first", {});
+		return { ok: true, session };
+	}
+
+	updateView(caller, sessionId, view) {
+		const target = this.observableSession(caller, sessionId);
+		if (!target.ok) return target;
+		const session = target.session;
+		const now = this.now();
+		const agent = touchAgent(session, caller, now);
+		agent.view = { ...(view && typeof view === "object" && !Array.isArray(view) ? view : {}), updatedAt: now };
+		agent.activity = `see:${String(agent.view.viewpoint || "")}`;
+		agent.lastActivityAt = now;
+		agent.lastActivity = agent.activity;
+		const rows = presenceRows(session);
+		this.publishPresence(session, rows);
+		return { ok: true, presence: rows };
+	}
+
+	notice(caller, sessionId, text) {
+		const target = this.observableSession(caller, sessionId);
+		if (!target.ok) return target;
+		const session = target.session;
+		const at = this.now();
+		session.notice = { seq: (session.notice?.seq || 0) + 1, text: String(text).slice(0, 200), at };
+		session.lastActivityAt = at;
+		const rows = presenceRows(session);
+		this.publishPresence(session, rows);
+		return { ok: true, presence: rows };
+	}
+
+	updateSelection(caller, sessionId, selected, activity) {
+		const target = this.observableSession(caller, sessionId);
+		if (!target.ok) return target;
+		const session = target.session;
+		const now = this.now();
+		const agent = touchAgent(session, caller, now);
+		agent.selected = (Array.isArray(selected) ? selected : []).map(String).slice(0, 256);
+		agent.activity = activity ? String(activity) : "selection";
+		agent.lastActivityAt = now;
+		agent.lastActivity = agent.activity;
+		const rows = presenceRows(session);
+		this.publishPresence(session, rows);
+		return { ok: true, presence: rows };
 	}
 
 	prune() {
@@ -728,6 +790,7 @@ export class SessionRegistry {
 		for (const [id, grant] of session.grants) {
 			if (callerKey(grant.holder) === callerKey(caller)) session.grants.delete(id);
 		}
+		this.publishPresence(session);
 		return { ok: true, released: false };
 	}
 
@@ -744,6 +807,7 @@ export class SessionRegistry {
 	}
 
 	releaseSession(session) {
+		if (session.agents.size > 0) this.publishPresence(session, []);
 		session.owner = null;
 		session.agents.clear();
 		session.grants.clear();
@@ -813,6 +877,7 @@ export class SessionRegistry {
 			if (session.instanceId !== id) continue;
 			session.paused = paused;
 			session.pausedAt = paused ? this.now() : null;
+			this.publishPresence(session);
 			changed += 1;
 		}
 		return changed;
@@ -971,6 +1036,12 @@ export async function runSessionAction(registry, caller, action, payload = {}) {
 			return registry.markRead(caller, sessionId, payload.scopes === undefined ? payload.scope : payload.scopes);
 		case "presence":
 			return registry.presence(caller, sessionId);
+		case "update_view":
+			return registry.updateView(caller, sessionId, payload.view);
+		case "presence_notice":
+			return registry.notice(caller, sessionId, payload.text);
+		case "update_selection":
+			return registry.updateSelection(caller, sessionId, payload.selected, payload.activity);
 		case "heartbeat":
 			return registry.heartbeat(caller, sessionId);
 		default:

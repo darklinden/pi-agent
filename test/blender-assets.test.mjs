@@ -97,5 +97,5 @@ test("the Blender host keeps one bundled addon and has no alternate bridge or le
 	const pythonFiles = walkFiles(join(assetRoot, "python"));
 	assert.ok(pythonFiles.every((file) => file.startsWith("dsh_blender_runtime/")));
 	const topLevel = readdirSync(assetRoot).sort();
-	assert.deepEqual(topLevel, ["LICENSE", "NOTICE.md", "addon", "config.mjs", "extension.mjs", "gateway.mjs", "home.mjs", "manifest.json", "protocol.mjs", "python", "python-kernel.mjs", "python-tool.mjs", "session-tool.mjs", "session.mjs", "settings.mjs", "txn.mjs", "ws.mjs"]);
+	assert.deepEqual(topLevel, ["LICENSE", "NOTICE.md", "addon", "config.mjs", "extension.mjs", "gateway.mjs", "home.mjs", "manifest.json", "protocol.mjs", "python", "python-kernel.mjs", "python-tool.mjs", "see-tool.mjs", "session-tool.mjs", "session.mjs", "settings.mjs", "txn.mjs", "ws.mjs"]);
 });

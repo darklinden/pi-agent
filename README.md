@@ -433,9 +433,10 @@ Keepalive uses RFC6455 PING/PONG control frames rather than JSON messages, so th
 unchanged addon's transport handles it directly. Absent Blender is reported as a degraded diagnostic warning; it
 does not prevent the host from starting, and no Blender executable is required by the
 front end. This slice provides the Gateway, lifecycle, discovery and diagnostics. The
-`blender_session` model tool provides the session/ownership/transaction slice. The
-remaining Blender tools, jobs and vision operations are later tickets and are not
-registered by this extension.
+`blender_session`, `blender_py` and `blender_see` model tools provide session
+ownership/transactions, the persistent Python kernel and GUI observation. The remaining
+Blender inspect/op tools, render/headless job engine and vision operations are later
+tickets and are not registered by this extension.
 
 `blender_session` (registered by the same extension) exposes the reference session
 lifecycle: `list`, `status`, `doctor`, `attach`/`claim`, `detach`, `release`, `grant`,
@@ -495,11 +496,64 @@ the capture. The loopback `GET /frame.png` route requires `X-PI-*` caller header
 for an owner or attached agent visible through the session read gate. Screenshot
 failure never hides or fails the Python receipt.
 
+`blender_see` (registered by the same extension) captures a GUI-only viewport, current
+frame scene camera or custom `from`/`look_at` angle with the reference options.
+Viewport and custom frames use fixed aspect/size tiers: `1:1` at 544/768/1024/1280,
+`4:3` at 640/960/1280 and `16:9` at 1024/1152/1280, defaulting to `16:9` 1024×576;
+an aspect alone selects its smallest tier and invalid combinations fail with
+`invalid_params` rather than clamping. Camera capture accepts only the 544/768/1024/1280
+long-edge tiers, evaluates the current frame without changing the scene camera, frame,
+selection or user viewport, and reports DOF/motion-blur limitations as `preview_only`,
+`dof_ignored` and `motion_blur_ignored`. PANO cameras return `unsupported` and point to
+the future `blender_run(kind=render)` final-render path. Explicit animation, frame-range,
+batch and final-render options are rejected with that same guidance instead of being
+silently treated as GUI capture.
+
+`full:true` captures the first editor area by default (or a chosen `area`) with a 1024px
+long edge and explains that window-framebuffer output is only a UI preview; it never
+records an observation pose. `mode:"sequence"` samples only an explicitly chosen
+viewport or custom fixed pose at `seconds` 0.2–20 and `fps` 0.5–8 for at most 32 frames,
+never runs code, changes the scene or falls back to a headless worker; failed samples
+are skipped and all-frame failure is `backend_error`. Captures are private PNGs under
+`<home>/blender/cache/see-views/` with the same 8-hex MD5 prefix and 512 KiB inline
+budget as Python frames. Oversized frames stay on disk and return their path, never
+their bytes. Identical frames are deduplicated per view and tier unless `force:true`;
+a sequence attaches at most six distinct inline images within the cumulative inline
+budget, records every saved shot path and reports average latency, distinct count,
+`static=true` when applicable and the hash timeline. Missing, ambiguous or disconnected
+GUI sessions fail as `session_required`, `session_ambiguous`, `session_not_found` or
+`session_not_ready`; nothing auto-starts Blender or substitutes headless output.
+
+Successful viewport/custom/camera captures publish their real normalized pose
+(`viewMatrix`, `projection`, dimensions, lens/ortho values and viewpoint) to Gateway
+presence through the same session action surface (`update_view`, `presence_notice`,
+`update_selection`). A sequence publishes only its first successful fixed pose; full
+captures publish a notice without replacing any pose. When the addon advertises
+`presence_update`, the Gateway sends the reference fire-and-forget `presence_update`
+message directly; legacy fixtures fall back to the old `get_viewport_screenshot`
+presence parameter without creating a screenshot. Pause events re-push the paused
+state, and detach/release clear the removed rows so the unchanged bundled addon can
+draw agent frusta from recorded observations only. This exposes model/host presence,
+not the reference DSH Web Presence panel, settings tabs, TUI chips or `@` mentions.
+
+The Gateway also serves `POST /view` with normalized `X-DSH-View` metadata (URL-encoded
+JSON, optional `asJson`) and loopback-only read-only `GET /host/jobs` and
+`GET /host/state` snapshots. Neither starts Blender or a headless worker. `/host/jobs`
+reads only this home's existing `queue/queue.json` if present and never creates or
+rewrites it; running entries sort first, then duration. The future render/job engine
+is not implemented here.
+
 In pi, `/blender status` reports the gateway, addon instances, Blender discovery and
 vision defaults; `/blender doctor` reports checks and warnings without changing state.
 `/blender doctor --fix` is deliberately report-only and exits as a notified error after
-saying no changes were made. Unknown actions fail with usage. The bundled defaults stay
-local: vision is `yolov5` / `yolov5n` with automatic model download disabled.
+saying no changes were made. `/blender jobs` is a read-only view of jobs recorded in
+this home (`作业 N 个在跑 / 共 M 个：`, id/status/duration and script basename, or
+`没有 headless 作业`); it reports an empty list rather than creating work when no job
+engine or queue file exists. `/blender presence` lists the agents' last recorded GUI
+observations from this host (short id, name, viewpoint/activity, elapsed time and
+instance) or `Blender Presence · 0 agents`; it does not probe Blender or modify
+presence. Unknown actions fail with usage. The bundled defaults stay local: vision is
+`yolov5` / `yolov5n` with automatic model download disabled.
 
 All writable state belongs to `<home>/blender/` in the `pi-blender` home. Startup
 creates the private (`0700`) directories `logs`, `state`, `jobs`, `sessions`, `queue`,
@@ -719,7 +773,11 @@ reconnect lifecycle through scripted raw-socket addon connections; crash-safe lo
 private first-version home initialization with an untouched `~/.dsh` sentinel; `/blender` parsing, completion and status/doctor
 formatting; thin-front dry-run, fail-closed dependency checks, `.env` single sourcing
 and handoff argv; session ownership, grant/revoke, pause/resume, presence, write-gate
-contention, transaction snapshot/mark/rollback and audit checks; and a real
+contention, transaction snapshot/mark/rollback and audit checks; persistent Python
+kernel and bounded frame checks; `blender_see` fixed tiers, viewport/custom/camera/full
+and sequence parameter mapping, dedupe and bounded inline images, render redirects,
+unavailable-session errors, real pose publication and cleared/legacy presence pushes,
+normalized `/view` headers and read-only `/blender jobs`/`presence` output; and a real
 `pi --mode rpc` handoff through a fixture front. The
 real-pi smoke skips cleanly when `pi` is unavailable.
 

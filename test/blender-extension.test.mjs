@@ -85,12 +85,14 @@ test("extension factory is scoped to pi-blender and requires its agent dir", () 
 	assert.equal(pi.commands.has("blender"), true);
 	assert.equal(pi.tools.has("blender_session"), true);
 	assert.equal(pi.tools.has("blender_py"), true);
+	assert.equal(pi.tools.has("blender_see"), true);
 	assert.equal(pi.tools.get("blender_py").parameters.properties.code.type, "string");
+	assert.equal(pi.tools.get("blender_see").parameters.properties.viewpoint.type, "string");
 	const command = pi.commands.get("blender");
 	assert.match(command.description, /status/);
 	assert.match(command.description, /doctor/);
 	assert.deepEqual(command.getArgumentCompletions("d"), [{ value: "doctor", label: "doctor" }]);
-	assert.deepEqual(command.getArgumentCompletions("").map((item) => item.value), ["status", "doctor", "help"]);
+	assert.deepEqual(command.getArgumentCompletions("").map((item) => item.value), ["status", "doctor", "jobs", "presence", "help"]);
 	assert.equal(command.getArgumentCompletions("doctor "), null);
 	assert.equal(existsSync(join(paths.agentDir, "blender")), false, "loading the extension must not touch home state before a session starts");
 });

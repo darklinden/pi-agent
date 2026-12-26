@@ -149,6 +149,7 @@ export class BlenderGateway {
 			listInstances: () => this.listInstances(),
 			now: this.clock,
 		});
+		this.sessions.bindPresence((push) => this.pushPresence(push));
 		this.txn = new TransactionService({
 			dir: this.paths.dirs.txn,
 			now: this.clock,
@@ -996,6 +997,7 @@ export class BlenderGateway {
 
 	async captureFrame(options = {}) {
 		const size = clampFrameSize(options.size);
+		const full = options.full === true;
 		const instanceId = options.instanceId === undefined || options.instanceId === null || options.instanceId === "" ? undefined : String(options.instanceId);
 		const target = this.resolveInstance(instanceId);
 		const directory = join(this.paths.dirs.cache, "python-frames");
@@ -1004,12 +1006,113 @@ export class BlenderGateway {
 		const hostPath = join(directory, `py-see-${String(Date.now())}-${String(sequence)}-${randomUUID().slice(0, 8)}.png`);
 		const addonPath = toBlenderPath(hostPath, { platform: this.platform, env: this.env, blenderExe: this.config.blenderExe });
 		const started = Date.now();
-		const meta = await this.send("get_viewport_screenshot", { max_size: size, filepath: addonPath, format: "png" }, { timeoutMs: this.pythonFrameTimeoutMs, instanceId: target.view.instanceId });
+		const params = { max_size: size, filepath: addonPath, format: "png" };
+		if (full) {
+			const area = options.area;
+			params.area = area === undefined || area === null || area === -1 || area === "window" ? "window" : Number(area) || 0;
+		}
+		const meta = await this.send("get_viewport_screenshot", params, { timeoutMs: options.timeoutMs ?? this.pythonFrameTimeoutMs, instanceId: target.view.instanceId });
 		if (meta && typeof meta === "object" && (meta.error || meta.ok === false)) throw new Error(String(meta.error || meta.message || "viewport screenshot failed"));
 		const png = readFileSync(hostPath);
 		if (png.length < 8 || png[0] !== 0x89 || png[1] !== 0x50 || png[2] !== 0x4e || png[3] !== 0x47) throw new Error("viewport screenshot did not produce a PNG file");
 		const hash = createHash("md5").update(png).digest("hex").slice(0, 8);
 		return { png, path: hostPath, hash, ms: Math.max(0, Date.now() - started), size, meta };
+	}
+
+	async captureView(spec = {}, options = {}) {
+		const instanceId = options.instanceId === undefined || options.instanceId === null || options.instanceId === "" ? undefined : String(options.instanceId);
+		const target = this.resolveInstance(instanceId);
+		const directory = join(this.paths.dirs.cache, "see-views");
+		mkdirSync(directory, { recursive: true, mode: 0o700 });
+		const sequence = ++this.frameSeq;
+		const hostPath = join(directory, `see-view-${String(Date.now())}-${String(sequence)}-${randomUUID().slice(0, 8)}.png`);
+		const addonPath = toBlenderPath(hostPath, { platform: this.platform, env: this.env, blenderExe: this.config.blenderExe });
+		const input = spec && typeof spec === "object" && !Array.isArray(spec) ? { ...spec } : {};
+		delete input.path;
+		input.path = addonPath;
+		const started = Date.now();
+		const raw = await this.send("get_viewport_screenshot", { spec: input }, { timeoutMs: options.timeoutMs ?? 180000, instanceId: target.view.instanceId });
+		let info = raw;
+		if (typeof info === "string") {
+			try {
+				info = JSON.parse(info);
+			} catch {
+				throw new GatewayChannelError("addon", "view_protocol_error", "viewport capture returned invalid JSON", [target.view.instanceId]);
+			}
+		}
+		if (!info || typeof info !== "object" || Array.isArray(info)) throw new GatewayChannelError("addon", "view_protocol_error", "viewport capture returned no metadata", [target.view.instanceId]);
+		if (info.ok === false || info.error) throw new GatewayChannelError("addon", typeof info.code === "string" ? info.code : "view_failed", String(info.error || info.message || "viewport capture failed"), [target.view.instanceId]);
+		let png;
+		try {
+			png = readFileSync(hostPath);
+		} catch (error) {
+			throw new GatewayChannelError("addon", "view_missing_output", `viewport capture produced no PNG file: ${error.message}`, [target.view.instanceId]);
+		}
+		if (png.length < 8 || png[0] !== 0x89 || png[1] !== 0x50 || png[2] !== 0x4e || png[3] !== 0x47) throw new GatewayChannelError("addon", "view_bad_png", "viewport capture did not produce a PNG file", [target.view.instanceId]);
+		const ms = Math.max(0, Date.now() - started);
+		const hash = createHash("md5").update(png).digest("hex").slice(0, 8);
+		const meta = normalizeViewMeta(info, png, ms);
+		return { png, path: hostPath, hash, ms, meta };
+	}
+
+	pushPresence(push) {
+		try {
+			const instanceId = String(push?.instanceId || "");
+			const view = this.instances.get(instanceId);
+			const connection = this.connectionFor(instanceId);
+			if (!view || !view.ready || !connection || connection.epoch !== view.epoch) return false;
+			const presence = { instanceId, paused: push.paused === true, agents: Array.isArray(push.agents) ? push.agents : [] };
+			if (push.notice) presence.notice = push.notice;
+			if (Array.isArray(view.capabilities) && view.capabilities.includes("presence_update")) return this.sendJson(connection, { type: "presence_update", params: { presence } });
+			void this.send("get_viewport_screenshot", { presence: JSON.stringify(presence) }, { timeoutMs: 3000, instanceId }).catch(() => {});
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	hostJobs(options = {}) {
+		let limit = 20;
+		if (options.limit !== undefined && options.limit !== null && options.limit !== "") {
+			const requested = Number(options.limit);
+			if (Number.isFinite(requested)) limit = Math.max(1, Math.min(100, Math.round(requested)));
+		}
+		let all = [];
+		try {
+			const parsed = JSON.parse(readFileSync(join(this.paths.dirs.queue, "queue.json"), "utf8"));
+			let records = [];
+			if (Array.isArray(parsed)) records = parsed;
+			else if (parsed && typeof parsed === "object") records = Array.isArray(parsed.jobs) ? parsed.jobs : parsed.jobs && typeof parsed.jobs === "object" ? Object.values(parsed.jobs) : [];
+			all = records.filter((record) => record && typeof record === "object").map((record) => legacyJobRow(record));
+		} catch {
+			all = [];
+		}
+		const running = all.filter((job) => job.status === "running").length;
+		all.sort((left, right) => (right.status === "running" ? 1 : 0) - (left.status === "running" ? 1 : 0) || (Number(right.ms) || 0) - (Number(left.ms) || 0));
+		return { ok: true, jobs: all.slice(0, limit), running, total: all.length };
+	}
+
+	hostState() {
+		const jobs = this.hostJobs({ limit: 100 });
+		const sessions = this.sessions.list().map((session) => ({
+			id: session.id,
+			kind: session.kind,
+			instanceId: session.instanceId,
+			status: session.status,
+			paused: session.paused,
+			notice: session.notice ?? null,
+			lastActivityAt: session.lastActivityAt ?? null,
+			agents: session.agents,
+		}));
+		const aiPaused = this.sessions.humanPaused instanceof Map && [...this.sessions.humanPaused.values()].some((value) => value === true);
+		return {
+			ok: this.state === "listening",
+			channel: { inflight: this.pending.size, aiPaused },
+			jobs: { running: jobs.running, total: jobs.total },
+			backend: { pid: process.pid, uptimeMs: this.startedAt === null ? 0 : Math.max(0, this.clock() - this.startedAt) },
+			stats: { ...this.counters, pendingRequests: this.pending.size },
+			presence: { sessions },
+		};
 	}
 
 	status() {
@@ -1167,6 +1270,50 @@ export class BlenderGateway {
 			const method = String(request.method || "GET").toUpperCase();
 			const parsedUrl = new URL(String(request.url || "/"), "http://127.0.0.1");
 			const pathname = parsedUrl.pathname;
+			if (method === "POST" && pathname === "/view") {
+				const body = await readJsonBody(request);
+				if (!body.ok) {
+					this.json(response, 400, { ok: false, code: body.error, error: body.error });
+					return;
+				}
+				const caller = callerFromHttp(request);
+				if (!caller) {
+					this.json(response, 403, { ok: false, code: "caller_identity_required", error: "view capture requires a caller identity" });
+					return;
+				}
+				const value = body.value && typeof body.value === "object" && !Array.isArray(body.value) ? body.value : {};
+				const requestedInstance = value.instanceId ? String(value.instanceId) : undefined;
+				const requestedSession = value.sessionId ? String(value.sessionId) : undefined;
+				const gate = this.sessions.readGate(caller, { instanceId: requestedInstance, sessionId: requestedSession });
+				if (gate) {
+					this.json(response, statusForResult(gate), gate);
+					return;
+				}
+				let instanceId = requestedInstance;
+				if (!instanceId && requestedSession) instanceId = this.sessions.getSession(requestedSession)?.instanceId || undefined;
+				const spec = { ...value };
+				delete spec.instanceId;
+				delete spec.sessionId;
+				delete spec.path;
+				try {
+					const frame = await this.captureView(spec, { instanceId });
+					if (value.asJson === true) {
+						this.json(response, 200, { ok: true, ms: frame.ms, meta: frame.meta });
+						return;
+					}
+					response.writeHead(200, {
+						"Content-Type": "image/png",
+						"Content-Length": frame.png.length,
+						"Cache-Control": "no-store",
+						"X-Content-Type-Options": "nosniff",
+						"X-DSH-View": encodeURIComponent(JSON.stringify(frame.meta)),
+					});
+					response.end(frame.png);
+				} catch (error) {
+					this.json(response, 502, { ok: false, error: String(error?.message ?? error), diagnosis: error?.code ?? null });
+				}
+				return;
+			}
 			if (method === "POST" && (pathname === "/lease" || pathname === "/release" || pathname === "/txn" || pathname === "/act")) {
 				const body = await readJsonBody(request);
 				if (!body.ok) {
@@ -1234,15 +1381,23 @@ export class BlenderGateway {
 					this.json(response, 403, { ok: false, code: "caller_identity_required", error: "frame capture requires a caller identity" });
 					return;
 				}
-				const gate = this.sessions.readGate(caller, { instanceId: parsedUrl.searchParams.get("instanceId") || undefined });
+				const requestedInstance = parsedUrl.searchParams.get("instanceId") || undefined;
+				const requestedSession = parsedUrl.searchParams.get("sessionId") || undefined;
+				const gate = this.sessions.readGate(caller, { instanceId: requestedInstance, sessionId: requestedSession });
 				if (gate) {
 					this.json(response, statusForResult(gate), gate);
 					return;
 				}
+				const full = parsedUrl.searchParams.get("full") === "1";
+				const rawArea = parsedUrl.searchParams.get("area");
+				let instanceId = requestedInstance;
+				if (!instanceId && requestedSession) instanceId = this.sessions.getSession(requestedSession)?.instanceId || undefined;
 				try {
 					const frame = await this.captureFrame({
 						size: parsedUrl.searchParams.get("size") ?? undefined,
-						instanceId: parsedUrl.searchParams.get("instanceId") || undefined,
+						instanceId,
+						full,
+						area: full ? (rawArea === null ? "window" : Number(rawArea)) : undefined,
 					});
 					response.writeHead(200, {
 						"Content-Type": "image/png",
@@ -1254,6 +1409,14 @@ export class BlenderGateway {
 				} catch (error) {
 					this.json(response, 502, { ok: false, error: String(error?.message ?? error), diagnosis: error?.code ?? null });
 				}
+				return;
+			}
+			if (pathname === "/host/state") {
+				this.json(response, 200, this.hostState());
+				return;
+			}
+			if (pathname === "/host/jobs") {
+				this.json(response, 200, this.hostJobs({ limit: parsedUrl.searchParams.get("limit") ?? undefined }));
 				return;
 			}
 			if (pathname === "/who") {
@@ -1284,6 +1447,105 @@ export class BlenderGateway {
 			else response.destroy();
 		}
 	}
+}
+
+function normalizeViewMeta(raw, png, ms) {
+	const spec = raw.spec && typeof raw.spec === "object" && !Array.isArray(raw.spec) ? raw.spec : {};
+	const matrix = raw.matrix && typeof raw.matrix === "object" && !Array.isArray(raw.matrix) ? raw.matrix : {};
+	const capture = raw.meta && typeof raw.meta === "object" && !Array.isArray(raw.meta) ? raw.meta : {};
+	const pngWidth = png && png.length >= 24 ? png.readUInt32BE(16) : 0;
+	const pngHeight = png && png.length >= 24 ? png.readUInt32BE(20) : 0;
+	const lens = typeof spec.lens === "number" ? spec.lens : typeof raw.lens === "number" ? raw.lens : undefined;
+	const orthoScale = typeof spec.ortho_scale === "number" ? spec.ortho_scale : typeof raw.ortho_scale === "number" ? raw.ortho_scale : undefined;
+	const from = viewVector(spec.from) ?? viewVector(raw.from);
+	const lookAt = viewVector(spec.look_at) ?? viewVector(raw.look_at);
+	const mode = typeof raw.mode === "string" ? raw.mode.slice(0, 64) : "";
+	const warning = typeof raw.warning === "string" ? raw.warning.slice(0, 512) : raw.warning ?? null;
+	return {
+		mode,
+		ms: typeof raw.ms === "number" ? raw.ms : ms,
+		path: raw.path ?? null,
+		width: Number(raw.width) || pngWidth,
+		height: Number(raw.height) || pngHeight,
+		coverage_estimate: raw.coverage_estimate ?? null,
+		objects_in_frame: raw.objects_in_frame ?? null,
+		min_margin_px: raw.min_margin_px ?? null,
+		scene_bbox: raw.scene_bbox ?? null,
+		warning,
+		fallback_from: raw.fallback_from ?? null,
+		view_matrix: matrix.view ?? raw.view_matrix ?? null,
+		proj_matrix: matrix.proj ?? raw.proj_matrix ?? null,
+		from,
+		look_at: lookAt,
+		lens: typeof lens === "number" ? lens : null,
+		ortho: spec.ortho === true || raw.ortho === true,
+		ortho_scale: typeof orthoScale === "number" ? orthoScale : null,
+		sensor: typeof spec.sensor === "number" ? spec.sensor : null,
+		viewpoint: spec.mode === "viewport" && (from || lookAt) ? "custom" : typeof spec.mode === "string" ? spec.mode.slice(0, 64) : null,
+		camera: raw.camera ?? capture.camera ?? null,
+		frame: raw.frame ?? capture.frame ?? null,
+		preview_only: (capture.preview_only ?? raw.preview_only) === true,
+		dof_ignored: (capture.dof_ignored ?? raw.dof_ignored) === true,
+		motion_blur_ignored: (capture.motion_blur_ignored ?? raw.motion_blur_ignored) === true,
+		pixel_aspect: raw.pixel_aspect ?? capture.pixel_aspect ?? null,
+		shading_used: capture.shading_used ?? raw.shading_used ?? null,
+		region: capture.region ?? raw.region ?? null,
+		bytes: png ? png.byteLength : raw.bytes ?? null,
+	};
+}
+
+function viewVector(value) {
+	if (Array.isArray(value)) return value;
+	if (typeof value !== "string" || value.trim() === "") return null;
+	const parts = value.split(",").map((part) => (part.trim() === "" ? Number.NaN : Number(part)));
+	return parts.length === 3 && parts.every(Number.isFinite) ? parts : null;
+}
+
+function legacyJobRow(job) {
+	const params = job.params && typeof job.params === "object" && !Array.isArray(job.params) ? job.params : {};
+	const result = job.result && typeof job.result === "object" && !Array.isArray(job.result) ? job.result : {};
+	const logs = job.logs && typeof job.logs === "object" && !Array.isArray(job.logs) ? job.logs : {};
+	const script = params.script ?? params.script_file ?? params.file ?? job.script ?? null;
+	const rawResult = result.parsed ?? job.resultJson ?? null;
+	let resultJson = rawResult;
+	let resultTruncated = false;
+	if (rawResult !== null && rawResult !== undefined) {
+		try {
+			const serialized = JSON.stringify(rawResult);
+			if (serialized !== undefined && serialized.length > 8192) {
+				resultJson = { truncated: true, preview: serialized.slice(0, 8192) };
+				resultTruncated = true;
+			}
+		} catch {
+			resultJson = null;
+			resultTruncated = true;
+		}
+	}
+	return {
+		id: String(job.id ?? ""),
+		kind: job.kind ?? null,
+		status: String(job.state ?? job.status ?? "unknown"),
+		runId: params.runId ?? job.runId ?? null,
+		pid: job.pid ?? null,
+		pidAlive: job.pidAlive === true,
+		ms: Number(result.ms ?? job.ms) || 0,
+		timeoutMs: params.timeoutMs ?? params.timeout_ms ?? null,
+		outdir: params.outdir ?? job.outdir ?? null,
+		logDir: job.logDir ?? null,
+		exitCode: result.exitCode ?? job.exitCode ?? null,
+		signal: result.signal ?? job.signal ?? null,
+		stage: job.stage ?? null,
+		stageName: null,
+		stageAgoMs: null,
+		lastOutputAt: job.updatedAt ?? job.lastOutputAt ?? null,
+		idleMs: null,
+		lines: Number(job.lines) || 0,
+		logBytes: String(logs.stdout ?? "").length + String(logs.stderr ?? "").length,
+		resultJson,
+		resultTruncated,
+		fromLedger: job.readOnly === true,
+		script: script === null || script === undefined ? null : String(script),
+	};
 }
 
 function extractTxnLoop(out) {

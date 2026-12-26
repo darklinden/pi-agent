@@ -4,10 +4,11 @@ import { fileURLToPath } from "node:url";
 import { createBlenderGateway } from "./gateway.mjs";
 import { resolveBlenderPaths } from "./home.mjs";
 import { createBlenderPythonTool } from "./python-tool.mjs";
+import { createBlenderSeeTool } from "./see-tool.mjs";
 import { createBlenderSessionTool } from "./session-tool.mjs";
 
 const DEFAULT_PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const COMMAND_VALUES = ["status", "doctor", "help"];
+const COMMAND_VALUES = ["status", "doctor", "jobs", "presence", "help"];
 
 function formatGatewayLine(gateway) {
 	return `${gateway.state} ${gateway.address ?? `127.0.0.1:${gateway.port}`} · ${gateway.gatewayId} · pid ${gateway.pid} · up ${Math.round(gateway.uptimeMs / 1000)}s`;
@@ -58,8 +59,70 @@ export function formatBlenderDoctor(doctor) {
 	return lines.join("\n");
 }
 
+function presenceAgo(value) {
+	if (value === null || value === undefined) return "从未";
+	const raw = Number(value);
+	if (!Number.isFinite(raw) || raw <= 0) return "从未";
+	const ageMs = raw > 1e12 ? Date.now() - raw : raw;
+	const seconds = Math.max(0, Math.round(ageMs / 1000));
+	if (seconds < 60) return `${String(seconds)} s 前`;
+	if (seconds < 3600) return `${String(Math.round(seconds / 60))} min 前`;
+	if (seconds < 86400) return `${String(Math.round(seconds / 3600))} h 前`;
+	return `${String(Math.round(seconds / 86400))} d 前`;
+}
+
+function shortLabel(value, max = 28) {
+	const textValue = String(value ?? "");
+	return textValue.length > max ? `${textValue.slice(0, max - 1)}…` : textValue;
+}
+
+export function formatBlenderPresence(state) {
+	const presence = state?.presence && typeof state.presence === "object" ? state.presence : {};
+	const rows = [];
+	for (const session of Array.isArray(presence.sessions) ? presence.sessions : []) {
+		const instance = String(session?.instanceId || session?.id || "");
+		const tail = instance.split(/[:/]/).filter(Boolean).pop() || "";
+		const instanceLabel = `${String(session?.kind || "gui")}:${tail.slice(0, 8) || "-"}`;
+		for (const agent of Array.isArray(session?.agents) ? session.agents : []) {
+			const at = Number(agent?.lastActivityAt || agent?.lastSeen || 0) || null;
+			rows.push({
+				shortId: String(agent?.shortId || "A?"),
+				name: shortLabel(agent?.displayName) || String(agent?.id || "").slice(0, 8) || "agent",
+				where: String(agent?.view?.viewpoint || agent?.activity || "attached"),
+				at,
+				instance: instanceLabel,
+			});
+		}
+	}
+	if (rows.length === 0) return "Blender Presence · 0 agents\n没有 agent 观察过 Blender";
+	rows.sort((left, right) => (right.at || 0) - (left.at || 0));
+	const lines = [`Blender Presence · ${String(rows.length)} agent${rows.length === 1 ? "" : "s"}`];
+	for (const row of rows) lines.push(`${row.shortId} · ${row.name} · ${row.where} · ${row.at ? presenceAgo(row.at) : "从未"} · ${row.instance}`);
+	return lines.join("\n");
+}
+
+export function formatBlenderJobs(result) {
+	if (!result || result.ok !== true) return `取作业列表失败：${String(result?.error || "后端不可达")}`;
+	const jobs = Array.isArray(result.jobs) ? result.jobs : [];
+	if (jobs.length === 0) return "没有 headless 作业";
+	const lines = [`作业 ${String(result.running || 0)} 个在跑 / 共 ${String(result.total || jobs.length)} 个：`];
+	for (const job of jobs) {
+		const script = job?.script ? String(job.script).split(/[\\/]/).pop() : "";
+		lines.push(`  ${String(job?.id || "?")} · ${String(job?.status || "?")} · ${String(Math.round(Number(job?.ms || 0) / 1000))} s${script ? ` · ${script}` : ""}`);
+	}
+	return lines.join("\n");
+}
+
 function usage() {
-	return "Usage: /blender status|doctor\n  status  show the local Gateway, ready addon instances and configuration\n  doctor  check home ownership, bundled assets, addon health and local Blender availability";
+	return [
+		"Usage: /blender status|doctor|jobs|presence",
+		"  status    show the local Gateway, ready addon instances and configuration",
+		"  doctor    check home ownership, bundled assets, addon health and local Blender availability",
+		"  jobs      read-only view of jobs recorded in this pi-blender home",
+		"  presence  read-only list of agent observation poses delivered to Blender",
+		"  help      show this help",
+		"blender_see captures GUI viewport/camera/custom frames and fixed-pose sequences; animation and batch final renders use blender_run(kind=render).",
+	].join("\n");
 }
 
 export function callerForContext(ctx, gateway) {
@@ -131,10 +194,31 @@ export function createBlenderExtension(options = {}) {
 			notify(text, "info");
 			return { ok: true, command: "help", text };
 		}
-		if (action !== "status" && action !== "doctor") {
+		if (!["status", "doctor", "jobs", "presence"].includes(action)) {
 			const text = `Unknown /blender action: ${tokens[0]}\n${usage()}`;
 			notify(text, "error");
 			return { ok: false, command: "unknown", text };
+		}
+		if (action === "jobs" || action === "presence") {
+			let host;
+			try {
+				host = await startHost(ctx);
+			} catch (error) {
+				const text = `${action === "jobs" ? "取作业列表失败" : "取 presence 失败"}：${error.message}`;
+				notify(text, "error");
+				return { ok: false, command: action, kind: "error", error: { code: error.code ?? null, message: error.message }, text };
+			}
+			if (action === "jobs") {
+				const report = host.hostJobs({ limit: 10 });
+				const text = formatBlenderJobs(report);
+				notify(text, report.ok ? "info" : "error");
+				return { ok: report.ok === true, command: "jobs", kind: report.ok ? "info" : "error", jobs: report, text };
+			}
+			const report = host.hostState();
+			const ok = report?.ok === true;
+			const text = ok ? formatBlenderPresence(report) : `取 presence 失败：${String(report?.error || "后端不可达")}`;
+			notify(text, ok ? "info" : "error");
+			return { ok, command: "presence", kind: ok ? "info" : "error", state: report, text };
 		}
 		let report;
 		try {
@@ -175,6 +259,12 @@ export function createBlenderExtension(options = {}) {
 					callerFor: (ctx, gateway) => callerForContext(ctx, gateway),
 				}),
 			);
+			pi.registerTool(
+				createBlenderSeeTool({
+					ensureHost: (ctx) => startHost(ctx),
+					callerFor: (ctx, gateway) => callerForContext(ctx, gateway),
+				}),
+			);
 		}
 		pi.on("session_start", async (_event, ctx) => {
 			await startHost(ctx);
@@ -183,7 +273,7 @@ export function createBlenderExtension(options = {}) {
 			await stopHost();
 		});
 		pi.registerCommand("blender", {
-			description: "Inspect the pi-blender host: status and doctor diagnostics for Gateway, addon and bundled dependencies",
+			description: "Inspect the pi-blender host: status, doctor diagnostics, read-only jobs and agent presence reported to Blender addon frusta",
 			getArgumentCompletions(argumentPrefix) {
 				const prefix = String(argumentPrefix ?? "");
 				if (/\s/.test(prefix)) return null;
