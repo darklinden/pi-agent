@@ -1,0 +1,20 @@
+{
+  "_comment": [
+    "Mode-layer configuration for third-party/picc-permission-modes (MIT, pinned submodule).",
+    "The mode layer answers *when* a tool call may run (default / acceptEdits / plan /",
+    "bypassPermissions / auto); the rule table assets/permission-rules.json answers *never*",
+    "for rm, git history, secrets and pipe-to-shell. The launcher mounts the rule table",
+    "first, so a deny is decided before this layer can prompt, and every mode — including",
+    "bypassPermissions — still runs into it.",
+    "The starting mode is not read from this file: the launcher passes PICC_PERMISSION_MODE",
+    "and `--permission-mode` on the command line wins over it at session start.",
+    "permissions.deny keeps the list non-empty on purpose: picc imports ~/.claude/settings.json",
+    "when allow/deny/ask are all empty, and a Claude-side `Bash(*)` allow must not leak in.",
+    "Bash(rm:*) is a prefix match, so it is a backstop only — the rule table is authoritative."
+  ],
+  "permissions": {
+    "allow": [],
+    "deny": ["Bash(rm:*)"],
+    "ask": []
+  }
+}
