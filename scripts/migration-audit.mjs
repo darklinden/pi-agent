@@ -169,8 +169,8 @@ const BLENDER_REVIEWED_SHA256 = {
 	"assets/blender/op-coverage.json": "3e6051d7d14b0148e523f4a39677fe233c36f97de4bcfd44ecd5a19dc78248a5",
 	"assets/blender/op-fixtures.json": "3a41a343c3b20288f1eed15f69bd2112d1934b7e05fc90aee811e0dc5ce6c1b1",
 };
-const PINNED_ADAPTED_SECURITY_REVIEW = { path: "docs/security/adapted-plugins.md", sha256: "19c348f9591dc85056f0647a33a08e4581ea0e720d904ffa876ef70c186b37ba" };
-const PINNED_TICKET26_CLOSURE = { path: `${ISSUE}/26-security-verification-and-adversarial-review.md`, sha256: "f059ee19c06cdb3a24dcbd17905195e155db9f11ae73df0d86d2f4b4ec87e145" };
+const PINNED_ADAPTED_SECURITY_REVIEW = { path: "docs/security/adapted-plugins.md", sha256: "5587e9f3bdf066c5f66953bd2aff5d59a4e022fe5655ed767acb6bfe8178e095" };
+const PINNED_TICKET26_CLOSURE = { path: `${ISSUE}/26-security-verification-and-adversarial-review.md`, sha256: "9f2210e4a4b0eff377be64dd6f6af16bd0cb9f18f76c246ef96b56198950c6fb" };
 
 function sha256(value) {
 	return createHash("sha256").update(value).digest("hex");

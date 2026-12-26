@@ -125,3 +125,62 @@ dependency pin requires fresh review under ADR-0024. Ticket 26 records this
 acceptance and is resolved for the reviewed baseline. The overall migration
 audit remains independently incomplete while Blender coverage and platform
 evidence gaps remain.
+
+## Follow-up maintainer risk acceptance: R7 (2026-12-26)
+
+This addendum supplements the record above without rewriting it. On
+2026-12-26, after receiving the complete R7 description covering both reference
+CLIs and every item below, the maintainer explicitly instructed: "R7 都接受"
+(accept all of R7). Under ADR-0024, this records the maintainer's informed
+project risk acceptance of the complete set of R7 residual risks for the
+currently reviewed pins `ai-bridge@0.1.0` and `ma@0.1.0`. Those pins are
+`ai-bridge@0.1.0` at commit `2873a11a714b7be5b136085ab683758cead29d85` and
+`ma@0.1.0` at commit `342c524fca7bfaf9fa2ade3d666f70b377359ccf`, the
+built-from-source CLI inputs recorded in ticket 01. They remain
+reference-behavior CLI inputs, not pi extensions; this acceptance does not
+install, build or mount them. Only the disclosed R7 residual risks of these
+current reviewed pins are accepted.
+
+### Accepted R7 scope
+
+- **`ai-bridge@0.1.0`: request logs.** Request logs can persist full prompts,
+  responses, tool data and media.
+- **`ai-bridge@0.1.0`: plaintext credentials and startup key commands.**
+  Plaintext credentials are within the disclosed R7 scope. Configured startup
+  key commands inherit the environment, have no timeout and can return stderr
+  in errors.
+- **`ai-bridge@0.1.0`: default loopback service.** The default loopback
+  service has permissive CORS and no authentication unless configured.
+- **`ai-bridge@0.1.0`: native/TLS build dependencies.** Its native and TLS
+  build dependencies, including Cargo build-script supply-chain risk, are
+  included in this acceptance.
+- **`ma@0.1.0`: autonomous, unsandboxed execution.** `ma` is an autonomous,
+  unsandboxed code-execution agent.
+- **`ma@0.1.0`: approval gates and plan/edit modes.** Model and human approval
+  gates have limitations and bypasses: bash, MCP and web_fetch bypass human
+  approval, and the optional gate is another model call. Plan and edit modes
+  are not read-only.
+- **`ma@0.1.0`: logs and stdout.** Logs and stdout can contain secrets.
+- **`ma@0.1.0`: plaintext configuration secrets and inherited credentials.**
+  Plaintext configuration secrets and credentials inherited from the
+  environment are within the disclosed R7 scope.
+- **`ma@0.1.0`: native C/assembly and proc-macro build scripts.** Its native
+  C/assembly and proc-macro build scripts are included in this acceptance.
+- **Both inputs: Cargo build-script supply-chain risk.** Both inputs build
+  through Cargo dependencies, and their Cargo build-script supply-chain risk is
+  included in this acceptance.
+
+### Acceptance boundary
+
+This is project risk acceptance only for the disclosed R7 residual risks of
+the current reviewed pins. It is not remediation, not elimination or reduction
+of any risk, not a security certification or assurance, not legal advice, and
+not a license waiver, permission or authorization for external redistribution
+or use outside this project. R7 is no longer an unaccepted release/use gate for
+these reviewed inputs, but all accepted risks remain residual risk.
+
+This acceptance does not waive undisclosed telemetry, credential or session
+exfiltration, unreviewed downloads or updates, or future drift. Any changed
+commit, version, lockfile, dependency, artifact or pin requires fresh review
+under ADR-0024. No pinned third-party byte was changed, and no runtime or
+platform result or migration completion claim is changed by this acceptance.

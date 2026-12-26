@@ -327,3 +327,26 @@ No ticket is currently `ready-for-agent`. The issue records list tickets 25 and
 29-35 as `needs-info`; maintainers must supply their missing planning or
 evidence or explicitly select the next task. Resolving ticket 01 promotes no
 later ticket and satisfies no gate by itself beyond its own recorded status.
+
+## Follow-up correction addendum: R7 risk acceptance (2026-12-26)
+
+The Answer above is preserved as the historical record of ticket 01's
+completion round; its statements that R7 was not accepted describe the state
+at that time. Subsequently, the maintainer received the complete R7
+description, and on 2026-12-26 explicitly instructed: "R7 都接受" (accept all
+of R7). The authoritative records are the [R7 follow-up section in
+`docs/security/adapted-plugins.md`](../../../docs/security/adapted-plugins.md#follow-up-maintainer-risk-acceptance-r7-2026-12-26)
+and the [ticket 26 R7 addendum](26-security-verification-and-adversarial-review.md#follow-up-r7-risk-acceptance-addendum-2026-12-26).
+
+Under that acceptance, all listed R7 residual risks for the current reviewed
+pins `ai-bridge@0.1.0` and `ma@0.1.0` are accepted as project residual risk,
+and R7 is no longer an unaccepted release/use gate for these reviewed inputs.
+This is risk acceptance only, not remediation or elimination, not a security
+certification, not legal advice or a license waiver, and not authorization for
+external redistribution or use outside this project. It does not waive
+undisclosed telemetry or exfiltration or future drift; any changed commit,
+version, lockfile, dependency, artifact or pin requires fresh ADR-0024 review.
+Ticket 01 remains resolved only for its original reviewed-baseline and
+dependency-readiness slice. This addendum adds no runtime, mount-security,
+cross-cutting security, platform or full-migration acceptance and changes none
+of the evidence, counts, dates or platform states above.

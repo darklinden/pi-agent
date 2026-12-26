@@ -62,3 +62,24 @@ the reviewed baseline. It does not claim the accepted risks are eliminated,
 does not replace legal advice, and does not resolve the independent migration
 coverage/platform gaps or other tickets. The fail-closed audit still reports
 those gaps separately.
+
+## Follow-up R7 risk acceptance addendum (2026-12-26)
+
+The closure above is preserved as the record of what was accepted at that
+time. Subsequently, the maintainer received the complete R7 description
+covering both reference CLIs, and on 2026-12-26 explicitly instructed:
+"R7 都接受" (accept all of R7). The authoritative record of this project risk
+acceptance is the [R7 follow-up section in
+`docs/security/adapted-plugins.md`](../../../docs/security/adapted-plugins.md#follow-up-maintainer-risk-acceptance-r7-2026-12-26).
+It accepts all disclosed R7 residual risks for the current reviewed pins
+`ai-bridge@0.1.0` and `ma@0.1.0` as project residual risk. R7 is no longer an
+unaccepted release/use gate for these reviewed inputs.
+
+This is risk acceptance only. It is not remediation, not elimination, not a
+security certification or legal opinion, and not a license waiver or
+authorization for external redistribution or use outside this project. It
+does not waive undisclosed telemetry or exfiltration or future drift; any
+changed commit, version, lockfile, dependency, artifact or pin requires fresh
+review under ADR-0024. It changes no pin, runtime or platform result, ticket
+scope or migration completion claim. Ticket 26 remains resolved as recorded
+above.
