@@ -1,0 +1,52 @@
+{
+  "schema": "pi-agent.runtime-evidence.v1",
+  "platform": "darwin",
+  "subject": {
+    "schema": "pi-agent.shipped-surface.v1",
+    "sourceBase": "f882d8e282fa321dfa8244a059203acc72f7cfd1",
+    "files": 370,
+    "sha256": "8f670853af9089f8a69bfada0538ec617a3cc2a87b583fb421c6231ed39edf0d"
+  },
+  "recordedAt": "2026-12-26",
+  "environment": {
+    "os": "macOS darwin",
+    "node": "26.15.0",
+    "pi": "1.7.0",
+    "zsh": "5.9",
+    "network": "offline; --offline RPC get_commands only"
+  },
+  "collectionCommand": "PYTHONDONTWRITEBYTECODE=1 node --test test/home-runtime-smoke.test.mjs",
+  "collectionResult": "exit 0; 6 tests; 6 passed; 0 failed; 0 skipped",
+  "rows": {
+    "pi-agent": {
+      "state": "supported and tested",
+      "command": "PYTHONDONTWRITEBYTECODE=1 node --test test/home-runtime-smoke.test.mjs",
+      "observation": "bin/pi-agent launched real pi 1.7.0 offline; RPC get_commands succeeded; only shared permission, plan-mode and sandbox links plus pi-agent home exist; no owned capability command"
+    },
+    "pi-blender": {
+      "state": "supported and tested",
+      "command": "PYTHONDONTWRITEBYTECODE=1 node --test test/home-runtime-smoke.test.mjs",
+      "observation": "bin/pi-blender launched real pi 1.7.0 offline; RPC get_commands exposed extension command /blender only; owned 30-pi-blender link and Blender runtime state were created in the isolated home; no other home or DSH state"
+    },
+    "pi-jailbreak": {
+      "state": "supported and tested",
+      "command": "PYTHONDONTWRITEBYTECODE=1 node --test test/home-runtime-smoke.test.mjs",
+      "observation": "bin/pi-jailbreak launched real pi 1.7.0 offline; RPC get_commands exposed extension command /purge only; owned 30-pi-jailbreak link was created; no purge state was seeded; no other home or DSH state"
+    },
+    "pi-photocraft": {
+      "state": "supported and tested",
+      "command": "PYTHONDONTWRITEBYTECODE=1 node --test test/home-runtime-smoke.test.mjs",
+      "observation": "bin/pi-photocraft launched real pi 1.7.0 offline; RPC get_commands succeeded with no owned capability command; native mcp.json was prepared; only shared links plus pi-photocraft home exist; no DSH state"
+    },
+    "pi-sillytavern": {
+      "state": "supported and tested",
+      "command": "PYTHONDONTWRITEBYTECODE=1 node --test test/home-runtime-smoke.test.mjs",
+      "observation": "bin/pi-sillytavern launched real pi 1.7.0 offline; RPC get_commands exposed extension command /sillytavern only; owned 30-pi-sillytavern link and home-local sillytavern-presets/presets.json were initialized; no other home or DSH state"
+    },
+    "pi-unity": {
+      "state": "supported and tested",
+      "command": "PYTHONDONTWRITEBYTECODE=1 node --test test/home-runtime-smoke.test.mjs",
+      "observation": "bin/pi-unity launched real pi 1.7.0 offline; RPC get_commands succeeded with no owned capability command; native mcp.json was prepared; only shared links plus pi-unity home exist; no DSH state"
+    }
+  }
+}
