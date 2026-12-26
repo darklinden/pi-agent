@@ -47,6 +47,7 @@ import {
 import { createBlenderOpTool, OP_TOOL_NAME } from "../assets/blender/op-tool.mjs";
 import { MAX_INLINE_IMAGE_BYTES } from "../assets/blender/python-kernel.mjs";
 import { buildShapeSearchPlan, parseShapeSearchPayload, runShapeSearch, SHAPE_SEARCH_SKELETON } from "../assets/blender/op-shape-search.mjs";
+import { montageKwargs } from "../assets/blender/op-gateway.mjs";
 
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const referenceRoot = join(projectRoot, "third-party/dsh-blender-plugin");
@@ -227,7 +228,7 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 		const key = `${row.family}/${row.op}`;
 		assert.equal(keys.has(key), false);
 		keys.add(key);
-		assert.ok([14, 15, 16].includes(row.owner_ticket));
+		assert.ok([14, 15, 16, 27, 28, 29, 30, 31, 32, 33, 34, 35].includes(row.owner_ticket));
 		assert.deepEqual(row.caps, entry.caps);
 		assert.equal(row.write_scope, entry.writeScope);
 		assert.equal(row.requires_session, entry.requiresSession);
@@ -238,22 +239,24 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 			assert.equal(row.route.timeout_ms, entry.route.timeoutMs);
 		}
 		if (row.status === "delivered") {
-			assert.ok([14, 15].includes(row.owner_ticket));
+			assert.ok([14, 15, 16].includes(row.owner_ticket));
 			assert.equal(typeof row.fixture, "string");
 			const behavior = fixtures.fixtures[row.fixture];
 			assert.ok(behavior, `${row.full_name} requires a behavioral fixture`);
 			assert.equal(behavior.op, row.full_name);
 			assert.equal(behavior.family, row.family);
 			assert.equal(typeof behavior.action, "string");
-			if (row.owner_ticket === 15) assert.equal(behavior.route.kind, entry.route.kind);
+			if ([15, 16].includes(row.owner_ticket)) assert.equal(behavior.route.kind, entry.route.kind);
 			if (entry.route.kind === "dispatch") {
 				assert.equal(behavior.route.address, entry.route.address);
 				assert.equal(behavior.route.sub_op, entry.route.subOp);
 				assert.equal(behavior.route.timeout_ms, entry.route.timeoutMs);
-			} else {
+			} else if (entry.route.kind === "host-orchestration") {
 				assert.equal(row.full_name, "shape_search");
 				assert.equal(entry.route.handler, "shape_search");
 				assert.equal(behavior.route.handler, entry.route.handler);
+			} else {
+				assert.deepEqual(behavior.route, row.route);
 			}
 			assert.equal(typeof behavior.response, "object");
 			assert.equal(behavior.expect.verdict === null || typeof behavior.expect.verdict === "string", true);
@@ -266,11 +269,11 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 			assert.equal(row.status, "pending");
 			assert.equal(row.fixture, null);
 			assert.equal(row.delivered_evidence, null);
-			assert.ok(row.owner_ticket === 16 || ["surface_blend", "surface_offset", "surface_fit"].includes(row.full_name), row.full_name);
+			assert.ok([16, 27, 28, 29, 30, 31, 32, 33, 34, 35].includes(row.owner_ticket) || ["surface_blend", "surface_offset", "surface_fit"].includes(row.full_name), row.full_name);
 		}
 	}
 	assert.equal(coverage.counts.delivered, delivered.length);
-	assert.equal(delivered.length, 98);
+	assert.equal(delivered.length, 193);
 	assert.deepEqual(delivered.filter((row) => row.owner_ticket === 14).map((row) => row.full_name).sort(), ["fix_decimate", "fix_help", "fix_repair", "fix_selftest"]);
 	assert.equal(delivered.filter((row) => row.owner_ticket === 15).length, 94);
 	const unimplemented = coverage.ops.filter((row) => ["surface_blend", "surface_offset", "surface_fit"].includes(row.full_name));
@@ -280,16 +283,31 @@ test("coverage manifest assigns all 239 entries and only fixture-backed entries 
 		["surface", 15, "pending", null, null],
 	]);
 	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 15 && !unimplemented.includes(row)).every((row) => row.status === "delivered" && row.fixture && row.delivered_evidence), true);
-	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 16).every((row) => row.status === "pending" && row.fixture === null), true);
+	assert.equal(delivered.filter((row) => row.owner_ticket === 16).length, 95);
+	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 16).every((row) => row.status === "delivered" && row.fixture && row.delivered_evidence === "observed-headless"), true);
+	const splitOwners = { 27: 8, 28: 7, 29: 4, 30: 10, 31: 8, 32: 2, 33: 2, 34: 1, 35: 1 };
+	for (const [owner, count] of Object.entries(splitOwners)) {
+		const rows = coverage.ops.filter((row) => row.owner_ticket === Number(owner));
+		assert.equal(rows.length, count, owner);
+		assert.equal(rows.every((row) => row.status === "pending" && row.fixture === null && row.delivered_evidence === null), true);
+		assert.equal(coverage.tickets[owner].status, "pending");
+	}
+	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 32).every((row) => ["evidence", "ledger"].includes(row.full_name)), true);
+	assert.equal(coverage.ops.filter((row) => row.owner_ticket === 33).every((row) => ["blockout_turntable", "gate_deliver"].includes(row.full_name)), true);
+	assert.deepEqual(coverage.ops.filter((row) => row.owner_ticket === 34).map((row) => row.full_name), ["help"]);
+	assert.deepEqual(coverage.ops.filter((row) => row.owner_ticket === 35).map((row) => row.full_name), ["asm_repair"]);
+	assert.equal(coverage.counts.pending, 46);
 	assert.equal(Object.keys(fixtures.fixtures).length, delivered.length);
-	const ownerCounts = { 14: 0, 15: 0, 16: 0 };
+	const ownerCounts = { 14: 0, 15: 0, 16: 0, 27: 0, 28: 0, 29: 0, 30: 0, 31: 0, 32: 0, 33: 0, 34: 0, 35: 0 };
 	for (const row of coverage.ops) ownerCounts[row.owner_ticket] += 1;
 	assert.deepEqual(coverage.counts.by_owner_ticket, ownerCounts);
 	assert.ok(ownerCounts[15] > 0 && ownerCounts[16] > 0);
-	for (const ticket of [14, 15, 16]) assert.ok(coverage.tickets[ticket].title.length > 0);
+	for (const ticket of [14, 15, 16, 27, 28, 29, 30, 31, 32, 33, 34, 35]) assert.ok(coverage.tickets[ticket].title.length > 0);
 	assert.equal(coverage.tickets[14].status, "delivered");
 	assert.equal(coverage.tickets[15].status, "incomplete");
-	assert.equal(coverage.tickets[16].status, "pending");
+	assert.equal(coverage.tickets[16].status, "delivered");
+	assert.equal(coverage.families.find((family) => family.family === "qc").owner_tickets.join(","), "16,31");
+	assert.equal(coverage.families.find((family) => family.family === "vision").owner_tickets.join(","), "27");
 });
 
 test("plan gate mode follows read-only, session-read, session-free and host-local policies", () => {
@@ -722,11 +740,138 @@ test("blender_op maps Gateway refusals, transport failures and logical failures 
 	assert.equal(optFailed.content[0].text.includes(secret), false);
 });
 
+test("montageKwargs enforces the reference alias and parameter contract", () => {
+	const invalid = (args, fragment) => {
+		const result = montageKwargs(args);
+		assert.equal(result.ok, false);
+		assert.equal(result.op, "montage");
+		assert.equal(result.code, "invalid_params");
+		assert.match(result.error, /^montage: /);
+		assert.ok(result.error.includes(fragment), result.error);
+	};
+	invalid(null, "args 必须是对象");
+	invalid([], "args 必须是对象");
+	invalid("images", "args 必须是对象");
+	invalid({}, "非空");
+	invalid({ images: [] }, "非空");
+	invalid({ paths: [] }, "非空");
+	invalid({ images: "sheet.png" }, "images 必须是路径数组");
+	invalid({ paths: {} }, "paths 必须是路径数组");
+	invalid({ paths: ["a.png"], extra: true }, "未知参数：extra");
+	invalid({ images: ["a.png"], paths: ["b.png"] }, "别名冲突");
+	invalid({ paths: [null] }, "非空字符串路径");
+	invalid({ paths: ["a.png", ""] }, "非空字符串路径");
+	invalid({ paths: ["a.png", "   "] }, "非空字符串路径");
+	invalid({ paths: [42] }, "非空字符串路径");
+	invalid({ paths: ["a.png"], cols: "2" }, "cols 必须是正整数");
+	invalid({ paths: ["a.png"], cols: 1.5 }, "cols 必须是正整数");
+	invalid({ paths: ["a.png"], cols: 0 }, "cols 必须是正整数");
+	invalid({ paths: ["a.png"], cols: true }, "cols 必须是正整数");
+	invalid({ paths: ["a.png"], tile: "96" }, "tile 必须是 48 到 2048 的整数");
+	invalid({ paths: ["a.png"], tile: 47 }, "tile 必须是 48 到 2048 的整数");
+	invalid({ paths: ["a.png"], tile: 2049 }, "tile 必须是 48 到 2048 的整数");
+	invalid({ paths: ["a.png"], tile: 96.5 }, "tile 必须是 48 到 2048 的整数");
+	invalid({ paths: ["a.png"], out: 12 }, "out 必须是非空字符串路径");
+	invalid({ paths: ["a.png"], out: "   " }, "out 必须是非空字符串路径");
+	invalid({ paths: ["a.png"], labels: "A" }, "labels 必须是字符串数组");
+	invalid({ paths: ["a.png"], labels: ["A", 2] }, "labels 必须是字符串数组");
+	invalid({ paths: ["a.png"], grid: "3" }, "grid 必须是非负整数");
+	invalid({ paths: ["a.png"], grid: -1 }, "grid 必须是非负整数");
+	invalid({ paths: ["a.png"], grid: 2.5 }, "grid 必须是非负整数");
+	invalid({ paths: ["a.png"], scale_m: "1" }, "scale_m 必须是正的有限数值");
+	invalid({ paths: ["a.png"], scale_m: 0 }, "scale_m 必须是正的有限数值");
+	invalid({ paths: ["a.png"], scale_m: Number.POSITIVE_INFINITY }, "scale_m 必须是正的有限数值");
+	invalid({ paths: ["a.png"], scale_m: Number.NaN }, "scale_m 必须是正的有限数值");
+	assert.deepEqual(montageKwargs({ paths: ["a.png"], cols: 2, tile: 96, labels: ["A"], grid: 1, scale_m: 1, out: "sheet.png" }), {
+		ok: true,
+		kwargs: {
+			paths: ["a.png"],
+			cols: 2,
+			tile: 96,
+			out: "sheet.png",
+			labels: ["A"],
+			grid: 1,
+			scale_m: 1,
+		},
+	});
+	assert.deepEqual(montageKwargs({ images: ["a.png"], paths: ["a.png"], cols: 1 }), { ok: true, kwargs: { paths: ["a.png"], cols: 1 } });
+	assert.deepEqual(montageKwargs({ images: ["a.png"], cols: undefined }), { ok: true, kwargs: { paths: ["a.png"] } });
+	const source = { images: ["a.png"], cols: 2 };
+	const normalized = montageKwargs(source);
+	assert.equal(normalized.ok, true);
+	assert.notEqual(normalized.kwargs.paths, source.images);
+	assert.deepEqual(source, { images: ["a.png"], cols: 2 });
+});
+
+test("ticket 16 receipts preserve observed assembly, policy and render evidence without pending fixtures", () => {
+	const manifest = JSON.parse(readFileSync(join(assetRoot, "op-fixtures.json"), "utf8"));
+	assert.equal(manifest.observed.ticket16_real_runtime_captures, 95);
+	assert.deepEqual(Object.keys(manifest.observed.ticket16_excluded_observations).sort(), ["t16-asm-repair", "t16-help-montage"]);
+	assert.equal(manifest.observed.ticket16_excluded_real_responses, undefined);
+	assert.equal(Object.keys(manifest.fixtures).length, 193);
+	for (const key of ["t16-blockout-turntable", "t16-gate-deliver", "t16-contract-evidence", "t16-contract-ledger", "t16-asm-repair", "t16-help-montage"]) assert.equal(manifest.fixtures[key], undefined);
+	for (const key of Object.keys(manifest.fixtures).filter((name) => name.startsWith("t16-"))) {
+		assert.equal(JSON.stringify(manifest.fixtures[key].response).includes(projectRoot), false, key);
+	}
+	const reply = (key) => manifest.fixtures[key].response;
+	const scan = reply("t16-asm-scan");
+	assert.equal(scan.ok, true);
+	assert.equal(scan.verdict, "fail");
+	assert.equal(scan.coverage.complete, true);
+	assert.deepEqual(
+		{ clash: scan.counts.clash, hidden_ok: scan.counts.hidden_ok, contact: scan.counts.contact, gap: scan.counts.gap, float: scan.counts.float, contained: scan.counts.contained, unresolved: scan.counts.unresolved },
+		{ clash: 1, hidden_ok: 1, contact: 1, gap: 1, float: 5, contained: 1, unresolved: 0 },
+	);
+	assert.deepEqual([scan.counts.gap_far, scan.counts.candidates, scan.counts.near_pairs, scan.counts.tested, scan.counts.pairs_total], [40, 4, 1, 5, 45]);
+	assert.equal(reply("t16-asm-gate").export_allowed, false);
+	const merge = reply("t16-asm-merge");
+	assert.equal(merge.verdict, "planned");
+	assert.equal(merge.outputs.written, false);
+	assert.equal(merge.gate, "skipped_dry_run");
+	const exported = reply("t16-asm-export");
+	assert.equal(exported.ok, true);
+	assert.equal(exported.verdict, "pass");
+	assert.deepEqual(exported.formats_ok, exported.formats);
+	assert.equal(exported.gate.export_allowed, true);
+	assert.deepEqual(exported.gate.coverage, { gates: 6, enabled: 6, ran: 6, disabled: 0, skipped: 0, complete: true });
+	assert.equal(exported.files.manifest.endsWith("fixture_gated_manifest.json"), true);
+	assert.equal(exported.files.ledger.endsWith("merge_ledger.jsonl"), true);
+	const refusal = reply("t16-contract-destructive-guard");
+	assert.equal(refusal.ok, false);
+	assert.equal(refusal.allowed, false);
+	assert.equal(refusal.code, "Unsupported Destructive Merge");
+	assert.equal(refusal.blocked_by[0].forbidden_listed, true);
+	assert.equal(manifest.fixtures["t16-contract-destructive-guard"].expect.isError, true);
+	assert.equal(manifest.fixtures["t16-contract-destructive-guard"].expect.outer_ok, true);
+	const mate = reply("t16-contract-mate-check");
+	assert.equal(mate.verdict, "supported");
+	assert.equal(mate.measured, true);
+	assert.equal(reply("t16-contract-interference-report").offenders.length, 0);
+	const views = reply("t16-qc-render-views");
+	assert.equal(views.ok, true);
+	assert.equal(views.jsonl_lines, 1);
+	assert.equal(views.views[0].view, "front");
+	assert.equal(views.views[0].bytes, 5033);
+	assert.equal(views.views[0].engine, "BLENDER_EEVEE_NEXT");
+	assert.equal(views.views[0].path.endsWith("fixture_front.png"), true);
+	assert.equal(reply("t16-animation-report").verdict, "degraded");
+	assert.equal(reply("t16-animation-report").sampling.sample_count, 10);
+	assert.deepEqual(reply("t16-animation-report").bones, []);
+	const evaluation = reply("t16-eval-run");
+	assert.equal(evaluation.verdict, "pass");
+	assert.deepEqual([evaluation.capture_rate, evaluation.caught, evaluation.total, evaluation.false_positive], [1, 27, 27, 0]);
+	const visual = reply("t16-visualreport-report");
+	assert.equal(visual.verdict, "fail");
+	assert.equal(visual.metrics.iou_min, 0.8829);
+	assert.equal(visual.top_defects[0].kind, "missing");
+	assert.equal(visual.top_defects[0].area_px, 156);
+});
+
 test("delivered vertical family fixtures exercise every manifest entry through blender_op", async () => {
 	const coverage = JSON.parse(readFileSync(join(assetRoot, "op-coverage.json"), "utf8"));
 	const manifest = JSON.parse(readFileSync(join(assetRoot, "op-fixtures.json"), "utf8"));
 	const delivered = coverage.ops.filter((row) => row.status === "delivered");
-	assert.equal(delivered.length, 98);
+	assert.equal(delivered.length, 193);
 	for (const row of delivered) {
 		const behavior = manifest.fixtures[row.fixture];
 		const h = fakeGateway({ planAction: (_caller, body) => ({ ok: true, op: body.op, result: structuredClone(behavior.response) }) });
@@ -908,6 +1053,200 @@ async function post(port, pathname, body, caller = MAIN) {
 	return { status: response.status, json: await response.json() };
 }
 
+test("live Gateway routes ticket-16 alias, render and montage families to the bundled module shapes", async () => {
+	const paths = fixture("ticket16-routes");
+	const gateway = makeGateway(paths);
+	await gateway.start();
+	const port = gateway.port;
+	const coverage = JSON.parse(readFileSync(join(assetRoot, "op-coverage.json"), "utf8"));
+	const manifest = JSON.parse(readFileSync(join(assetRoot, "op-fixtures.json"), "utf8"));
+	let current = () => ({ ok: true });
+	const addon = await connectScriptedAddon(gateway, () => ({ value: current() }));
+	const attached = gateway.sessions.attach(MAIN, { instanceId: "inst-op" });
+	assert.equal(attached.ok, true);
+	const sessionId = attached.session.id;
+	const routed = coverage.ops.filter((row) => row.owner_ticket === 16 && row.status === "delivered" && ["deliver", "render", "qc-render"].includes(row.route.kind));
+	assert.deepEqual(routed.map((row) => row.full_name).sort(), ["deliver_export", "deliver_help", "deliver_verify", "qc_render_catalog", "qc_render_help", "qc_render_views", "render_help", "render_lock", "render_status"]);
+	for (const row of routed) {
+		const behavior = manifest.fixtures[row.fixture];
+		current = () => structuredClone(behavior.response);
+		const before = addon.executes.length;
+		const response = await post(port, "/plan", { op: row.full_name, args: behavior.args, sessionId });
+		assert.equal(response.status, 200, row.full_name);
+		assert.equal(response.json.ok, true, row.full_name);
+		assert.equal(response.json.op, row.full_name);
+		assert.deepEqual(response.json.result, behavior.response, row.full_name);
+		assert.equal(addon.executes.length, before + 1, row.full_name);
+		const code = addon.executes.at(-1).code;
+		assert.match(code, /_pi_op_boot\.invoke/);
+		assert.ok(code.includes(`K.api(${JSON.stringify(row.route.address)})`), row.full_name);
+		if (row.route.kind === "deliver") {
+			const rest = row.full_name.slice(8);
+			assert.ok(code.includes(`K.api("export.deliver")["dispatch"](${JSON.stringify(rest)}, ${JSON.stringify(JSON.stringify(behavior.args))})`), row.full_name);
+		} else {
+			const rest = row.full_name.slice(row.route.kind === "render" ? 7 : 3);
+			assert.ok(code.includes(`["dispatch"](${JSON.stringify(rest)}, `), `${row.full_name}: ${rest}`);
+		}
+		assert.ok(code.includes(JSON.stringify(JSON.stringify(behavior.args))), row.full_name);
+	}
+	const beforeMontage = addon.executes.length;
+	const montage = manifest.fixtures["t16-montage"];
+	const montageArgs = structuredClone(montage.args);
+	current = () => structuredClone(montage.response);
+	const montageResponse = await post(port, "/plan", { op: "montage", args: montageArgs, sessionId });
+	assert.equal(montageResponse.status, 200);
+	assert.equal(montageResponse.json.ok, true);
+	assert.deepEqual(montageResponse.json.result, montage.response);
+	assert.equal(addon.executes.length, beforeMontage + 1);
+	const montageCode = addon.executes.at(-1).code;
+	assert.ok(montageCode.includes('K.api("render.montage")["montage"](**_pi_op_args)'));
+	assert.ok(montageCode.includes(JSON.stringify(JSON.stringify(montageKwargs(montageArgs).kwargs))));
+	assert.equal(montageCode.includes('"images"'), false);
+	for (const badArgs of [
+		{ paths: ["a.png"], unexpected: true },
+		{ images: "a.png" },
+		{ images: ["a.png"], paths: ["b.png"] },
+		{ paths: [] },
+		{ paths: [null] },
+		{ paths: ["a.png"], cols: "bad" },
+	]) {
+		const response = await post(port, "/plan", { op: "montage", args: badArgs, sessionId });
+		assert.equal(response.status, 200);
+		assert.deepEqual(response.json, { ok: true, op: "montage", result: montageKwargs(badArgs) });
+		assert.equal(response.json.result.ok, false);
+		assert.equal(response.json.result.code, "invalid_params");
+		assert.equal(addon.executes.length, beforeMontage + 1);
+	}
+	for (const pendingOp of ["motion_measure", "gui_frame"]) {
+		const response = await post(port, "/plan", { op: pendingOp, args: {}, sessionId });
+		assert.equal(response.status, 501, pendingOp);
+		assert.equal(response.json.ok, false, pendingOp);
+		assert.equal(response.json.code, "route_unimplemented", pendingOp);
+		assert.equal(response.json.retryable, false, pendingOp);
+		assert.equal(addon.executes.length, beforeMontage + 1, pendingOp);
+	}
+});
+
+test("live Gateway hands render jobs to the queue without executing or claiming completion", async () => {
+	const paths = fixture("ticket16-jobs");
+	const gateway = makeGateway(paths);
+	await gateway.start();
+	const port = gateway.port;
+	const manifest = JSON.parse(readFileSync(join(assetRoot, "op-fixtures.json"), "utf8"));
+	let current = () => ({ ok: true, unexpected: true });
+	const addon = await connectScriptedAddon(gateway, () => ({ value: current() }));
+	const attached = gateway.sessions.attach(MAIN, { instanceId: "inst-op" });
+	assert.equal(attached.ok, true);
+	const sessionId = attached.session.id;
+	const queue = gateway.jobQueue;
+	assert.ok(queue);
+	const originalSubmit = queue.submit;
+	const submissions = [];
+	queue.submit = async (identity, input) => {
+		submissions.push({ identity, input });
+		return { id: `job-fixture-${submissions.length}`, status: "queued", kind: input.kind };
+	};
+	try {
+		const catalog = manifest.fixtures["t16-qc-render-catalog"];
+		current = () => structuredClone(catalog.response);
+		const catalogResponse = await post(port, "/plan", { op: "qc_render_catalog", args: { ...catalog.args, asJob: true }, sessionId });
+		assert.equal(catalogResponse.status, 200);
+		assert.equal(catalogResponse.json.ok, true);
+		assert.deepEqual(catalogResponse.json.result, catalog.response);
+		assert.equal(submissions.length, 0);
+		assert.equal(addon.executes.length, 1);
+		const baselineExecutions = addon.executes.length;
+		const views = manifest.fixtures["t16-qc-render-views"];
+		current = () => ({ ok: true, unexpected: true });
+		const qcArgs = { ...views.args, asJob: true };
+		const qcResponse = await post(port, "/plan", { op: "qc_render_views", args: qcArgs, sessionId });
+		assert.equal(qcResponse.status, 200);
+		assert.equal(qcResponse.json.ok, true);
+		assert.equal(addon.executes.length, baselineExecutions);
+		assert.equal(submissions.length, 1);
+		const qcInput = submissions[0].input;
+		assert.equal(submissions[0].identity && typeof submissions[0].identity, "object");
+		assert.deepEqual(Object.keys(qcInput).sort(), ["engine", "kind", "outdir", "script", "timeout_ms"]);
+		assert.equal(qcInput.kind, "headless");
+		assert.equal(qcInput.timeout_ms, 900000);
+		assert.equal(qcInput.outdir, views.args.outdir);
+		assert.equal(qcInput.engine, "eevee");
+		assert.ok(qcInput.script.includes('_pi_op_out = K.api("render.qc_render")["render_views"](_pi_op_args)'));
+		assert.ok(qcInput.script.includes('print("HEADLESS " + (_pi_op_out if isinstance(_pi_op_out, str) else _pi_op_json.dumps(_pi_op_out, ensure_ascii=False)))'));
+		assert.ok(qcInput.script.includes(JSON.stringify(JSON.stringify({ res: views.args.res, samples: views.args.samples, views: views.args.views, outdir: views.args.outdir, tag: views.args.tag }))));
+		assert.equal(qcInput.script.includes("asJob"), false);
+		assert.deepEqual(qcResponse.json.result, {
+			ok: true,
+			mode: "job",
+			jobId: "job-fixture-1",
+			ms: 0,
+			outdir: views.args.outdir,
+			logDir: null,
+			jsonl: join(views.args.outdir, "render_views.jsonl"),
+			job: { id: "job-fixture-1", status: "queued", kind: "headless" },
+			hint: '长活已转作业层：用 blender_run(action="status", id="job-fixture-1") 跟进；不要当作已完成渲染',
+		});
+		const turnArgs = {
+			objects: ["BO-fixturebench-top"],
+			out_dir: "tmp/turn-job-output",
+			frames: 4,
+			fps: 4,
+			res: [96, 96],
+			fmt: "mp4",
+			asJob: true,
+			file: "source-scene.blend",
+			timeoutMs: 43210,
+		};
+		const turnResponse = await post(port, "/plan", { op: "blockout_turntable", args: turnArgs, sessionId });
+		assert.equal(turnResponse.status, 200);
+		assert.equal(turnResponse.json.ok, true);
+		assert.equal(addon.executes.length, baselineExecutions);
+		assert.equal(submissions.length, 2);
+		const turnInput = submissions[1].input;
+		assert.deepEqual(Object.keys(turnInput).sort(), ["file", "kind", "outdir", "script", "timeout_ms"]);
+		assert.equal(turnInput.kind, "headless");
+		assert.equal(turnInput.file, "source-scene.blend");
+		assert.equal(turnInput.outdir, "tmp/turn-job-output");
+		assert.equal(turnInput.timeout_ms, 43210);
+		assert.ok(turnInput.script.includes('_pi_op_out = K.api("geometry.blockout")["turntable"](**_pi_op_args)'));
+		assert.ok(turnInput.script.includes('print("HEADLESS " + (_pi_op_out if isinstance(_pi_op_out, str) else _pi_op_json.dumps(_pi_op_out, ensure_ascii=False)))'));
+		for (const removed of ["asJob", "timeoutMs", "source-scene.blend", "file"]) assert.equal(turnInput.script.includes(removed), false, removed);
+		assert.ok(turnInput.script.includes(JSON.stringify(JSON.stringify({ objects: turnArgs.objects, out_dir: turnArgs.out_dir, frames: 4, fps: 4, res: [96, 96], fmt: "mp4" }))));
+		assert.equal(turnResponse.json.result.ok, true);
+		assert.equal(turnResponse.json.result.mode, "job");
+		assert.equal(turnResponse.json.result.jobId, "job-fixture-2");
+		assert.equal(turnResponse.json.result.jsonl, undefined);
+		assert.equal(turnResponse.json.result.hint.includes("不要当作已完成渲染"), true);
+		assert.deepEqual(turnResponse.json.result.job, { id: "job-fixture-2", status: "queued", kind: "headless" });
+		const available = gateway.jobQueue;
+		gateway.jobQueue = null;
+		const unavailable = await post(port, "/plan", { op: "qc_render_views", args: qcArgs, sessionId });
+		gateway.jobQueue = available;
+		assert.notEqual(unavailable.status, 200);
+		assert.equal(unavailable.json.ok, false);
+		assert.equal(unavailable.json.code, "job_queue_unavailable");
+		assert.equal(unavailable.json.stage, "job");
+		assert.equal(unavailable.json.retryable, false);
+		assert.match(unavailable.json.error, /requires the Gateway job queue/);
+		queue.submit = async () => {
+			const error = new Error("queue capacity reached");
+			error.code = "queue_full";
+			error.stage = "job";
+			throw error;
+		};
+		const rejected = await post(port, "/plan", { op: "qc_render_views", args: qcArgs, sessionId });
+		assert.equal(rejected.json.ok, false);
+		assert.equal(rejected.json.code, "queue_full");
+		assert.equal(rejected.json.stage, "job");
+		assert.equal(rejected.json.error, "queue capacity reached");
+		assert.equal(rejected.json.retryable, false);
+		assert.equal(submissions.length, 2);
+	} finally {
+		queue.submit = originalSubmit;
+		gateway.jobQueue = queue;
+	}
+});
+
 test("live Gateway executes fixture-backed fix ops through scripted addon and enforces gates over HTTP", async () => {
 	const paths = fixture("gateway");
 	const gateway = makeGateway(paths);
@@ -995,6 +1334,7 @@ test("live Gateway executes fixture-backed fix ops through scripted addon and en
 			assert.ok(code.includes("_pi_op_kit.api = _pi_op_compat_api"));
 			assert.ok(code.includes('"vehicle": "assembly.vehicle"'));
 			assert.ok(code.includes('"img": "render.imgtools"'));
+			assert.ok(code.includes('"gate": "workflow.gate"'));
 			assert.ok(code.includes("if isinstance(address, str):"));
 			assert.ok(code.includes("_pi_op_module._api = _pi_op_kit.api"));
 		}

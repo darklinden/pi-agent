@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { catalogHelpPayload, catalogPayload, getOp, helpAllText, OP_PLAN_META_OPS, planGateMode, planOpSuggestion } from "./op-catalog.mjs";
 import { buildOptArgs, buildPresetArgs, invalidParams, redactValue } from "./op-response.mjs";
 import { runShapeSearch } from "./op-shape-search.mjs";
@@ -46,7 +46,7 @@ function runtimeBootstrap(gateway) {
 		"    _pi_op_kit_api = _pi_op_kit.api",
 		"    def _pi_op_compat_api(address, *args, **kwargs):",
 		"        if isinstance(address, str):",
-		"            address = {\"vehicle\": \"assembly.vehicle\", \"img\": \"render.imgtools\"}.get(address, address)",
+		"            address = {\"vehicle\": \"assembly.vehicle\", \"img\": \"render.imgtools\", \"gate\": \"workflow.gate\"}.get(address, address)",
 		"        return _pi_op_kit_api(address, *args, **kwargs)",
 		"    _pi_op_compat_api._pi_op_legacy_module_aliases = True",
 		"    _pi_op_kit.api = _pi_op_compat_api",
@@ -90,6 +90,20 @@ function moduleDispatchCode(address, subOp, args) {
 	].join("\n");
 }
 
+function moduleAliasCode(address, name, args) {
+	const payload = plain(args) && plain(args.args) ? args.args : args;
+	return moduleDispatchCode(address, name, payload ?? {});
+}
+
+function directModuleCode(address, name, args) {
+	return [
+		"import json as _pi_op_json",
+		`_pi_op_args = _pi_op_json.loads(${pyString(JSON.stringify(args ?? {}))})`,
+		`_pi_op_out = K.api(${pyString(address)})[${pyString(name)}](**_pi_op_args)`,
+		'print("LOOP " + (_pi_op_out if isinstance(_pi_op_out, str) else _pi_op_json.dumps(_pi_op_out, ensure_ascii=False)))',
+	].join("\n");
+}
+
 function generatorDispatchCode(address, subOp, args, runtimeRoot) {
 	return [
 		"import json as _pi_op_json, os as _pi_op_os, subprocess as _pi_op_subprocess",
@@ -114,14 +128,131 @@ function generatorDispatchCode(address, subOp, args, runtimeRoot) {
 	].join("\n");
 }
 
-async function executeModule(gateway, address, subOp, args, timeoutMs, instanceId) {
-	const code = address === "geometry.generator" && ["run", "selftest"].includes(subOp)
-		? generatorDispatchCode(address, subOp, args, runtimePaths(gateway).mappedRoot)
-		: moduleDispatchCode(address, subOp, args);
+async function executeCode(gateway, code, timeoutMs, instanceId) {
 	const raw = await sendRuntimeCode(gateway, code, timeoutMs, instanceId);
 	const parsed = extractLoopResult(raw);
 	if (!parsed.ok) return { ok: false, code: "addon_result_invalid", stage: "addon", error: parsed.error, raw: raw?.result ?? raw };
 	return { ok: true, value: parsed.value };
+}
+
+async function executeModule(gateway, address, subOp, args, timeoutMs, instanceId) {
+	const code = address === "geometry.generator" && ["run", "selftest"].includes(subOp)
+		? generatorDispatchCode(address, subOp, args, runtimePaths(gateway).mappedRoot)
+		: moduleDispatchCode(address, subOp, args);
+	return executeCode(gateway, code, timeoutMs, instanceId);
+}
+
+const MONTAGE_KEYS = ["cols", "tile", "out", "labels", "grid", "scale_m"];
+
+function montageInvalid(error) {
+	return { ok: false, op: "montage", code: "invalid_params", error: `montage: ${error}` };
+}
+
+export function montageKwargs(args) {
+	if (!plain(args)) return montageInvalid("args 必须是对象");
+	const unknown = Object.keys(args).filter((key) => key !== "images" && key !== "paths" && !MONTAGE_KEYS.includes(key));
+	if (unknown.length) return montageInvalid(`未知参数：${unknown.join(", ")}`);
+	if (args.images !== undefined && !Array.isArray(args.images)) return montageInvalid("images 必须是路径数组");
+	if (args.paths !== undefined && !Array.isArray(args.paths)) return montageInvalid("paths 必须是路径数组");
+	if (args.images !== undefined && args.paths !== undefined && JSON.stringify(args.images) !== JSON.stringify(args.paths)) {
+		return montageInvalid("images 与 paths 别名冲突，不能同时给不同列表");
+	}
+	const paths = args.images !== undefined ? args.images : args.paths;
+	if (!Array.isArray(paths) || paths.length === 0) return montageInvalid("必须提供非空的 images（或 paths）数组");
+	if (!paths.every((item) => typeof item === "string" && item.trim().length > 0)) return montageInvalid("images/paths 中每项必须是非空字符串路径");
+	if (args.cols !== undefined && (!Number.isInteger(args.cols) || args.cols < 1)) return montageInvalid("cols 必须是正整数");
+	if (args.tile !== undefined && (!Number.isInteger(args.tile) || args.tile < 48 || args.tile > 2048)) return montageInvalid("tile 必须是 48 到 2048 的整数");
+	if (args.out !== undefined && (typeof args.out !== "string" || args.out.trim().length === 0)) return montageInvalid("out 必须是非空字符串路径");
+	if (args.labels !== undefined && (!Array.isArray(args.labels) || !args.labels.every((item) => typeof item === "string"))) return montageInvalid("labels 必须是字符串数组");
+	if (args.grid !== undefined && (!Number.isInteger(args.grid) || args.grid < 0)) return montageInvalid("grid 必须是非负整数");
+	if (args.scale_m !== undefined && (typeof args.scale_m !== "number" || !Number.isFinite(args.scale_m) || args.scale_m <= 0)) return montageInvalid("scale_m 必须是正的有限数值");
+	const payload = { paths: [...paths] };
+	for (const key of MONTAGE_KEYS) {
+		if (args[key] !== undefined) payload[key] = args[key];
+	}
+	return { ok: true, kwargs: payload };
+}
+
+function headlessPrint(value) {
+	return `print("HEADLESS " + (${value} if isinstance(${value}, str) else _pi_op_json.dumps(${value}, ensure_ascii=False)))`;
+}
+
+function jobScriptFor(entry, args) {
+	const payload = plain(args) ? { ...args } : {};
+	delete payload.asJob;
+	if (entry.route.kind === "qc-render") {
+		return [
+			"import json as _pi_op_json",
+			`_pi_op_args = _pi_op_json.loads(${pyString(JSON.stringify(payload))})`,
+			'_pi_op_out = K.api("render.qc_render")["render_views"](_pi_op_args)',
+			headlessPrint("_pi_op_out"),
+		].join("\n");
+	}
+	delete payload.file;
+	delete payload.timeoutMs;
+	return [
+		"import json as _pi_op_json",
+		`_pi_op_args = _pi_op_json.loads(${pyString(JSON.stringify(payload))})`,
+		'_pi_op_out = K.api("geometry.blockout")["turntable"](**_pi_op_args)',
+		headlessPrint("_pi_op_out"),
+	].join("\n");
+}
+
+async function submitOpJob(gateway, identity, entry, op, args) {
+	if (!gateway.jobQueue || typeof gateway.jobQueue.submit !== "function") {
+		return {
+			ok: false,
+			op,
+			code: "job_queue_unavailable",
+			stage: "job",
+			error: `${op} asJob requires the Gateway job queue`,
+			message: "当前 Gateway 未装配作业队列，无法提交无头渲染作业",
+			retryable: false,
+		};
+	}
+	const payload = plain(args) ? args : {};
+	const outdir = String(payload.outdir || payload.out_dir || gateway.paths?.dirs?.snapshots || "");
+	const timeoutMs = Number(payload.timeoutMs) > 0 ? Number(payload.timeoutMs) : entry.route.timeoutMs || 3600000;
+	const input = {
+		kind: "headless",
+		script: jobScriptFor(entry, payload),
+		outdir,
+		timeout_ms: timeoutMs,
+	};
+	if (typeof payload.file === "string" && payload.file.trim()) input.file = payload.file;
+	if (entry.route.kind === "qc-render") input.engine = payload.engine && String(payload.engine) !== "keep" ? String(payload.engine) : "eevee";
+	try {
+		const job = await gateway.jobQueue.submit(identity, input);
+		const jsonl = entry.route.kind === "qc-render" ? join(outdir, "render_views.jsonl") : null;
+		return {
+			ok: true,
+			op,
+			result: {
+				ok: true,
+				mode: "job",
+				jobId: job.id,
+				ms: 0,
+				outdir,
+				logDir: null,
+				...(jsonl ? { jsonl } : {}),
+				job,
+				hint: `长活已转作业层：用 blender_run(action="status", id="${job.id}") 跟进；不要当作已完成渲染`,
+			},
+		};
+	} catch (error) {
+		const message = redactValue(String(error?.message || error));
+		return {
+			ok: false,
+			op,
+			code: error?.code || "job_submit_failed",
+			stage: error?.stage || "job",
+			error: message,
+			message,
+			next_action: redactValue(String(error?.failure?.fix || "检查作业队列容量与参数后重试。")),
+			...(error?.failure?.evidence ? { evidence: redactValue(error.failure.evidence) } : {}),
+			retryable: false,
+		};
+	}
 }
 
 function shapeSearchTransport(gateway, gate) {
@@ -297,7 +428,21 @@ export async function planAction(gateway, caller, rawBody = {}) {
 			retryable: false,
 		};
 	}
-	if (entry.route.kind !== "dispatch") {
+	if ((op === "qc_render_views" || op === "blockout_turntable") && args.asJob) {
+		return await submitOpJob(gateway, identity, entry, op, args);
+	}
+	if (entry.route.kind === "montage") {
+		const kwargs = montageKwargs(args);
+		if (!kwargs.ok) return { ok: true, op, result: kwargs };
+		try {
+			const outcome = await executeCode(gateway, directModuleCode(entry.route.address, "montage", kwargs.kwargs), entry.route.timeoutMs || PLAN_TIMEOUT_MS, gate.instanceId);
+			if (!outcome.ok) return finishGatewayResult(op, outcome);
+			return { ok: true, op, result: redactValue(outcome.value) };
+		} catch (error) {
+			return transportFailure(error, op);
+		}
+	}
+	if (entry.route.kind !== "dispatch" && !["deliver", "render", "qc-render"].includes(entry.route.kind)) {
 		return {
 			ok: false,
 			op,
@@ -310,7 +455,18 @@ export async function planAction(gateway, caller, rawBody = {}) {
 		};
 	}
 	try {
-		const outcome = await executeModule(gateway, entry.route.address, entry.route.subOp, args, entry.route.timeoutMs || PLAN_TIMEOUT_MS, gate.instanceId);
+		const timeoutMs = entry.route.timeoutMs || PLAN_TIMEOUT_MS;
+		const rest = op.slice(entry.route.strip);
+		let outcome;
+		if (entry.route.kind === "deliver") {
+			outcome = await executeCode(gateway, moduleAliasCode(entry.route.address, rest, args), timeoutMs, gate.instanceId);
+		} else if (entry.route.kind === "render") {
+			outcome = await executeModule(gateway, entry.route.address, entry.route.subAliases?.[rest] || rest, args, timeoutMs, gate.instanceId);
+		} else if (entry.route.kind === "qc-render") {
+			outcome = await executeModule(gateway, entry.route.address, rest, args, timeoutMs, gate.instanceId);
+		} else {
+			outcome = await executeModule(gateway, entry.route.address, entry.route.subOp, args, timeoutMs, gate.instanceId);
+		}
 		if (!outcome.ok) return finishGatewayResult(op, outcome);
 		const value = outcome.value;
 		if (value && typeof value === "object" && Array.isArray(value.ops) && value.error === "unknown fix op") {
