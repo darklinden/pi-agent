@@ -87,6 +87,11 @@ assets/purge-rules.mjs  private per-home rule documents, enable metadata and ord
 assets/purge-skills.mjs  personal skill library: bounded folder/ZIP/TAR/TGZ validation, atomic import, managed deletion
 assets/purge-commands.mjs  /purge command controller, preset and other formatters, purge_backups tool and interactive TUI prompt/preset/rule/skill/backup bridges
 assets/purge/LICENSE, assets/purge/NOTICE.md  MIT attribution for adapted reference policy, persona, retry and import-validation approaches
+assets/redteam-store.mjs  private home-local SQLite RedteamStore plus the evidence-ledger exports
+assets/redteam-tools.mjs  pi tool adapter for the implemented data/query/report tools; not mounted by the launcher
+assets/redteam/catalog.json  authoritative 64-tool name/schema/semantics coverage manifest: 55 implemented, 9 pending ticket 23
+assets/redteam/*.mjs  adapted schema, asset/vulnerability/session/PoC/scoring/report semantics, evidence ledger and OS-trash seam
+assets/redteam/LICENSE, UPSTREAM-LICENSE, DISCLOSURE, NOTICE.md  retained MIT and dual-use notices with provenance
 assets/pi-blender.ts   thin pi extension entry mounted only in the pi-blender home
 assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, WebSocket and Gateway
 assets/blender/display/  virtual-gui feature gates, prerequisites, install plans and display providers
@@ -209,6 +214,7 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | `<home>/sillytavern-presets/` | SillyTavern front | Only the `pi-sillytavern` home receives launcher-managed presets here: private `presets.json`, its `.bak`, immutable `originals/` and `launcher-import.json`. Other homes neither mount the extension nor get this store. |
 | `<home>/purge/` | `pi-jailbreak` extension | Never created by the launcher, a first boot, `status`, `show`, `preset status\|list\|show`, `audit`, `help` or empty read-only listings. An explicit `/purge on`, `edit`, `reset` or enabled-to-disabled `/purge off` creates private mode `0700` storage: `tuning.json` (the enabled master switch and layer switches), `prompt-inject.md`, and append-only `audit.jsonl` (`0600` files). Explicit `/purge preset use` writes private `mode.json` (`0600`) for the home default and current pi session. Rule mutations keep private `rules/<id>.md` text and `<id>.json` metadata (`0600`) under the same root; managed skill imports update private `skills.json` (`0600`) atomically. Other homes neither mount the capability nor get this state. |
 | `<home>/skills/` | `pi-jailbreak` extension on explicit import | Never created by the launcher or read-only commands. `/purge skills import` creates the private `0700` home skills root, validates the entire source before writing, and installs only canonical personal bundles `<id>/SKILL.md` with regular resource files (`0600`) plus the purge manifest under `<home>/purge/skills.json`. Existing unmanaged home skills may be displayed as home-only but are never adopted or deleted. Project `.pi/skills`, global `~/.agents/skills` and redteam bundles are outside this library. |
+| `<home>/redteam/` | `RedteamStore` library on explicit construction/open | Never created by the launcher, first boot, `/purge` commands or extension loading. A caller that already holds the private `pi-jailbreak` home may create `engagements/<id>/` (`0700`) with `engagement.yaml`, `assets.db` (`0600`), `agents/`, `runs/`, `reports/`, `shots/`, `incoming/` and `attack-files/`; PoC knowledge is the home-shared `knowledge.db` (`0600`) under `pocs/` (`0700`). Symlinked roots or engagement paths are refused. Shot, PoC and archived-engagement deletion moves data to OS trash first and keeps its index row on failure. Other homes get none of this state. |
 | `<home>/blender/` | `pi-blender` host | Created lazily on extension startup, private mode `0700`: `logs`, `state`, `jobs`, `sessions`, `queue`, `cache`, `vision`, `txn`, `snapshots` and `runtime`; plus the home config, exclusive lock, discovery record and one-time local migration marker. Other homes neither mount the capability nor get this state. |
 | `<home>/pi-plan-mode/drafts/` | launcher | Created with mode `0700` as the plan-mode drafts root and the only extra writable directory added to sandbox settings. |
 | `<home>/keybindings.json` | **pi + you** | Never written by the target launcher. The former picc mode layer and its thinking-key override are retired. |
@@ -452,8 +458,11 @@ owned snapshots with usage, revert and confirmed prune, and the built-in standar
 unrestricted persona presets driven by `/purge preset`. `unrestricted` is a
 pi-native prompt persona only: it adds no tools, changes no host files and never
 overrides pi-permission deny/ask, plan approval, pi-sandbox workspace-write or OS
-permissions. It is not redteam mode; redteam tools, commander roles and stores remain
-unimplemented here. The reference installer, self-update, host patch, anchor and
+permissions. It is not redteam mode; this extension neither mounts redteam tools nor
+opens a redteam store. The separate data layer below is a library only until tickets
+23 and 24 supply orchestration and explicit mode activation; commander roles, preflight
+and the full 64-tool experience are not yet available. The reference installer,
+self-update, host patch, anchor and
 `dsh-go` surfaces and any Web panel are outside this pi-native slice.
 
 The extension is pi-native. It registers only `before_agent_start`,
@@ -743,6 +752,58 @@ Audit writes are best-effort and never break main prompt or retry behavior; a wr
 failure is warned once on stderr. Audit read skips malformed JSONL lines. Reset and
 edit, enable/disable, and default seeding are audited, as are each retry attempt and
 its final outcome.
+
+## Redteam data layer on pi
+
+`assets/redteam-store.mjs` exports `RedteamStore` and the evidence ledger APIs. This is
+macOS-verified data-layer code only: no shipped launcher or `/purge` path imports it or
+registers a redteam tool. Importing it has no side effect. Constructing
+`new RedteamStore({ agentDir })` requires the resolved `agentDir` to be an existing
+canonical directory named `pi-jailbreak`; missing homes and symlinked or non-directory
+ancestors are rejected. SQLite databases, reports and imported screenshot, attack-file
+and PoC artifacts then stay under `<agentDir>/redteam/`, with private root/engagement/PoC
+directories and database modes. Existing links or hardlinks cannot redirect report
+metadata, the active pointer, template cache or artifact writes outside that home;
+report/metadata/artifact replacement is atomic. PoC sources must be regular, non-hardlinked
+files inside the owning `pocs/` directory; shot and attack-file copies are restricted to
+regular files inside the owning engagement directory. `openEngagement(name, scope)` creates
+the local engagement databases and keys. Schema creation and migrations are local to those
+databases.
+`dispatch` covers data operations; `dispatchAsync` has no live session-probing branch.
+Archive maintenance uses an owned on-disk lock whose stale-owner check runs a read-only
+local process-start query through `/bin/ps` or PowerShell; it never runs a target command.
+Platform environment probing, tool discovery, credential fields and role-prompt storage
+are not part of this slice; only an explicit home-local `config.json` setting for the
+read-only local nuclei-template search is consulted. Deletion uses the repository's real
+`bin/trash` for shots, PoCs, archived engagements and superseded active pointers; an
+injected synchronous `trash` callback can route those moves through the same helper in
+tests. A failed or ineffective trash operation leaves the original file and database row
+pending.
+
+The data layer covers assets, names/ports/observations and graph queries, vulnerabilities,
+HTTP replay evidence, credentials, accesses, WebShell/tunnel records, shot capture,
+attack files and chain steps, scoring points/hits/chains, PoC full-text entries and
+reuse counters, target/legacy reports, score-repro reports, and the evidence and residual
+unknown ledgers. `assets/redteam/catalog.json` is the coverage authority: 64 reference
+names and schemas in source order, `coverage: implemented` for 55 data/query/report tools
+and `pending` ticket 23 for `redteam_engagement_open`, `redteam_session_bind`,
+`redteam_session_info`, `redteam_preflight`, `redteam_agent_slot`, `redteam_role_prompt`,
+`redteam_roles`, `redteam_role_prompt_reset` and `redteam_session_check`.
+`createRedteamToolDefinitions(store)` (also exported as `createRedteamTools`) and
+`registerRedteamTools(pi, store)` expose only those 55 implemented definitions. Their
+manifest schemas and semantics match the runtime definitions; reference JSON is wrapped
+as pi text/details results with structured failures as `details.ok === false` plus
+`isError: true`. An omitted `engagement` resolves to the store's active engagement, the
+sole engagement when unambiguous, or a structured error. Per-target reports include their
+markdown body, and PoC search can filter configured local templates by query and category.
+
+This is not complete redteam parity. Ticket 23 owns the pi child-session driver, role
+prompts/default prompt payloads or writers, slots, preflight, session binding and the remaining nine
+tools; ticket 24 owns the opt-in mode, skills and complete 64-tool activation. Ticket 25's
+platform matrix and ticket 26's adversarial security review are also still open. The
+evidence here is synthetic SQLite/fixture coverage on macOS with no live target network,
+no real engagement or credential, and no claim about those other platforms or the full
+suite. Retained attribution and dual-use terms are in `assets/redteam/NOTICE.md`.
 
 ## Blender host on pi
 
