@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -63,7 +63,7 @@ function seedOld(layout) {
 	writeFileSync(layout.labelsFile, "old-labels\n");
 	writeFileSync(layout.docsFile, "old-docs\n");
 	writeFileSync(layout.stateFile, "{\"old\":\"install-state\"}\n");
-	writeFileSync(layout.lockFile, "old-requirements\n");
+	writeFileSync(join(layout.sharedVisionDir, "install-requirements.lock"), "old-requirements\n");
 }
 
 function assertOld(layout) {
@@ -73,7 +73,7 @@ function assertOld(layout) {
 	assert.equal(readFileSync(layout.labelsFile, "utf8"), "old-labels\n");
 	assert.equal(readFileSync(layout.docsFile, "utf8"), "old-docs\n");
 	assert.equal(readFileSync(layout.stateFile, "utf8"), "{\"old\":\"install-state\"}\n");
-	assert.equal(readFileSync(layout.lockFile, "utf8"), "old-requirements\n");
+	assert.equal(readFileSync(join(layout.sharedVisionDir, "install-requirements.lock"), "utf8"), "old-requirements\n");
 	assert.equal(existsSync(layout.python), false);
 }
 
@@ -153,4 +153,46 @@ test("vision installer atomically replaces old artifacts only after staged pip a
 	assert.equal(existsSync(join(layout.venvDir, "OLD-VENV-SENTINEL")), false);
 	assert.equal(readFileSync(join(layout.venvDir, "bin", "python"), "utf8"), FAKE_PYTHON);
 	assert.equal(readFileSync(layout.modelFile).equals(readFileSync(join(REAL_CACHE, "models", "yolov5n.onnx"))), true);
+});
+
+test("vision installer rolls back switched venv and output files when lock persistence fails", { skip: !HAVE_CACHE && "real verified wheels are not cached" }, async (t) => {
+	const root = sandbox(t, "rollback");
+	const home = join(root, "home", "blender");
+	const layout = visionInstallLayout(home);
+	const pins = JSON.parse(readFileSync(join(VISION, "model-pins.json"), "utf8"));
+	seedOld(layout);
+	cpSync(join(REAL_CACHE, "models", "yolov5n.onnx"), layout.modelFile);
+	writeFileSync(layout.labelsFile, pins.labels.join("\n") + "\n");
+	writeFileSync(layout.modelsYml, pins.models_yml);
+	cpSync(join(VISION, "GPU-DIY.md"), layout.docsFile);
+	mkdirSync(join(layout.sharedVisionDir, "cache"), { recursive: true });
+	cpSync(join(REAL_CACHE, "wheels"), join(layout.sharedVisionDir, "cache", "wheels"), { recursive: true });
+	cpSync(join(REAL_CACHE, "models"), join(layout.sharedVisionDir, "cache", "models"), { recursive: true });
+	const fake = join(root, "fake-python");
+	writeFileSync(fake, FAKE_PYTHON, { mode: 0o700 });
+	chmodSync(fake, 0o700);
+	const requirementsFile = join(layout.sharedVisionDir, "install-requirements.lock");
+	renameSync(requirementsFile, requirementsFile + ".displaced");
+	mkdirSync(requirementsFile);
+	const lock = JSON.parse(readFileSync(join(VISION, "requirements.lock"), "utf8"));
+	const model = pins.models.find((entry) => entry.id === "yolov5n");
+	const beforeCommit = Object.fromEntries(
+		[layout.modelFile, layout.labelsFile, layout.modelsYml, layout.docsFile].map((file) => [file, statSync(file).ino]),
+	);
+	await assert.rejects(installVisionRuntime({
+		homeDir: home,
+		python: fake,
+		platform: "darwin",
+		arch: "arm64",
+		fetchImpl: fakeFetch(lock, model, false),
+		log: () => {},
+	}));
+	assert.equal(readFileSync(join(layout.venvDir, "OLD-VENV-SENTINEL"), "utf8"), "old-venv\n");
+	assert.equal(readFileSync(layout.modelFile).equals(readFileSync(join(REAL_CACHE, "models", "yolov5n.onnx"))), true);
+	assert.equal(readFileSync(layout.modelsYml, "utf8"), pins.models_yml);
+	assert.equal(readFileSync(layout.labelsFile, "utf8"), pins.labels.join("\n") + "\n");
+	assert.equal(readFileSync(layout.docsFile).equals(readFileSync(join(VISION, "GPU-DIY.md"))), true);
+	assert.equal(readFileSync(layout.stateFile, "utf8"), "{\"old\":\"install-state\"}\n");
+	for (const [file, inode] of Object.entries(beforeCommit)) assert.equal(statSync(file).ino, inode);
+	assert.equal(existsSync(requirementsFile), true);
 });

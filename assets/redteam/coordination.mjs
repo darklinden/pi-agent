@@ -110,6 +110,18 @@ export class RedteamCoordination {
 		});
 	}
 
+	bindRootUnlessChildren(rootId, engagement, now) {
+		return this.transaction((db) => {
+			this.prune(db);
+			const previous = db.prepare("SELECT engagement FROM bindings WHERE session_key = ?").get(String(rootId))?.engagement;
+			if (previous !== undefined && previous !== engagement && db.prepare("SELECT 1 AS present FROM active_children WHERE root_session = ? LIMIT 1").get(String(rootId))) {
+				return { bound: false, previous };
+			}
+			db.prepare("INSERT INTO bindings (session_key, engagement, updated_at) VALUES (?, ?, ?) ON CONFLICT(session_key) DO UPDATE SET engagement = excluded.engagement, updated_at = excluded.updated_at").run(String(rootId), String(engagement), now);
+			return { bound: true, previous };
+		});
+	}
+
 	claimActiveBinding(rootId, keys, engagement, now) {
 		return this.transaction((db) => {
 			const readBinding = db.prepare("SELECT engagement FROM bindings WHERE session_key = ?");
@@ -202,6 +214,12 @@ export class RedteamCoordination {
 	reserveChild(record, requestedKey, max, ownerPid) {
 		return this.transaction((db) => {
 			this.prune(db);
+			const bound = db.prepare("SELECT engagement FROM bindings WHERE session_key = ?").get(String(record.rootSessionId))?.engagement;
+			if (bound !== undefined && bound !== record.engagementId) {
+				const error = new Error("根会话靶标绑定在预留子会话前已变更");
+				error.code = "REDTEAM_BINDING_CHANGED";
+				throw error;
+			}
 			let reservation = null;
 			if (requestedKey !== undefined) {
 				reservation = db.prepare("SELECT seq, key FROM reservations WHERE engagement = ? AND key = ?").get(record.engagementId, requestedKey);

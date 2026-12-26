@@ -36,7 +36,7 @@ function runtimeTargets(kitDir) {
 	return targets;
 }
 
-function readBaseline(root) {
+export function readBaseline(root) {
 	const path = join(root, "assets/extension-runtime-baseline.json");
 	const baseline = JSON.parse(readFileSync(path, "utf8"));
 	if (baseline?.schemaVersion !== 1 || typeof baseline.compiler?.version !== "string" || !/^\d+\.\d+\.\d+$/.test(baseline.compiler.version)) {
@@ -49,7 +49,7 @@ function readBaseline(root) {
 	return baseline;
 }
 
-function inspectRuntime(kitDir, baseline) {
+export function inspectRuntime(kitDir, baseline) {
 	const targets = runtimeTargets(kitDir);
 	const missing = [];
 	const nonRegular = [];
@@ -124,7 +124,7 @@ function compilerVersion(tsc, cwd) {
 	return match[1];
 }
 
-function verifyDigest(runtime, baseline) {
+export function verifyDigest(runtime, baseline) {
 	const problems = [];
 	if (runtime.missing.length > 0) problems.push(`missing prepared runtime files:\n  ${runtime.missing.join("\n  ")}`);
 	if (runtime.nonRegular.length > 0) problems.push(`prepared runtime targets are not regular files:\n  ${runtime.nonRegular.join("\n  ")}`);

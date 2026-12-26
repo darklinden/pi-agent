@@ -131,6 +131,27 @@ test("root target rebinding is rejected while a delegated child is active and al
 	assert.equal(orchestrator.bindingView(root).bound_engagement, second);
 });
 
+test("root rebinding and child reservation share one atomic binding decision", (t) => {
+	const { store, orchestrator } = fixture(t, "atomic-root-binding");
+	const root = sessionExec("root-atomic-binding");
+	const first = orchestrator.openEngagement({ target: "Synthetic Atomic One", scope: ["10.96.3.0/24"] }, root).engagement.id;
+	const second = store.openEngagement("Synthetic Atomic Two", ["10.96.4.0/24"]).id;
+	const details = { role: "recon", title: "Synthetic child", parentSessionId: "root-atomic-binding", rootSessionId: "root-atomic-binding" };
+	const record = orchestrator.reserveChildSlot(first, "recon:atomic", undefined, details);
+	assert.ok(record);
+	assert.throws(() => orchestrator.bindEngagement({ engagement: second }, root), (error) => error.code === "REDTEAM_CHILDREN_ACTIVE");
+	assert.equal(orchestrator.coordination.getBinding("root-atomic-binding"), first);
+	orchestrator.coordination.releaseChild(record.internalId);
+	orchestrator.activeChildren.delete(record.internalId);
+	assert.equal(orchestrator.bindEngagement({ engagement: second }, root).engagement.id, second);
+	assert.throws(
+		() => orchestrator.reserveChildSlot(first, "recon:stale", undefined, details),
+		(error) => error.code === "REDTEAM_BINDING_CHANGED",
+	);
+	assert.equal(orchestrator.slotState(first).used, 0);
+	assert.equal(orchestrator.slotState(second).used, 0);
+});
+
 async function until(predicate, message = "condition") {
 	for (let attempt = 0; attempt < 200; attempt += 1) {
 		if (predicate()) return;

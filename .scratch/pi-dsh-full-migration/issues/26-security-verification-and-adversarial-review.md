@@ -35,3 +35,16 @@ maintainer acceptance), authenticating Blender loopback HTTP/WebSocket callers,
 and confining generator/direct-worker output paths. Non-macOS
 platform cells and the other migration gaps remain unverified. No accepted-risk
 record is claimed here.
+
+Follow-up adversarial fixes on 2026-12-26 make root rebinding and child
+reservation one ledger transaction, cover post-switch vision rollback and
+preserve staging on incomplete restoration, validate the prepared-runtime root
+directory itself, and reject dirty reviewed source worktrees. Focused
+regressions pass. Licensing/provenance acceptance, launcher-wide runtime digest
+enforcement, Blender caller authentication and generator/direct-Python
+confinement remain open blocking work.
+
+Installed NumPy wheel metadata was inspected during this follow-up: its
+compound `License-Expression` does not equal the single `BSD-3-Clause` summary
+in the byte-pinned vision lock. This is recorded as an open licensing
+discrepancy in `docs/security/adapted-plugins.md`, not normalized or waived.

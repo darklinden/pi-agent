@@ -40,8 +40,11 @@ record, not a claim that ticket 26 or migration completion is accepted.
   install and model copy run in a private staging directory; runtime probe and
   hash checks precede replacement. Injected pip failure, probe failure and
   model checksum mismatch preserve the previous venv, models, requirements and
-  state; successful installation replaces them atomically. This is not a
-  defense against an adversarial process with the same UID racing renames.
+  state; a forced failure after venv/output switching restores the old venv and
+  output inodes. Incomplete rollback now preserves staging and reports aggregate
+  errors instead of silently discarding recovery files. This is not a defense
+  against an adversarial process with the same UID racing renames or against
+  filesystem failure that also prevents restoration.
 - `test/purge-library.test.mjs`, `test/sillytavern-preset-store.test.mjs`,
   `test/home-mount.test.mjs`, `test/prepare-home.test.mjs`: reject archive
   links and hard-linked skill sources, bound regex macro expansion, validate
@@ -49,9 +52,11 @@ record, not a claim that ticket 26 or migration completion is accepted.
   existing external link target.
 - `test/report-replay.test.mjs` and
   `test/redteam-orchestration.test.mjs`: untrusted report fields are quoted for
-  display only and never auto-executed; controls are rejected in replay
-  transports; active child sessions block root rebinding and phantom
-  engagement creation.
+  display only and never auto-executed; data uses `--data-raw` and cookies use
+  an explicit header to avoid curl `@file` semantics; controls are rejected in
+  replay transports; root rebinding and child reservation share one ledger
+  transaction, so active children block rebinding and stale engagement slots
+  cannot be reserved.
 - `test/pi-upgrade.test.mjs`: Rust builds require a readable, non-empty,
   matching baseline with clean source worktrees before changing the stamp,
   invoking cargo or replacing a binary; cargo uses `--locked`. Checksum mismatch preservation is
@@ -68,11 +73,16 @@ record, not a claim that ticket 26 or migration completion is accepted.
 
 These are not accepted or closed by this review:
 
-1. License reconciliation is incomplete. Installed wheel metadata and lock
-   license declarations have not been independently reconciled across the
-   Python/OpenCV/NumPy set. The third-party review also records unresolved
-   package license discrepancies and missing metadata in the Node packages.
-   No maintainer acceptance decision is recorded here.
+1. License reconciliation is incomplete. The installed NumPy 2.4.6 wheel
+   declares `License-Expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND
+   CC0-1.0`, whereas the byte-pinned `requirements.lock` summarizes it as only
+   `BSD-3-Clause`; OpenCV 5.0.0.93 declares Apache 2.0 and its installed
+   license text hashes to
+   `09d719058e782ac7bc71ba21c944e1136cde2bb957c0e888121f0218d6b5f02c`.
+   The lock cannot be silently rewritten while it is required to match the
+   pinned upstream runtime bytes. The third-party review also records
+   unresolved license metadata discrepancies and missing package metadata in
+   the Node/Rust packages. No maintainer acceptance decision is recorded here.
 2. Blender HTTP and WebSocket caller authentication remains incomplete.
    Loopback binding is not caller authentication. Montage path authorization
    does not authenticate other HTTP routes or browser-origin WebSocket
@@ -84,7 +94,10 @@ These are not accepted or closed by this review:
    generator read/write paths, environment inheritance or generated-file
    races. Python stdout/stderr/traceback redaction is not a confidentiality
    boundary.
-4. Same-UID TOCTOU, SQLite/report/credential plaintext, global purge backup
+4. The prepared-runtime full tree digest runs during explicit `--check` and
+   generation validation; ordinary launcher plumbing checks regular runtime
+   targets but has not yet been integrated with the full digest.
+5. Same-UID TOCTOU, SQLite/report/credential plaintext, global purge backup
    revert scope and explicit redteam opt-in capabilities remain trust-boundary
    limitations documented in their owning components. Platform evidence for
    Linux, WSL2 and native Windows is absent; no claim is made for untested

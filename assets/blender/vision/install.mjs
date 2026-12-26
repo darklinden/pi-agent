@@ -307,6 +307,7 @@ export async function installVisionRuntime(options) {
   const docsData = fs.readFileSync(GPU_GUIDE_FILE);
   let versions;
   let committed = false;
+  let preserveFailedStaging = false;
   try {
     log(`venv staging ${stagedVenvDir} for ${layout.venvDir}`);
     run(pythonInfo.executable, ["-m", "venv", stagedVenvDir], {
@@ -474,42 +475,59 @@ export async function installVisionRuntime(options) {
       if (movedOld) discard(backupVenv, (line) => log(line));
       return state;
     } catch (error) {
-      for (const final of installed.reverse()) {
+      const rollbackErrors = [];
+      const rollback = (action) => {
         try {
+          action();
+        } catch (rollbackError) {
+          rollbackErrors.push(rollbackError instanceof Error ? rollbackError.message : String(rollbackError));
+        }
+      };
+      for (const final of installed.reverse()) {
+        rollback(() => {
           if (fs.existsSync(final)) fs.renameSync(final, path.join(stagingDir, "rollback-" + path.basename(final)));
-        } catch {}
+        });
       }
       for (const [backup, final] of backedUp.reverse()) {
-        try {
+        rollback(() => {
           if (fs.existsSync(backup) && !fs.existsSync(final)) fs.renameSync(backup, final);
-        } catch {}
+        });
       }
       if (touchedRequirements) {
-        try {
+        rollback(() => {
           if (previousRequirements === null) fs.renameSync(requirementsFile, path.join(stagingDir, "rolled-back-requirements.lock"));
           else writeBytesAtomic(requirementsFile, previousRequirements);
-        } catch {}
+        });
       }
       if (touchedState) {
-        try {
+        rollback(() => {
           if (previousState === null) fs.renameSync(layout.stateFile, path.join(stagingDir, "rolled-back-state.json"));
           else writeBytesAtomic(layout.stateFile, previousState);
-        } catch {}
+        });
       }
       if (movedNew) {
-        try {
+        rollback(() => {
           fs.renameSync(layout.venvDir, stagedVenvDir);
-        } catch {}
+        });
       }
       if (movedOld) {
-        try {
+        rollback(() => {
           fs.renameSync(backupVenv, layout.venvDir);
-        } catch {}
+        });
+      }
+      if (rollbackErrors.length > 0) {
+        preserveFailedStaging = true;
+        throw new AggregateError(
+          [error, ...rollbackErrors.map((message) => new Error(message))],
+          `vision install failed and rollback was incomplete; preserved staging ${stagingDir}: ${rollbackErrors.join("; ")}`,
+        );
       }
       throw error;
     }
   } finally {
-    if (!committed) {
+    if (!committed && preserveFailedStaging) {
+      log(`preserving incomplete vision rollback staging: ${stagingDir}`);
+    } else if (!committed) {
       if (fs.existsSync(stagingDir)) discard(stagingDir, (line) => emit(line));
     } else if (fs.existsSync(stagingDir)) {
       discard(stagingDir, (line) => emit(line));
