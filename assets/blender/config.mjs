@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import os from "node:os";
 import { join, resolve } from "node:path";
 import { resolveBlenderPaths } from "./home.mjs";
+import { clampVirtualGuiLimit, VIRTUAL_GUI_DEFAULT_MAX } from "./display/limits.mjs";
 
 export const DEFAULT_GATEWAY_PORT = 29877;
 export const DEFAULT_ADDON_HOST = "127.0.0.1";
@@ -327,6 +328,29 @@ export function loadBlenderConfig(options = {}) {
 	const visionModel = envString(env, "PIA_BLENDER_VISION_MODEL") || nonEmpty(merged.vision?.model) || nonEmpty(merged.visionModel) || DEFAULT_VISION_MODEL;
 
 	const fileConfig = clone(merged);
+	const featureText = (value) => {
+		if (typeof value === "string") return value.trim();
+		if (typeof value === "number" || typeof value === "boolean") return String(value);
+		return "";
+	};
+	const fileVirtualGui = featureText(merged.features?.virtualGui);
+	const envVirtualGui = envString(env, "PIA_BLENDER_VIRTUAL_GUI");
+	const virtualGui = envVirtualGui || fileVirtualGui;
+	const virtualGuiSource = envVirtualGui ? "env:PIA_BLENDER_VIRTUAL_GUI" : fileVirtualGui ? sources["features.virtualGui"] ?? "file" : "default";
+	const envVirtualGuiMax = envString(env, "PIA_BLENDER_VIRTUAL_GUI_MAX");
+	const acceptsVirtualGuiMax = (value) => {
+		const number = Number(value);
+		return Number.isFinite(number) && number >= 1;
+	};
+	const fileVirtualGuiMax = merged.features?.virtualGuiMax;
+	const virtualGuiMax = clampVirtualGuiLimit(fileVirtualGuiMax, VIRTUAL_GUI_DEFAULT_MAX);
+	const envVirtualGuiMaxAccepted = envVirtualGuiMax !== "" && acceptsVirtualGuiMax(envVirtualGuiMax);
+	const effectiveVirtualGuiMax = envVirtualGuiMaxAccepted ? clampVirtualGuiLimit(envVirtualGuiMax, virtualGuiMax) : virtualGuiMax;
+	const virtualGuiMaxSource = envVirtualGuiMaxAccepted
+		? "env:PIA_BLENDER_VIRTUAL_GUI_MAX"
+		: acceptsVirtualGuiMax(fileVirtualGuiMax)
+			? sources["features.virtualGuiMax"] ?? "file"
+			: "default";
 	const effectiveSources = {
 		...sources,
 		gatewayPort: gatewaySource,
@@ -353,6 +377,12 @@ export function loadBlenderConfig(options = {}) {
 		capture: captureDefaultsFrom(fileConfig),
 		diagnostics: diagnosticsDefaultsFrom(fileConfig),
 		vision: { backend: visionBackend, model: visionModel, autoDownload: false },
+		features: {
+			virtualGui,
+			source: virtualGuiSource,
+			virtualGuiMax: effectiveVirtualGuiMax,
+			virtualGuiMaxSource,
+		},
 		fileConfig,
 		projectRoot,
 		cwd,
@@ -368,6 +398,9 @@ export function loadBlenderConfig(options = {}) {
 				PIA_BLENDER_EXE: env.PIA_BLENDER_EXE ? "<set>" : null,
 				PIA_BLENDER_GATEWAY_PORT: env.PIA_BLENDER_GATEWAY_PORT ? "<set>" : null,
 				PIA_BLENDER_PLUGIN_CONFIG: env.PIA_BLENDER_PLUGIN_CONFIG ? "<set>" : null,
+				PIA_BLENDER_VIRTUAL_GUI: env.PIA_BLENDER_VIRTUAL_GUI ? "<set>" : null,
+				PIA_BLENDER_VIRTUAL_GUI_MAX: env.PIA_BLENDER_VIRTUAL_GUI_MAX ? "<set>" : null,
+				PIA_HIDDEN_DESKTOP_HELPER: env.PIA_HIDDEN_DESKTOP_HELPER ? "<set>" : null,
 				PIA_WORKSPACE: env.PIA_WORKSPACE ? "<set>" : null,
 			},
 		},

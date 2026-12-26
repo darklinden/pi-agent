@@ -9,9 +9,11 @@ import { createBlenderPythonTool } from "./python-tool.mjs";
 import { createBlenderRunTool } from "./run-tool.mjs";
 import { createBlenderSeeTool } from "./see-tool.mjs";
 import { createBlenderSessionTool } from "./session-tool.mjs";
+import { createVirtualGuiPermission } from "./virtual-gui-permission.mjs";
+import { runVirtualGuiDoctorFix } from "./virtual-gui-doctor.mjs";
 
 const DEFAULT_PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const COMMAND_VALUES = ["status", "doctor", "jobs", "presence", "help"];
+const COMMAND_VALUES = ["status", "doctor", "jobs", "presence", "virtual-gui", "help"];
 
 function formatGatewayLine(gateway) {
 	return `${gateway.state} ${gateway.address ?? `127.0.0.1:${gateway.port}`} · ${gateway.gatewayId} · pid ${gateway.pid} · up ${Math.round(gateway.uptimeMs / 1000)}s`;
@@ -32,9 +34,30 @@ export function formatBlenderStatus(status) {
 	if (status.addon.lastHandshakeError) lines.push(`last handshake error: ${status.addon.lastHandshakeError.code}: ${status.addon.lastHandshakeError.message}`);
 	lines.push(`Blender: ${status.blender.available ? `${status.blender.exe} (${status.blender.source})` : `not found (${status.blender.source})`}`);
 	lines.push(`vision: ${status.vision.backend}/${status.vision.model} (automatic downloads disabled)`);
+	if (status.virtualGui) {
+		const virtualGui = status.virtualGui;
+		const permission = virtualGui.permission?.allowed === true ? "allowed" : "denied";
+		lines.push(`virtual-gui: ${virtualGui.ready ? "ready" : "not ready"} · permission ${permission} (${virtualGui.permission?.source ?? "default"}, runtime-only) · feature ${virtualGui.feature} (${virtualGui.feature_source}) · provider ${virtualGui.provider ?? "none"} · preview ${virtualGui.preview === true} · hardware GL ${virtualGui.hardware_gl === true}`);
+	}
 	if (status.config.warnings.length > 0) {
 		lines.push(`config warnings: ${status.config.warnings.length}`);
 		for (const warning of status.config.warnings) lines.push(`  - ${warning}`);
+	}
+	return lines.join("\n");
+}
+
+export function formatBlenderVirtualGui(virtualGui, headline = "virtual-gui") {
+	const lines = [];
+	const permission = virtualGui.permission || { allowed: false, source: "default", updatedAt: null };
+	lines.push(`pi-blender ${headline}: permission ${permission.allowed === true ? "allowed" : "denied"} (${permission.source}${permission.updatedAt ? `, updated ${new Date(permission.updatedAt).toISOString()}` : ""}; runtime-only)`);
+	lines.push(`platform: ${virtualGui.platform} · provider: ${virtualGui.provider ?? "none"}${virtualGui.provider_implemented === true ? "" : " (not implemented)"} · feature: ${virtualGui.feature} (${virtualGui.feature_source})`);
+	lines.push(`capability: ${virtualGui.ready ? "ready" : "not ready"}${virtualGui.reason ? ` (${virtualGui.reason})` : ""} · needs approval: ${virtualGui.needs_approval === true} · preview: ${virtualGui.preview === true} · hardware GL: ${virtualGui.hardware_gl === true}`);
+	if (virtualGui.missing?.length) lines.push(`missing: ${virtualGui.missing.join(", ")}`);
+	if (virtualGui.fix) lines.push(`fix: ${virtualGui.fix}`);
+	for (const prerequisite of virtualGui.prerequisites || []) {
+		const marker = prerequisite.ok ? "ok" : prerequisite.optional ? "optional missing" : "missing";
+		lines.push(`  [${marker}] ${prerequisite.id} · ${prerequisite.label} — ${prerequisite.detail}`);
+		if (!prerequisite.ok) lines.push(`      install (${prerequisite.needsRoot ? "needs root/admin" : "no root"}): ${prerequisite.install}`);
 	}
 	return lines.join("\n");
 }
@@ -53,6 +76,7 @@ export function formatBlenderDoctor(doctor) {
 	lines.push(`Blender: ${doctor.blender.available ? `${doctor.blender.exe}${doctor.blender.version ? ` · ${doctor.blender.version}` : ""} (${doctor.blender.source})` : `not found (${doctor.blender.source})`}`);
 	lines.push(`bundle: addon ${doctor.bundle.addonVersion} / protocol ${doctor.bundle.addonProtocol} · archive ${doctor.bundle.archiveMatchesManifest ? "verified" : "mismatch"} · runtime ${doctor.bundle.runtimeFiles} files ${doctor.bundle.runtimeMatchesManifest ? "verified" : "mismatch"} · licenses ${doctor.bundle.licensesPresent ? "present" : "missing"}`);
 	lines.push(`vision: ${doctor.vision.backend}/${doctor.vision.model} (automatic downloads disabled; no model was fetched)`);
+	if (doctor.virtualGui) lines.push(...formatBlenderVirtualGui(doctor.virtualGui).split("\n"));
 	lines.push("checks:");
 	for (const check of doctor.checks) lines.push(`  [${check.ok ? "ok" : "fail"}] ${check.id}${check.detail ? ` — ${check.detail}` : ""}`);
 	if (doctor.warnings.length > 0) {
@@ -118,11 +142,12 @@ export function formatBlenderJobs(result) {
 
 function usage() {
 	return [
-		"Usage: /blender status|doctor|jobs|presence",
+		"Usage: /blender status|doctor|jobs|presence|virtual-gui",
 		"  status    show the local Gateway, ready addon instances and configuration",
-		"  doctor    check home ownership, bundled assets, addon health and local Blender availability",
+		"  doctor [--fix]  check home ownership, bundled assets, addon health and local Blender availability; --fix runs only the limited documented one-click virtual-gui install plan and never installs automatically at startup",
 		"  jobs      read-only view of jobs recorded in this pi-blender home",
 		"  presence  read-only list of agent observation poses delivered to Blender",
+		"  virtual-gui [status|allow|deny]  human-only runtime permission for Gateway-owned virtual-gui sessions; resets to denied on host stop/reload",
 		"  help      show this help",
 		"blender_see captures GUI viewport/camera/custom frames and fixed-pose sequences; animation and batch final renders use blender_run(kind=render).",
 	].join("\n");
@@ -148,6 +173,7 @@ export function createBlenderExtension(options = {}) {
 	const agentDir = resolveBlenderPaths(resolve(agentDirValue)).home;
 	let gateway = null;
 	let startPromise = null;
+	const virtualGuiPermission = createVirtualGuiPermission(false);
 
 	async function startHost(ctx) {
 		if (gateway?.state === "listening") return gateway;
@@ -157,6 +183,7 @@ export function createBlenderExtension(options = {}) {
 				const env = options.env ?? process.env;
 				const candidate = createBlenderGateway({
 					...options,
+					virtualGuiPermission,
 					agentDir,
 					env,
 					projectRoot: options.projectRoot ?? env.PI_AGENT_ROOT ?? DEFAULT_PROJECT_ROOT,
@@ -185,7 +212,11 @@ export function createBlenderExtension(options = {}) {
 		}
 		const current = gateway;
 		gateway = null;
-		if (current && current.state === "listening") await current.stop();
+		try {
+			if (current && current.state === "listening") await current.stop();
+		} finally {
+			virtualGuiPermission.reset(false);
+		}
 	}
 
 	async function handleCommand(args, ctx) {
@@ -197,10 +228,32 @@ export function createBlenderExtension(options = {}) {
 			notify(text, "info");
 			return { ok: true, command: "help", text };
 		}
-		if (!["status", "doctor", "jobs", "presence"].includes(action)) {
+		if (!["status", "doctor", "jobs", "presence", "virtual-gui"].includes(action)) {
 			const text = `Unknown /blender action: ${tokens[0]}\n${usage()}`;
 			notify(text, "error");
 			return { ok: false, command: "unknown", text };
+		}
+		if (action === "virtual-gui") {
+			let host;
+			try {
+				host = await startHost(ctx);
+			} catch (error) {
+				const text = `pi-blender virtual-gui failed: ${error.message}`;
+				notify(text, "error");
+				return { ok: false, command: "virtual-gui", error: { code: error.code ?? null, message: error.message }, text };
+			}
+			const mode = (tokens[1] ?? "status").toLowerCase();
+			if (["allow", "on", "enable"].includes(mode)) virtualGuiPermission.set(true);
+			else if (["deny", "off", "disable"].includes(mode)) virtualGuiPermission.set(false);
+			else if (mode !== "status") {
+				const text = `Unknown virtual-gui mode: ${tokens[1]}\nUsage: /blender virtual-gui [status|allow|deny]`;
+				notify(text, "error");
+				return { ok: false, command: "virtual-gui", text };
+			}
+			const report = host.virtualGuiView();
+			const text = formatBlenderVirtualGui(report, mode === "allow" || mode === "deny" || mode === "on" || mode === "off" || mode === "enable" || mode === "disable" ? `virtual-gui permission: ${report.permission.allowed ? "allowed" : "denied"}` : "virtual-gui");
+			notify(text, report.permission.allowed && !report.ready ? "warning" : "info");
+			return { ok: true, command: "virtual-gui", mode, permission: report.permission, virtualGui: report, text };
 		}
 		if (action === "jobs" || action === "presence") {
 			let host;
@@ -224,8 +277,9 @@ export function createBlenderExtension(options = {}) {
 			return { ok, command: "presence", kind: ok ? "info" : "error", state: report, text };
 		}
 		let report;
+		let host;
 		try {
-			const host = await startHost(ctx);
+			host = await startHost(ctx);
 			report = action === "status" ? host.status() : await host.doctor();
 		} catch (error) {
 			const text = `pi-blender ${action} failed: ${error.message}`;
@@ -239,6 +293,15 @@ export function createBlenderExtension(options = {}) {
 		}
 		const extra = tokens.slice(1);
 		if (extra.length > 0) {
+			if (extra.length === 1 && extra[0] === "--fix") {
+				const outcome = await runVirtualGuiDoctorFix({
+					report,
+					refresh: () => host.doctor(),
+					runPlan: (plan) => host.installVirtualGuiPlan(plan),
+				});
+				notify(outcome.text, outcome.ok ? "info" : "error");
+				return { ok: outcome.ok, command: "doctor", kind: outcome.kind, doctor: outcome.report ?? report, fix: true, installResults: outcome.installResults, text: outcome.text };
+			}
 			const text = `pi-blender doctor ${extra.join(" ")}: no changes were made. Automatic provisioning or repair is not implemented by this host slice; use the checklist below to fix prerequisites locally.\n${formatBlenderDoctor(report)}`;
 			notify(text, "error");
 			return { ok: false, command: "doctor", kind: report.kind, doctor: report, text };
@@ -254,6 +317,7 @@ export function createBlenderExtension(options = {}) {
 				createBlenderSessionTool({
 					ensureHost: (ctx) => startHost(ctx),
 					callerFor: (ctx, gateway) => callerForContext(ctx, gateway),
+					virtualGuiPermission,
 				}),
 			);
 			pi.registerTool(

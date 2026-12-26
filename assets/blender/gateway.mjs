@@ -6,6 +6,10 @@ import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBlenderConfig } from "./config.mjs";
+import { displayCapabilities } from "./display/prerequisites.mjs";
+import { buildInstallPlans, runInstallPlan } from "./display/install.mjs";
+import { selectDisplayProvider } from "./display/provider.mjs";
+import { createVirtualGuiPermission } from "./virtual-gui-permission.mjs";
 import {
 	asRecord,
 	buildCatalogRows,
@@ -180,9 +184,42 @@ export class BlenderGateway {
 		this.counters = { connectionsOpened: 0, handshakesAccepted: 0, requestsSent: 0, handshakesRejected: 0 };
 		this.runtimePackageDir = join(ASSET_ROOT, "python", "dsh_blender_runtime");
 		this.archivePath = join(ASSET_ROOT, "addon", "dsh_blender_bridge.zip");
+		this.virtualGuiOptions = options.virtualGui && typeof options.virtualGui === "object" && !Array.isArray(options.virtualGui) ? options.virtualGui : {};
+		this.virtualGuiPermission = options.virtualGuiPermission && typeof options.virtualGuiPermission.allowed === "function" ? options.virtualGuiPermission : createVirtualGuiPermission(false, this.clock);
+		const virtualGuiOptions = this.virtualGuiOptions;
+		const display = typeof virtualGuiOptions.display === "function"
+			? () => virtualGuiOptions.display()
+			: () => displayCapabilities({
+					config: this.config,
+					platform: this.platform,
+					env: this.env,
+					pkgRoot: ASSET_ROOT,
+					checks: virtualGuiOptions.checks,
+					fileExists: virtualGuiOptions.fileExists,
+					gpuReadable: virtualGuiOptions.gpuReadable,
+				});
+		const selectProvider = typeof virtualGuiOptions.selectProvider === "function"
+			? (capabilities) => virtualGuiOptions.selectProvider(capabilities, this)
+			: (capabilities) => selectDisplayProvider({
+					config: { ...this.config, gatewayPort: this.port },
+					platform: this.platform,
+					env: this.env,
+					capabilities,
+					helperPath: virtualGuiOptions.helperPath,
+					providerOptions: virtualGuiOptions,
+					pkgRoot: ASSET_ROOT,
+				});
 		this.sessions = new SessionRegistry({
 			listInstances: () => this.listInstances(),
 			now: this.clock,
+			display,
+			selectProvider,
+			limits: virtualGuiOptions.limits,
+			waitForInstance: virtualGuiOptions.waitForInstance,
+			handshakeTimeoutMs: virtualGuiOptions.handshakeTimeoutMs,
+			virtualGuiPermission: this.virtualGuiPermission,
+			config: this.config,
+			env: this.env,
 		});
 		this.sessions.bindPresence((push) => this.pushPresence(push));
 		this.txn = new TransactionService({
@@ -465,7 +502,13 @@ export class BlenderGateway {
 		}
 		if (this.state === "stopping") return;
 		this.state = "stopping";
+		this.sessions.beginVirtualGuiShutdown();
 		await this.stopJobRuntime();
+		try {
+			this.virtualGuiStopFailures = await this.sessions.stopAllVirtualGui();
+		} finally {
+			this.virtualGuiPermission.reset?.(false);
+		}
 		if (this.endpointTimer) clearInterval(this.endpointTimer);
 		if (this.sweepTimer) clearInterval(this.sweepTimer);
 		this.endpointTimer = null;
@@ -1556,6 +1599,7 @@ export class BlenderGateway {
 			lastHandshakeError,
 			blender: { available, exe: this.config.blenderExe, source: this.config.blenderExeSource },
 			vision: { ...this.config.vision },
+			virtualGui: this.virtualGuiView(),
 			home: {
 				home: this.paths.home,
 				stateDir: this.paths.stateDir,
@@ -1588,6 +1632,42 @@ export class BlenderGateway {
 		} catch {
 			return null;
 		}
+	}
+
+	virtualGuiView(options = {}) {
+		const virtualGuiOptions = this.virtualGuiOptions;
+		const capabilities = typeof virtualGuiOptions.display === "function"
+			? virtualGuiOptions.display()
+			: displayCapabilities({
+					config: this.config,
+					platform: this.platform,
+					env: this.env,
+					pkgRoot: ASSET_ROOT,
+					checks: virtualGuiOptions.checks,
+					fileExists: virtualGuiOptions.fileExists,
+					gpuReadable: virtualGuiOptions.gpuReadable,
+				});
+		const view = { ...capabilities, permission: this.virtualGuiPermission.view() };
+		if (options.installPlans) {
+			view.installPlans = buildInstallPlans(capabilities, {
+				platform: this.platform,
+				env: this.env,
+				distro: virtualGuiOptions.distro,
+				readFile: virtualGuiOptions.readFile,
+				hasPkexec: virtualGuiOptions.hasPkexec,
+			});
+		}
+		return view;
+	}
+
+	async installVirtualGuiPlan(plan) {
+		const virtualGuiOptions = this.virtualGuiOptions;
+		if (typeof virtualGuiOptions.installRunner === "function") return virtualGuiOptions.installRunner(plan);
+		return runInstallPlan(plan, {
+			spawnImpl: virtualGuiOptions.installSpawnImpl,
+			env: virtualGuiOptions.installEnv ?? this.env,
+			timeoutMs: virtualGuiOptions.installTimeoutMs,
+		});
 	}
 
 	async doctor() {
@@ -1657,6 +1737,7 @@ export class BlenderGateway {
 				discoveredGateways: discoverBlenderGateways(this.paths),
 			},
 			vision: { ...this.config.vision },
+			virtualGui: this.virtualGuiView({ installPlans: true }),
 			checks,
 			warnings,
 			stats: { ...this.counters, pendingRequests: this.pending.size },

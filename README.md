@@ -78,6 +78,7 @@ assets/sillytavern-bootstrap.mjs  launcher import, SHA-256/source marker and ado
 assets/sillytavern/preset.json    reference default SillyTavern AI preset, copied byte-for-byte
 assets/pi-blender.ts   thin pi extension entry mounted only in the pi-blender home
 assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, WebSocket and Gateway
+assets/blender/display/  virtual-gui feature gates, prerequisites, install plans and display providers
 assets/blender/session.mjs  session ownership, scope grants, pause/presence and write gate
 assets/blender/txn.mjs      transaction ledger, write-scope gate and audit
 assets/blender/session-tool.mjs  model-facing blender_session tool and text presenter
@@ -99,7 +100,7 @@ test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and laun
 test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
 test/native-mcp-fronts.test.mjs  Unity/Photocraft MCP rows, front ends and validation tests
 test/sillytavern-preset-store.test.mjs  synthetic SillyTavern preset normalization, persistence, preview, export and deletion tests
-test/blender-*.test.mjs  Blender asset/skill provenance, config, Gateway protocol/inspect, session/txn, jobs, extension commands, front and real pi smoke/skill discovery
+test/blender-*.test.mjs  Blender asset/skill provenance, config, Gateway protocol/inspect, session/txn, jobs, extension commands, virtual-gui gates/providers, front and real pi smoke/skill discovery
 test/sillytavern-extension.test.mjs  pi hooks, provider payload overrides, slash lifecycle and TUI editor tests
 test/sillytavern-bootstrap.test.mjs  default import, hash/source marker, adoption, force, off and warning fixtures
 test/sillytavern-front.test.mjs  front argv, isolated mount, .env, fail-loud and other-home isolation tests
@@ -604,10 +605,13 @@ existing `queue/queue.json` if present and never creates or rewrites it; running
 sort first, then duration. The job manager itself writes the queue snapshot only when
 jobs or recovery change it.
 
-In pi, `/blender status` reports the gateway, addon instances, Blender discovery and
-vision defaults; `/blender doctor` reports checks and warnings without changing state.
-`/blender doctor --fix` is deliberately report-only and exits as a notified error after
-saying no changes were made. `/blender jobs` is a read-only view of jobs recorded in
+In pi, `/blender status` reports the gateway, addon instances, Blender discovery,
+vision defaults and the virtual-gui capability; `/blender doctor` reports checks and
+warnings without changing state. `/blender virtual-gui [status|allow|deny]` is the
+human-only runtime consent command described below. `/blender doctor --fix` is the
+only command that may run an installer, and only for the limited one-click plan
+described below; all other invocations and failed or manual-only plans make no changes.
+`/blender jobs` is a read-only view of jobs recorded in
 this home (`作业 N 个在跑 / 共 M 个：`, id/status/duration and script basename, or
 `没有 headless 作业`); it reports live jobs from a running host or the existing queue
 snapshot and creates no work when neither exists. `/blender presence` lists the agents' last recorded GUI
@@ -615,6 +619,128 @@ observations from this host (short id, name, viewpoint/activity, elapsed time an
 instance) or `Blender Presence · 0 agents`; it does not probe Blender or modify
 presence. Unknown actions fail with usage. The bundled defaults stay local: vision is
 `yolov5` / `yolov5n` with automatic model download disabled.
+
+### Virtual GUI providers (Windows and Linux preview)
+
+Virtual-gui launches a Gateway-owned Blender on a hidden Windows desktop or on a
+Linux Xvfb display and waits for the bundled addon to connect with
+`DSHBB_SESSION_KIND=virtual-gui`. This is parity preview work for Windows and Linux
+only: macOS has no provider and reports it as unsupported; use a human-opened
+`user-gui` session or `blender_run` there. The Windows helper and Linux display
+binaries are external prerequisites, not bundled assets. This macOS host verifies the
+providers only through injected fake child processes and fake clocks; a real Windows
+or Linux graphical Blender run has not yet been exercised.
+
+Feature selection is explicit and read-only at startup. `features.virtualGui` (or
+`PIA_BLENDER_VIRTUAL_GUI`) accepts `auto`, `on`/`true`/`1` and `off`/`false`/`0`
+(case-insensitive). Windows defaults to `auto` (`default:v0`); Linux and other
+platforms default to `off`, and `auto` resolves to `off` outside Windows. Linux
+requires an explicit `on` before even its provider prerequisites count as enabled.
+`features.virtualGuiMax` and `PIA_BLENDER_VIRTUAL_GUI_MAX` cap concurrent pending and
+ready virtual-gui sessions, including retained failed background disposals: default
+`4`, clamped to `1..16`; a host with less than
+16 GiB total RAM or less than 4 GiB free RAM is capped at `2` even when configured
+higher. An invalid or zero environment override falls back to the effective file
+configuration; an invalid or zero file value falls back to the default `4`. The
+reported source names the env or file layer actually used, or `default`. Capacity
+responses include the used/limit counts and whether the low-resource cap applied.
+
+On Linux the required prerequisites are `Xvfb` on `PATH` and a Blender executable
+(`PIA_BLENDER_EXE` or normal detection; the reference target is Blender 4.2.10 LTS).
+VirtualGL (`vglrun` on `PATH`) and readable `/dev/dri` GPU access are optional: when
+both are present Blender runs as `vglrun -d egl <blender>`, otherwise the provider
+launches plain Blender on Xvfb and reports software GL (`llvmpipe`) as
+`preview-only`. Each start gets a free X display number with a fresh Xauthority-free
+`-nolisten tcp -ac` Xvfb, forces `DISPLAY`, `XDG_SESSION_TYPE=x11` and
+`GDK_BACKEND=x11`, removes `WAYLAND_DISPLAY` from the child environment, and passes
+`DSHBB_GATEWAY_PORT`, `DSHBB_SESSION_KIND=virtual-gui` and `DSHBB_INSTANCE_ID` for the
+addon handshake. Missing `Xvfb` or Blender is a structured prerequisite error and
+never triggers an install from start, status, doctor or an agent tool. Startup failure
+bounds how long it waits for owned children to exit after `SIGKILL`. Display lock and
+socket removal is fail-closed: both are removed only when the lock names the owned
+Xvfb pid and that process has exited; foreign, missing, malformed or live ownership is
+reported in structured cleanup evidence instead of unlinking unknown files. Stop also
+requires that cleanup before releasing the display reservation.
+
+On Windows the required prerequisites are Blender and the hidden-desktop helper
+`dsh-blender-hidden-desktop.exe`. The helper is not shipped by pi. It must be supplied
+externally at `PIA_HIDDEN_DESKTOP_HELPER`, or at the first existing packaged location
+`<package>/vendor/win-hidden-desktop/dsh-blender-hidden-desktop.exe` then
+`<package>/native/win-hidden-desktop/out/dsh-blender-hidden-desktop.exe`; an explicit
+override that is missing or invalid fails closed instead of falling back. The provider
+starts the helper with `--exe`, `--desktop`, `--parent-pid`, optional `--cwd`, then
+`-- <Blender args>`, with `windowsHide: true` and the same `DSHBB_*` handshake
+environment. The helper speaks newline-delimited JSON on stdout: its first ready event
+provides the hidden desktop name and Blender pid, `error` events become structured
+provider failures with the helper's diagnostics, and subsequent stdout/stderr lines
+are relayed to bounded per-session output. Startup has a bounded ready timeout and
+kills a still-running helper tree on startup failure. The helper and `taskkill /T /F`
+steps are bounded; shutdown sends stop and then tree-kill, and a helper that still has
+not exited reports
+`provider_stop_failed` rather than claiming it stopped. (These protocol checks use
+fake helper processes here; the real helper executable was not available for an
+end-to-end run.)
+
+Runtime consent for virtual-gui is off by default. Only the human can run
+`/blender virtual-gui allow` (aliases `on`, `enable`) or `deny` (`off`, `disable`) in
+that pi session; `status` reports permission source, platform, provider, feature
+source, readiness, approval requirement, preview/hardware-GL state and each
+prerequisite. Permission is held in memory only (`runtime`, with an updated timestamp),
+is never written to a consent file or shared home, and resets to denied/default with no
+timestamp when the host stops or the extension reloads. An agent's
+`blender_session action=start kind=virtual-gui` is refused with
+`virtual_gui_not_allowed` before any host start or provider spawn until the human
+grants it; `POST /lease` uses the same gate and no HTTP route can grant consent.
+Start also fails closed for disabled features, missing prerequisites, unavailable
+providers, capacity and an existing ready `user-gui` session. With permission and
+readiness present it starts the provider, awaits the addon `vgui-<24 hex>` instance for
+30 seconds, returns `addon_handshake_timeout` after attempting to dispose the provider
+if it never connects, and otherwise creates a `virtual-gui:<instance>` session owned by the
+caller. Sessions expose their display handle (`id`, `provider`, `display`, `pid`) in
+session views. `action=stop` requires an owned or attached caller; a provider stop
+failure is reported and the session is retained so stop can be retried. Release,
+instance loss and orphan expiry (60 seconds after the owner lease expires) dispose
+the provider in the background. If that disposal fails, the released session is
+retained internally as a failed disposal, keeps counting against capacity, and is
+retried during Gateway shutdown; failures that still persist are reported there.
+Handshake cleanup keeps holding capacity until it finishes; a failed cleanup is
+retained the same way for capacity and shutdown retry. Gateway shutdown also cancels
+pending starts and handshakes, waits for in-flight background disposals and bounded
+cleanup, and reports ready-session stop or display-cleanup failures. Because a stopped
+Gateway cannot reopen, a persistent shutdown failure is reported rather than retried
+by a later start. Stop is allowed after consent is revoked.
+
+Installation is never automatic: gateway startup, `session_start`, provider start,
+agent tools, `status` and plain `doctor` only inspect. Only `/blender doctor --fix`
+can run a one-click installer, and only for an available `xvfb` plan on Ubuntu 22.04 or
+24.04, or Debian 12, with `pkexec` found on `PATH`. Its exact command is
+`pkexec apt-get install -y xvfb` (argv `["apt-get", "install", "-y", "xvfb"]`,
+`shell: false`); any other plan is refused before spawning. Without `pkexec` the plan
+is manual with `sudo apt-get install -y xvfb` and explains the polkit requirement.
+Other releases/distributions are manual too (for example Fedora's
+`sudo dnf install -y xorg-x11-server-Xvfb`, Arch's
+`sudo pacman -S --needed xorg-server-xvfb`, or generic package-manager guidance).
+VirtualGL is always manual via its official repository
+`https://github.com/VirtualGL/repo` (`sudo apt-get update`, then
+`sudo apt-get install -y virtualgl`, then `vglrun -d egl glxinfo -B` for hardware GL);
+GPU group membership is a manual `sudo usermod -aG video,render $USER` followed by a
+new login, and GPU driver installation is never automated. Windows helper and Blender
+installation plans, and macOS's unsupported-provider notice, are manual-only and never
+have a one-click argv. `--fix` reports each missing plan. If prerequisites are missing
+but none has a supported one-click command, it exits as a notified error saying no
+changes were made; if every plan is already installed but virtual-gui is not ready
+(for example the feature is still off), it also reports an error with no changes.
+Only an already-ready installation reports nothing to install as success. After an
+installer runs it immediately refreshes diagnostics, reports success only if
+virtual-gui is then ready, and otherwise preserves raw stdout/stderr, reports that
+installation is not confirmed, and never starts a provider or session automatically.
+It does not download assets, install VirtualGL/GPU drivers, or persist consent.
+On POSIX the restricted installer runs in its own process group. Timeout sends
+`SIGKILL` to that group and its leader, then waits a bounded grace period for exit
+confirmation; an unconfirmed cleanup is reported as such. This is best-effort process
+tree termination, not a guarantee that privileged or detached installer descendants
+stopped: root-owned children can reject signals, and any survivors need manual
+inspection.
 
 All writable state belongs to `<home>/blender/` in the `pi-blender` home. Startup
 creates the private (`0700`) directories `logs`, `state`, `jobs`, `sessions`, `queue`,
@@ -638,7 +764,10 @@ built-in defaults; `<home>/blender/dsh-blender.config.json`; an optional reposit
 the JSON object in `PIA_BLENDER_PLUGIN_CONFIG`; and individual `PIA_BLENDER_*`
 environment variables. Invalid layers, ports or plugin JSON produce warnings rather
 than being treated as DSH settings. The adaptation reads only `PIA_*` names:
-`DSH_BLENDER_*`, `DSH_HOME` and `DSH_BLENDER_SHARED_HOME` do not configure it.
+`DSH_BLENDER_*`, `DSH_HOME`, `DSH_HIDDEN_DESKTOP_HELPER` and
+`DSH_BLENDER_SHARED_HOME` do not configure it. The only `DSHBB_*` names are the three
+`DSHBB_GATEWAY_PORT`, `DSHBB_SESSION_KIND` and `DSHBB_INSTANCE_ID` handshake values
+given to the spawned addon/provider child environment.
 
 | PIA variable | purpose |
 |---|---|
@@ -649,6 +778,9 @@ than being treated as DSH settings. The adaptation reads only `PIA_*` names:
 | `PIA_BLENDER_WORKER_PORT`, `PIA_BLENDER_LAUNCH_AGENT_URL` | Reserved worker/launcher defaults `9879` and `http://127.0.0.1:9878`. |
 | `PIA_BLENDER_HOLDER`, `PIA_BLENDER_LEASE_TTL_MS` | Lease holder `pi-blender` and TTL `600000`. |
 | `PIA_BLENDER_EXE` | Explicit Blender executable; otherwise config files and normal install/PATH detection are used. A missing executable is not fatal. |
+| `PIA_BLENDER_VIRTUAL_GUI` | Explicit virtual-gui feature override (`auto`/`on`/`off` and common aliases); overrides `features.virtualGui`. Defaults: Windows `auto`, other platforms `off`. Linux needs explicit `on`. |
+| `PIA_BLENDER_VIRTUAL_GUI_MAX` | Overrides `features.virtualGuiMax` for concurrent virtual-gui starts and sessions; default `4`, range `1..16`, low-memory hosts (`<16 GiB` total or `<4 GiB` free) capped at `2`. |
+| `PIA_HIDDEN_DESKTOP_HELPER` | Explicit Windows `dsh-blender-hidden-desktop.exe` path; must be an existing file. Invalid explicit values fail closed with no vendor/native fallback. |
 | `PIA_BLENDER_WORKDIR` | Deprecated override accepted with a warning. |
 | `PIA_BLENDER_VISION_MODEL` | Vision model name; backend and model default to YOLOv5 `yolov5n`. |
 
@@ -763,7 +895,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule
@@ -852,7 +984,14 @@ loopback Gateway `/commands` and `/cmd` checks over a scripted WebSocket addon;
 skill-mount fixtures verify exclusive `pi-blender` links, idempotence, conflicts and
 backups, dry-run and missing-file fail-closed behavior. Skill-discovery runs real
 `pi --mode rpc` `get_commands` against isolated homes and confirms only `pi-blender`
-discovers `skill:blender-modeling`. Real
+discovers `skill:blender-modeling`. The virtual-gui suite adds feature/config/limit
+gates, prerequisite capability tables, fail-closed helper resolution, manual-only
+install matrices, fake child-process Linux Xvfb/VirtualGL and Windows helper protocol
+lifecycle tests, runtime-only consent/reset and HTTP-denial checks, session provider
+failure/capacity/orphan/cleanup paths, and one-click `doctor --fix` success/failure/manual
+boundaries with injected install runners and fake displays. Real Windows and Linux
+virtual-gui GUI runtimes were not exercised on this macOS host; those platform runs
+remain unverified. Real
 Blender 4.5.4 headless smoke was also run on this macOS host; real GUI Blender
 reverse-connect and the other platforms were not exercised by this slice. The
 real-pi smoke skips cleanly when `pi` is unavailable.

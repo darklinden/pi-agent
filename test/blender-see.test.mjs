@@ -813,7 +813,7 @@ test("/blender presence and jobs read this home read-only and the extension regi
 	assert.deepEqual([...pi.tools.keys()].sort(), ["blender_inspect", "blender_op", "blender_py", "blender_run", "blender_see", "blender_session"]);
 	assert.equal(pi.tools.get("blender_see").parameters.properties.viewpoint.type, "string");
 	const command = pi.commands.get("blender");
-	assert.deepEqual(command.getArgumentCompletions("").map((item) => item.value), ["status", "doctor", "jobs", "presence", "help"]);
+	assert.deepEqual(command.getArgumentCompletions("").map((item) => item.value), ["status", "doctor", "jobs", "presence", "virtual-gui", "help"]);
 	assert.deepEqual(command.getArgumentCompletions("p"), [{ value: "presence", label: "presence" }]);
 	assert.match(command.description, /presence/);
 	assert.match(command.description, /jobs/);

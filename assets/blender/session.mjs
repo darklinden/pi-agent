@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import { systemVirtualGuiLimits } from "./display/limits.mjs";
+import { VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS, VirtualGuiLifecycle } from "./virtual-gui.mjs";
 
 export const OWNER_TTL_MS = 120000;
 export const GRANT_TTL_MS = 30000;
@@ -224,7 +226,14 @@ export function sessionView(session, now = Date.now()) {
 		})),
 		grants: [...session.grants.values()].map((grant) => grantView(grant, now)),
 		activePy: session.activePy ? { holder: callerView(session.activePy.caller), startedAt: session.activePy.startedAt } : null,
-		display: null,
+		display: session.display
+			? {
+					id: session.display.id,
+					provider: session.display.provider,
+					display: session.display.display,
+					pid: session.display.pid ?? null,
+				}
+			: null,
 		humanModified: session.humanEdits.size
 			? {
 					at: session.humanModifiedAt,
@@ -332,6 +341,16 @@ export function findCallerSession(sessions, caller) {
 		if (session.agents.has(callerKey(caller))) return session;
 	}
 	return null;
+}
+
+export async function waitForAddonInstance(listInstances, instanceId, timeoutMs = VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS) {
+	const deadline = Date.now() + Math.max(0, Number(timeoutMs) || 0);
+	while (true) {
+		const list = typeof listInstances === "function" ? listInstances() : [];
+		if (Array.isArray(list) && list.some((instance) => instance?.instanceId === instanceId && instance.ready !== false)) return true;
+		if (Date.now() >= deadline) return false;
+		await sleep(Math.min(100, Math.max(1, deadline - Date.now())));
+	}
 }
 
 export function visibleCaller(session, caller) {
@@ -634,6 +653,87 @@ export class SessionRegistry {
 		this.grantSeq = 0;
 		this.grantId = typeof options.grantId === "function" ? options.grantId : () => `grant_${(++this.grantSeq).toString(16).padStart(4, "0")}`;
 		this.presencePublisher = null;
+		this.lastVirtualGuiDisposeFailure = null;
+		this.virtualGuiOptions = options;
+		const permission = options.virtualGuiPermission;
+		const host = {
+			now: () => this.now(),
+			allowed: () => (typeof options.virtualGuiAllowed === "function" ? options.virtualGuiAllowed() === true : permission?.allowed?.() === true),
+			permissionView: () => (permission && typeof permission.view === "function" ? permission.view() : { allowed: typeof options.virtualGuiAllowed === "function" ? options.virtualGuiAllowed() === true : false, source: "default", updatedAt: null }),
+			display: () => (typeof options.display === "function" ? options.display() : { platform: process.platform, provider: null, provider_implemented: false, feature: "off", feature_source: "default", enabled: false, preview: false, hardware_gl: false, ready: false, needs_approval: false, prerequisites: [], missing: [], reason: "provider_unavailable", fix: "display provider unavailable" }),
+			limits: () => {
+				if (typeof options.limits === "function") return options.limits();
+				if (options.limits && typeof options.limits === "object") return options.limits;
+				return systemVirtualGuiLimits(options.config?.features?.virtualGuiMax, options.env);
+			},
+			existingForCaller: (caller) => this.findForCaller(caller),
+			getSession: (sessionId) => this.sessions.get(String(sessionId)) ?? null,
+			virtualSessions: () => [...this.sessions.values()].filter((session) => session.kind === "virtual-gui"),
+			virtualGuiCount: () => [...this.sessions.values()].filter((session) => session.kind === "virtual-gui" && session.status === "ready").length + (this.lifecycle?.failedDisposals?.size ?? 0),
+			ownerMatches: (owner, caller) => ownerMatches(owner, caller),
+			callerKey: (caller) => callerKey(caller),
+			sessionView: (session, now) => sessionView(session, now),
+			removeSession: (sessionId) => {
+				this.sessions.delete(String(sessionId));
+			},
+			createVirtualSession: (caller, instanceId, display, provider, now) => this.createVirtualSession(caller, instanceId, display, provider, now),
+			waitForInstance: (instanceId, timeoutMs) => (typeof options.waitForInstance === "function" ? options.waitForInstance(instanceId, timeoutMs) : waitForAddonInstance(this.listInstances, instanceId, timeoutMs)),
+			handshakeTimeoutMs: options.handshakeTimeoutMs ?? VIRTUAL_GUI_HANDSHAKE_TIMEOUT_MS,
+			onDisposeFailure: (session, failure) => {
+				this.lastVirtualGuiDisposeFailure = { sessionId: session.id, ...failure };
+			},
+		};
+		this.lifecycle = new VirtualGuiLifecycle(host, (capabilities) => (typeof options.selectProvider === "function" ? options.selectProvider(capabilities) : null));
+	}
+
+	createVirtualSession(caller, instanceId, display, provider, now = this.now()) {
+		const session = {
+			id: `virtual-gui:${instanceId}`,
+			kind: "virtual-gui",
+			instanceId,
+			status: "ready",
+			owner: ownerOf(caller, now),
+			agents: new Map(),
+			claimants: new Set(),
+			grants: new Map(),
+			paused: false,
+			pausedAt: null,
+			activePy: null,
+			kernelGeneration: 0,
+			humanEdits: new Map(),
+			humanModifiedAt: null,
+			orphanedAt: null,
+			notice: null,
+			display,
+			provider,
+			createdAt: now,
+			lastActivityAt: now,
+		};
+		touchAgent(session, caller, now);
+		this.sessions.set(session.id, session);
+		return session;
+	}
+
+	async startVirtualGui(caller, opts = {}) {
+		this.prune();
+		return this.lifecycle.start(caller, opts);
+	}
+
+	async stopVirtualGui(caller, sessionId) {
+		this.prune();
+		return this.lifecycle.stop(caller, sessionId);
+	}
+
+	async stopAllVirtualGui() {
+		return this.lifecycle.stopAll();
+	}
+
+	beginVirtualGuiShutdown() {
+		this.lifecycle.beginShutdown();
+	}
+
+	virtualGuiPendingCount() {
+		return this.lifecycle.pending.size;
 	}
 
 	bindPresence(publisher) {
@@ -698,7 +798,10 @@ export class SessionRegistry {
 	}
 
 	prune() {
-		return pruneSessions(this.sessions, this.listInstances, this.now());
+		const now = this.now();
+		const instances = pruneSessions(this.sessions, this.listInstances, now);
+		this.lifecycle.reapOrphaned(now);
+		return instances;
 	}
 
 	findForCaller(caller) {
@@ -818,7 +921,10 @@ export class SessionRegistry {
 		session.humanEdits.clear();
 		session.humanModifiedAt = null;
 		session.status = "stopped";
-		if (session.kind === "virtual-gui") this.sessions.delete(session.id);
+		if (session.kind === "virtual-gui") {
+			this.sessions.delete(session.id);
+			this.lifecycle.disposeInBackground(session);
+		}
 	}
 
 	heartbeat(caller, sessionId) {
@@ -889,7 +995,11 @@ export class SessionRegistry {
 
 	handleInstanceGone(instanceId) {
 		const virtual = this.sessions.get(`virtual-gui:${String(instanceId)}`);
-		if (virtual) this.sessions.delete(virtual.id);
+		if (virtual) {
+			this.sessions.delete(virtual.id);
+			virtual.status = "stopped";
+			this.lifecycle.disposeInBackground(virtual);
+		}
 		this.prune();
 	}
 
@@ -1006,6 +1116,10 @@ function targetCaller(payload, base) {
 export async function runSessionAction(registry, caller, action, payload = {}) {
 	const sessionId = payload.sessionId === undefined ? undefined : String(payload.sessionId);
 	switch (action) {
+		case "start":
+			return registry.startVirtualGui(caller, { kind: payload.kind === undefined ? undefined : String(payload.kind), args: payload.args });
+		case "stop":
+			return registry.stopVirtualGui(caller, sessionId);
 		case "list":
 			return { ok: true, sessions: registry.listFor(caller) };
 		case "attach":

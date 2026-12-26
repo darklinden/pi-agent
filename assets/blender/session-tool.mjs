@@ -224,6 +224,7 @@ export function toolResult(textValue, details, isError = false) {
 export function createBlenderSessionTool(deps) {
 	const ensureHost = deps.ensureHost;
 	const callerFor = deps.callerFor;
+	const virtualGuiPermission = deps.virtualGuiPermission;
 	return {
 		name: SESSION_TOOL_NAME,
 		label: "Blender session",
@@ -238,8 +239,17 @@ export function createBlenderSessionTool(deps) {
 			const problem = validateSessionArgs(action, args);
 			if (problem) return toolResult(`SESSION ${action} failed · invalid_params · ${problem}\nfix: use action=help`, { ok: false, code: "invalid_params" }, true);
 			if (action === "help") return toolResult(sessionHelp(), { ok: true, action: "help" });
-			if (action === "start" || action === "stop") {
-				return toolResult(`SESSION ${action} failed · virtual_gui_not_allowed · virtual-gui sessions are not available in this host slice\nfix: open Blender with the bundled addon and use action=attach for a user-gui session`, { ok: false, code: "virtual_gui_not_allowed" }, true);
+			if (action === "start" && virtualGuiPermission?.allowed?.() !== true) {
+				const permission = virtualGuiPermission?.view?.() ?? { allowed: false, source: "default", updatedAt: null };
+				const denied = {
+					ok: false,
+					code: "virtual_gui_not_allowed",
+					stage: "session",
+					message: "virtual-gui is denied by default; only the human can grant runtime permission",
+					fix: "ask the human to run /blender virtual-gui allow in this session; permission is runtime-only and resets to denied when the host stops or reloads",
+					evidence: { permission },
+				};
+				return toolResult(formatSessionFailure("start", denied), denied, true);
 			}
 			let gateway;
 			try {
