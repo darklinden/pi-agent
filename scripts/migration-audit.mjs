@@ -169,7 +169,7 @@ const BLENDER_REVIEWED_SHA256 = {
 	"assets/blender/op-coverage.json": "6eeb8456834a4bb283260decddd2d88a7f8e83b4cc16b9ee81144269b21678fc",
 	"assets/blender/op-fixtures.json": "84a3f2ebb485d7e93f4ee45737dc468eadd08f667de89a1bf58e7a17dc7d1bfb",
 };
-const PINNED_ADAPTED_SECURITY_REVIEW = { path: "docs/security/adapted-plugins.md", sha256: "98bd87d6e38b5334812c547a9a7a790c25a8555165941ef3c6f7017bc19e7939" };
+const PINNED_ADAPTED_SECURITY_REVIEW = { path: "docs/security/adapted-plugins.md", sha256: "f9462b2e27e5769ed394c5c66c18d9360cc061652c3c39a9eee37df48e055fc2" };
 const PINNED_TICKET26_CLOSURE = { path: `${ISSUE}/26-security-verification-and-adversarial-review.md`, sha256: null };
 
 function sha256(value) {

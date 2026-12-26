@@ -42,6 +42,8 @@ for required in \
     assets/blender/skills/blender-modeling/references/multiview-calibration.md \
     assets/blender/skills/blender-modeling/references/参考图通用还原SOP.md \
     assets/home-extensions.mjs \
+    assets/prepare-extension-runtime.mjs \
+    assets/extension-runtime-baseline.json \
     assets/prepare-home.mjs \
     bin/pi-agent
 do

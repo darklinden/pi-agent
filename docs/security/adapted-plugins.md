@@ -22,9 +22,12 @@ record, not a claim that ticket 26 or migration completion is accepted.
   TypeScript 6.0.2 and a sorted SHA-256 tree digest of all 130 files (589778
   bytes) under the pinned `pi-tui-kit/dist`. Generation rejects a different
   compiler before compilation and validates the resulting tree. `--check`
-  validates every byte, count, extra/missing file and rejects links or hard
-  links; mtime is not evidence. No network fetches or lifecycle scripts are
-  added by this check.
+  and ordinary launcher validation of `plan-mode` both use the same full-tree
+  verification, rejecting changed bytes, count differences, extra/missing
+  files, a non-directory or linked `dist` root, and links or hard links within
+  it; mtime is not evidence. The pi-agent and front launchers fail loudly when
+  the validator or baseline is absent. No network fetches or lifecycle scripts
+  are added by this check.
 - Blender inventory: `assets/blender/manifest.json` remains byte-matched to
   the pinned source assets (SHA-256
   `ac8b04c5ba95cb8b4be247f41ca826935f54c3a8e99f909b009a32d14c90fdb9`).
@@ -36,6 +39,8 @@ record, not a claim that ticket 26 or migration completion is accepted.
 - `test/extension-runtime.test.mjs`: exact tree pin, byte tamper even without
   mtime changes, extra output, hard link, symlink, malformed counts and
   untrusted compiler version.
+- `test/home-mount.test.mjs`: dry-run launcher validation rejects a copied
+  runtime with tampered bytes before creating home or backup state.
 - `test/blender-vision-transaction.test.mjs`: venv, locked wheels, copytree
   install and model copy run in a private staging directory; runtime probe and
   hash checks precede replacement. Injected pip failure, probe failure and
@@ -94,10 +99,7 @@ These are not accepted or closed by this review:
    generator read/write paths, environment inheritance or generated-file
    races. Python stdout/stderr/traceback redaction is not a confidentiality
    boundary.
-4. The prepared-runtime full tree digest runs during explicit `--check` and
-   generation validation; ordinary launcher plumbing checks regular runtime
-   targets but has not yet been integrated with the full digest.
-5. Same-UID TOCTOU, SQLite/report/credential plaintext, global purge backup
+4. Same-UID TOCTOU, SQLite/report/credential plaintext, global purge backup
    revert scope and explicit redteam opt-in capabilities remain trust-boundary
    limitations documented in their owning components. Platform evidence for
    Linux, WSL2 and native Windows is absent; no claim is made for untested

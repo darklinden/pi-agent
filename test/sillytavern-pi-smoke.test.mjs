@@ -40,6 +40,8 @@ function buildSmokeFixture() {
 		"bin/pi-sillytavern",
 		"assets/prepare-home.mjs",
 		"assets/home-extensions.mjs",
+		"assets/prepare-extension-runtime.mjs",
+		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
 		"assets/permission-rules.json",
 		"assets/global-AGENTS.md",

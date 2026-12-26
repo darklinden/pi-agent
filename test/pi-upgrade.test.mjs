@@ -108,6 +108,8 @@ function copyCore(root) {
 		"bin/pi-upgrade",
 		"assets/reviewed-baseline.mjs",
 		"assets/home-extensions.mjs",
+		"assets/prepare-extension-runtime.mjs",
+		"assets/extension-runtime-baseline.json",
 		"assets/external-tools-baseline.json",
 	]) {
 		const destination = join(root, relative);

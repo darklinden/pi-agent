@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inspectRuntime, readBaseline, verifyDigest } from "./prepare-extension-runtime.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const projectRoot = dirname(dirname(scriptPath));
@@ -540,6 +541,15 @@ export function validateSharedPlumbing(options = {}) {
 						`prepared plan mode runtime ${target} (run node assets/prepare-extension-runtime.mjs)`,
 						errors,
 					);
+				}
+				try {
+					const baseline = readBaseline(root);
+					const runtime = inspectRuntime(kitDir, baseline);
+					for (const problem of verifyDigest(runtime, baseline)) {
+						errors.push(`plan mode prepared runtime integrity: ${problem}`);
+					}
+				} catch (error) {
+					errors.push(`plan mode prepared runtime integrity could not be verified: ${error.message}`);
 				}
 			}
 		}

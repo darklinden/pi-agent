@@ -41,8 +41,10 @@ reservation one ledger transaction, cover post-switch vision rollback and
 preserve staging on incomplete restoration, validate the prepared-runtime root
 directory itself, and reject dirty reviewed source worktrees. Focused
 regressions pass. Licensing/provenance acceptance, launcher-wide runtime digest
-enforcement, Blender caller authentication and generator/direct-Python
-confinement remain open blocking work.
+enforcement was subsequently completed through the ordinary launcher
+validation path. Blender caller authentication and generator/direct-Python
+confinement remain open blocking work; licensing/provenance acceptance also
+remains open.
 
 Installed NumPy wheel metadata was inspected during this follow-up: its
 compound `License-Expression` does not equal the single `BSD-3-Clause` summary

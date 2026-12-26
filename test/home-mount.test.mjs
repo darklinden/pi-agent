@@ -46,6 +46,8 @@ function buildLauncherFixture(label, options = {}) {
 		"bin/pi-agent",
 		"assets/prepare-home.mjs",
 		"assets/home-extensions.mjs",
+		"assets/prepare-extension-runtime.mjs",
+		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
 		"assets/permission-rules.json",
 		"assets/global-AGENTS.md",
@@ -540,6 +542,13 @@ function buildSyntheticPlanTree(target, options = {}) {
 	writeFileSync(join(planDir, "src/index.ts"), "export default function () {}\n");
 	mkdirSync(kitDir, { recursive: true });
 	copyFileSync(join(realKit, "package.json"), join(kitDir, "package.json"));
+	if (options.copyRuntime) {
+		cpSync(join(realKit, "dist"), join(kitDir, "dist"), { recursive: true });
+		if (options.tamperRuntime) {
+			const targetFile = join(kitDir, "dist/bounded-frame.js");
+			writeFileSync(targetFile, readFileSync(targetFile, "utf8") + "\n;globalThis.__syntheticTamper=1;\n");
+		}
+	}
 	mkdirSync(join(planDir, "node_modules/@narumitw"), { recursive: true });
 	symlinkSync(kitDir, join(planDir, "node_modules/@narumitw/pi-tui-kit"), "dir");
 	mkdirSync(join(kitDir, "node_modules"), { recursive: true });
@@ -683,6 +692,17 @@ test("missing shared plumbing, required dependencies or runtime refuses launch b
 					},
 				}),
 			expect: /prepared plan mode runtime .*run node assets\/prepare-extension-runtime\.mjs/,
+		},
+		{
+			label: "plan-runtime-digest",
+			build: () =>
+				buildLauncherFixture("tampered-plan-runtime", {
+					syntheticSources: {
+						"narumiruna-pi-extensions": (target) =>
+							buildSyntheticPlanTree(target, { copyRuntime: true, tamperRuntime: true }),
+					},
+				}),
+			expect: /plan mode prepared runtime integrity: prepared runtime digest mismatch/,
 		},
 		{
 			label: "plan-dependency-entry",
