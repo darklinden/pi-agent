@@ -1,7 +1,8 @@
 # Adapted plugin security review
 
-Review date: 2026-12-26. Scope: the current `main` worktree; this is an evidence
-record, not a claim that ticket 26 or migration completion is accepted.
+Review date: 2026-12-26. Scope: the current `main` worktree. This evidence
+record distinguishes verified controls from the maintainer's explicitly
+accepted residual risks and does not claim overall migration completion.
 
 ## Reviewed inputs and provenance
 
@@ -74,11 +75,18 @@ record, not a claim that ticket 26 or migration completion is accepted.
   guarded output escapes, symlinked parents/targets and out_json escapes
   before spawning; private output writes use no-follow regular-file checks.
 
-## Open blocking findings and residual risk
+## Maintainer risk acceptance and residual risk
 
-These are not accepted or closed by this review:
+On 2026-12-26 the maintainer was presented with the four residual risk classes
+below and their consequences and explicitly instructed: "接受风险，允许升级".
+Under ADR-0024 this records the maintainer's informed acceptance of those
+residual risks for the current reviewed baseline, and authorization to perform
+a reviewed upgrade of bundled third-party components when needed. The
+authorization does not itself change any pinned third-party byte; no upgrade
+was required for this acceptance. This is a project risk decision, not a legal
+opinion or a claim that the risks have been eliminated.
 
-1. License reconciliation is incomplete. The installed NumPy 2.4.6 wheel
+1. **Accepted licensing metadata risk.** The installed NumPy 2.4.6 wheel
    declares `License-Expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND
    CC0-1.0`, whereas the byte-pinned `requirements.lock` summarizes it as only
    `BSD-3-Clause`; OpenCV 5.0.0.93 declares Apache 2.0 and its installed
@@ -87,23 +95,33 @@ These are not accepted or closed by this review:
    The lock cannot be silently rewritten while it is required to match the
    pinned upstream runtime bytes. The third-party review also records
    unresolved license metadata discrepancies and missing package metadata in
-   the Node/Rust packages. No maintainer acceptance decision is recorded here.
-2. Blender HTTP and WebSocket caller authentication remains incomplete.
+   the Node/Rust packages. The maintainer accepts those discrepancies and
+   missing declarations as residual risk and permits a reviewed upgrade that
+   corrects them. Redistribution or use outside this project still requires
+   its own legal assessment.
+2. **Accepted Blender local caller-authentication risk.** HTTP and WebSocket
+   caller authentication remains incomplete.
    Loopback binding is not caller authentication. Montage path authorization
    does not authenticate other HTTP routes or browser-origin WebSocket
    traffic, and event handling before settings acknowledgement needs a
    protocol-compatible native-addon design.
-3. Blender Python generators and direct worker/addon writes are not confined
+3. **Accepted Blender execution-boundary risk.** Python generators and direct
+   worker/addon writes are not confined
    to `guardRoot`. The gateway guard covers montage and executor output/job
    path entry points, not arbitrary code explicitly executed by Blender,
    generator read/write paths, environment inheritance or generated-file
    races. Python stdout/stderr/traceback redaction is not a confidentiality
    boundary.
-4. Same-UID TOCTOU, SQLite/report/credential plaintext, global purge backup
+4. **Accepted component residual risks and unverified cells.** Same-UID TOCTOU,
+   SQLite/report/credential plaintext, global purge backup
    revert scope and explicit redteam opt-in capabilities remain trust-boundary
    limitations documented in their owning components. Platform evidence for
    Linux, WSL2 and native Windows is absent; no claim is made for untested
    platforms.
 
-Ticket 26 remains `needs-info`; its closure digest is intentionally not
-admitted. The migration audit is expected to remain incomplete.
+This acceptance does not waive undisclosed telemetry, credential exfiltration
+or future drift outside the reviewed pins. Any changed commit, artifact or
+dependency pin requires fresh review under ADR-0024. Ticket 26 records this
+acceptance and is resolved for the reviewed baseline. The overall migration
+audit remains independently incomplete while Blender coverage and platform
+evidence gaps remain.

@@ -169,8 +169,8 @@ const BLENDER_REVIEWED_SHA256 = {
 	"assets/blender/op-coverage.json": "6eeb8456834a4bb283260decddd2d88a7f8e83b4cc16b9ee81144269b21678fc",
 	"assets/blender/op-fixtures.json": "84a3f2ebb485d7e93f4ee45737dc468eadd08f667de89a1bf58e7a17dc7d1bfb",
 };
-const PINNED_ADAPTED_SECURITY_REVIEW = { path: "docs/security/adapted-plugins.md", sha256: "f9462b2e27e5769ed394c5c66c18d9360cc061652c3c39a9eee37df48e055fc2" };
-const PINNED_TICKET26_CLOSURE = { path: `${ISSUE}/26-security-verification-and-adversarial-review.md`, sha256: null };
+const PINNED_ADAPTED_SECURITY_REVIEW = { path: "docs/security/adapted-plugins.md", sha256: "19c348f9591dc85056f0647a33a08e4581ea0e720d904ffa876ef70c186b37ba" };
+const PINNED_TICKET26_CLOSURE = { path: `${ISSUE}/26-security-verification-and-adversarial-review.md`, sha256: "f059ee19c06cdb3a24dcbd17905195e155db9f11ae73df0d86d2f4b4ec87e145" };
 
 function sha256(value) {
 	return createHash("sha256").update(value).digest("hex");

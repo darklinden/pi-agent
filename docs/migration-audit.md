@@ -38,7 +38,7 @@ it is not a completion record or maintainer acceptance of residual risk.
 
 ```text
 migration audit: INCOMPLETE (needs-info)
-15/17 checks passed; 2 blocked; 5 unverified reference entries; 0/28 matrix cells verified
+16/17 checks passed; 1 blocked; 5 unverified reference entries; 0/28 matrix cells verified
 ```
 
 Without `--runtime-evidence`, no matrix cell is promoted: all 28 remain
@@ -57,8 +57,9 @@ Windows cell remain `not yet verified`.
 | `manifests.redteam` | 64 unique implemented tools, 0 pending; 23 bundled skills match manifest byte sizes and SHA-256; all 23 compare byte-for-byte with the pinned upstream; six purge/redteam license and notice files are present and nonempty. |
 | `manifests.blender` | Reviewed inventory totals 9 components, 212 file records, 36 families and 239 operations; declared byte sizes where present and every SHA-256 match; every delivered operation maps one-to-one to a fixture for the same operation, fixture inventory equals 201 delivered rows, and pending rows claim no delivered evidence. Reviewed SHA-256 pins cover `manifest.json`, `op-coverage.json` and `op-fixtures.json`: `ac8b04c5…0fdb9`, `6eeb8456…78fc` and `84a3f2eb…d1bfb`. A consistent shrink, growth or relabelled operation is inventory drift and fails both Blender integrity and coverage parity until reviewed. |
 | `security.reviewed-baseline` | The third-party review digest matches `docs/security/third-party-plugins.md`; 8/8 sources, 4/4 lockfiles and installed trees `pi-plan-mode` 4/4 and `pi-sandbox` 3/3 match. |
-| `security.adapted-review` | The tracked `docs/security/adapted-plugins.md` matches its auditor-pinned SHA-256. It records both verified controls and unresolved blocking risk; admission is not acceptance. |
+| `security.adapted-review` | The tracked `docs/security/adapted-plugins.md` matches its auditor-pinned SHA-256. It separately records verified controls and the maintainer's accepted residual risks; admission is not a claim that those risks were eliminated. |
 | `security.digest-coverage` | The adapted review records the exact basenames and SHA-256 values for `external-tools-baseline.json`, `requirements.lock` and `model-pins.json`. |
+| `security.ticket-26` | The tracked ticket is resolved and matches its auditor-pinned closure digest. The decision accepts the residual risks recorded in the adapted review; it does not claim those risks were eliminated. |
 | `parity.reference-inventory` | All 29 entries in the pinned reference `bin/` are mapped: 12 copied helpers are regular executable files byte-identical to their pinned Git blobs, seven pi-owned fronts exist, and five explicit exclusions do not exist in the migrated checkout. The reference working tree is never trusted for copied-byte comparison, so making it and the migrated target equally dirty cannot pass. |
 
 The reference commit is pinned in the auditor to
@@ -66,10 +67,10 @@ The reference commit is pinned in the auditor to
 (`dsh-stop`, `dsh-pi-tui-build`) or ADR-0010 (`wrong-cmd`, `wrong-cmd-subcmd`,
 `wrong-cmd.d`).
 
-The two remaining blocked checks are `parity.blender-coverage` (38 pending
-operations owned by tickets 15 and 28–35) and `security.ticket-26` (the ticket is
-still `needs-info`; unresolved licensing, Blender authentication/generator path
-boundaries and platform evidence are listed in `docs/security/adapted-plugins.md`).
+The remaining blocked check is `parity.blender-coverage` (38 pending operations
+owned by tickets 15 and 28–35). Ticket 26 is resolved with explicit maintainer
+risk acceptance recorded in `docs/security/adapted-plugins.md`; accepted risks
+remain disclosed and do not promote the unverified migration cells.
 
 Five managed artifacts remain `unverified`, not failed and not passed: built
 `ai-bridge` and `ma`, plus downloaded `data`, `magpie` and `photocraft-cli`. Pinned
@@ -106,16 +107,13 @@ digests.
 | Blocker | Current evidence and exit condition |
 | --- | --- |
 | `parity.blender-coverage` | 38 of 239 operations remain pending (201 delivered). Ownership: ticket 15 has 3 low-level QC bridge operations, and tickets 28–35 have 7, 4, 10, 8, 2, 2, 1 and 1. The first four pending names are `qc_align_rotate`, `qc_mask_auto`, `qc_metrics`, `qc_profile`. Close each with fixture-backed delivery evidence; do not mark them delivered from a manifest edit alone. |
-| `security.adapted-review` | `docs/security/adapted-plugins.md` does not exist. The pre-mount third-party review does not cover the adapted Blender, SillyTavern, purge and redteam trust boundaries. An untracked or self-authored file alone cannot pass: an admitted record must be Git-tracked and match a pending digest pinned in the reviewed auditor baseline. |
-| `security.ticket-26` | Issue 26 is `needs-info`. Cross-cutting security verification/adversarial review and closure of blocking findings have not happened. Editing its `Status:` alone cannot pass: the complete tracked closure must match its pinned digest in the reviewed auditor baseline. |
-| `security.digest-coverage` | No admitted adapted review records the exact basename and SHA-256 of `requirements.lock`, `model-pins.json` and `external-tools-baseline.json`. Even admitted text with those mentions is insufficient unless its pinned record passes; changing any pinned file requires updated review evidence and invalidates stale evidence. |
 
 A stale baseline digest, source pin, lockfile, installed tree, missing manifest file or
 changed byte makes the corresponding mechanical check fail closed. The adapted-review
-and issue-26 admitted digests are intentionally `null` now. After a real independent
-review closes findings, the reviewed change must record the final tracked evidence and
-pin its exact digest in `scripts/migration-audit.mjs`; editing prose, issue status or a
-manifest without that reviewed pin cannot turn a red gate green.
+and issue-26 evidence are tracked and admitted only by exact digests pinned in
+`scripts/migration-audit.mjs`. Editing prose, issue status or a manifest without updating
+the reviewed evidence and admitted pin cannot turn a red gate green. The accepted risks
+remain disclosed and do not satisfy the independent coverage or platform gates.
 
 ## Platform matrix
 

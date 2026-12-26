@@ -1,7 +1,7 @@
 # Security verification and adversarial review of adapted plugins
 
 Type: task
-Status: needs-info
+Status: resolved
 Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24
 
 ## Outcome
@@ -29,24 +29,36 @@ transactional vision installation, reviewed-baseline gating before Rust builds,
 montage write authorization/JSON-guard containment and guarded executor output
 paths.
 
-This ticket is not resolved. Remaining blocking work includes reconciling
-installed dependency licenses and missing package metadata (without inventing
-maintainer acceptance), authenticating Blender loopback HTTP/WebSocket callers,
-and confining generator/direct-worker output paths. Non-macOS
-platform cells and the other migration gaps remain unverified. No accepted-risk
-record is claimed here.
-
 Follow-up adversarial fixes on 2026-12-26 make root rebinding and child
 reservation one ledger transaction, cover post-switch vision rollback and
 preserve staging on incomplete restoration, validate the prepared-runtime root
 directory itself, and reject dirty reviewed source worktrees. Focused
-regressions pass. Licensing/provenance acceptance, launcher-wide runtime digest
-enforcement was subsequently completed through the ordinary launcher
-validation path. Blender caller authentication and generator/direct-Python
-confinement remain open blocking work; licensing/provenance acceptance also
-remains open.
+regressions pass. Launcher-wide runtime digest enforcement was subsequently
+completed through the ordinary launcher validation path.
 
 Installed NumPy wheel metadata was inspected during this follow-up: its
 compound `License-Expression` does not equal the single `BSD-3-Clause` summary
-in the byte-pinned vision lock. This is recorded as an open licensing
-discrepancy in `docs/security/adapted-plugins.md`, not normalized or waived.
+in the byte-pinned vision lock. This discrepancy is recorded in
+`docs/security/adapted-plugins.md`, not normalized or misrepresented.
+
+## Closure and accepted residual risk (2026-12-26)
+
+All repaired findings have focused regressions and the final full suite passes
+493 tests: 488 pass, 0 fail and 5 skipped for unavailable platform tooling.
+The adapted security review is tracked and digest-pinned.
+
+After the maintainer received the remaining licensing discrepancies, Blender
+local caller-authentication limit, Blender arbitrary-execution/output boundary,
+same-UID and plaintext-state limitations, and missing non-macOS evidence, the
+maintainer explicitly instructed: "接受风险，允许升级". This is the explicit
+maintainer acceptance required by ADR-0024 for the current reviewed baseline,
+and authorization for a future reviewed upgrade of bundled third-party
+components. No upgrade was performed merely to claim findings fixed, and no
+pinned third-party byte was changed. The accepted impact, scope and review
+triggers are recorded in `docs/security/adapted-plugins.md`.
+
+This resolves ticket 26 for security verification and adversarial review of
+the reviewed baseline. It does not claim the accepted risks are eliminated,
+does not replace legal advice, and does not resolve the independent migration
+coverage/platform gaps or other tickets. The fail-closed audit still reports
+those gaps separately.
