@@ -426,7 +426,10 @@ test("unrestricted persona applies through the hook only while purge is on and n
 	const store = storeFor(home);
 	store.selectMode("unrestricted", "session-a");
 	const extension = install(home);
-	assert.deepEqual([...extension.handlers.keys()].sort(), ["agent_before_settle", "before_agent_start"]);
+	assert.deepEqual(
+		[...extension.handlers.keys()].sort(),
+		["agent_before_settle", "before_agent_start", "resources_discover", "session_start", "tool_call"],
+	);
 	assert.deepEqual(
 		extension.tools.map((tool) => tool.name),
 		["purge_backups"],
@@ -589,10 +592,11 @@ test("/purge preset status, list and show are read-only and describe the safety 
 	assert.equal(list.ok, true);
 	assert.deepEqual(
 		list.presets.map((preset) => preset.id),
-		["standard", "unrestricted"],
+		["standard", "unrestricted", "redteam"],
 	);
 	assert.match(ui.text(), /standard .*ordinary prompt behavior/);
 	assert.match(ui.text(), /unrestricted .*Operator-intent-first/);
+	assert.match(ui.text(), /redteam .*Explicit opt-in authorized redteam mode/);
 	const shown = await extension.command("preset show unrestricted", ui.ctx);
 	assert.equal(shown.ok, true);
 	assert.match(ui.text(), /Reference-adapted compound persona/);

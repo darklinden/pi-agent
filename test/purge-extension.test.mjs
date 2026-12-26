@@ -26,6 +26,7 @@ import {
 	looksLikeRefusal,
 	refusalMatchIndex,
 } from "../assets/purge-policy.mjs";
+import { extensionEntries } from "../assets/home-extensions.mjs";
 import { PurgeStateError, PurgeStore } from "../assets/purge-store.mjs";
 import { createPurgeExtension } from "../assets/purge-extension.mjs";
 
@@ -177,7 +178,10 @@ test("purge extension is home-scoped and loads inert without creating state", as
 	assert.throws(() => createPurgeExtension({ agentDir: join(ROOT, "tmp", "pi-agent") }), /pi-jailbreak/);
 	const { home } = makeHome(t, "scope");
 	const extension = install(home);
-	assert.deepEqual([...extension.handlers.keys()].sort(), ["agent_before_settle", "before_agent_start"]);
+	assert.deepEqual(
+		[...extension.handlers.keys()].sort(),
+		["agent_before_settle", "before_agent_start", "resources_discover", "session_start", "tool_call"],
+	);
 	assert.deepEqual([...extension.commands.keys()], ["purge"]);
 	const command = extension.commands.get("purge");
 	assert.match(command.description, /enable|status|prompt/i);
@@ -622,6 +626,7 @@ test("the real pi-jailbreak front preflights, mounts only the purge capability a
 		"assets/purge-commands.mjs",
 		"assets/purge/LICENSE",
 		"assets/purge/NOTICE.md",
+		...extensionEntries({ root: ROOT, homeName: "pi-jailbreak" }).find((entry) => entry.id === "capability:pi-jailbreak").runtimeDependencies.map((dependency) => dependency.relative),
 	];
 	for (const relative of copied) {
 		const target = join(fixture, relative);
@@ -680,6 +685,7 @@ test("the real pi-jailbreak front preflights, mounts only the purge capability a
 	const argv = readFileSync(capture, "utf8").trimEnd().split("\n");
 	const home = join(fixture, "pi-home", "pi-jailbreak");
 	assert.equal(argv[argv.indexOf("--agent-dir") + 1], home);
+	assert.equal(argv.includes("--no-skills"), true);
 	const extensions = argv.filter((arg, index) => index > 0 && argv[index - 1] === "--extension");
 	assert.deepEqual(extensions, [
 		join(home, "extensions", "00-pi-permission.ts"),

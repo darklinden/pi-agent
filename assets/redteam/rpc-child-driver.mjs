@@ -117,6 +117,7 @@ export function createRpcChildDriver(options = {}) {
 				agentDir,
 				"--no-extensions",
 				...extensions.flatMap((extension) => ["--extension", extension]),
+				"--no-skills",
 				"--session",
 				sessionFile,
 			];
@@ -125,6 +126,7 @@ export function createRpcChildDriver(options = {}) {
 			const env = { ...baseEnv, PI_CODING_AGENT_DIR: agentDir };
 			for (const [key, value] of Object.entries({
 				REDTEAM_CHILD_ID: childId,
+				REDTEAM_MODE: "redteam",
 				REDTEAM_CHILD_ROLE: request.role,
 				REDTEAM_PARENT_SESSION: request.parentSessionId,
 				REDTEAM_ROOT_SESSION: request.rootSessionId,

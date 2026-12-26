@@ -80,7 +80,7 @@ assets/sillytavern/preset.json    reference default SillyTavern AI preset, copie
 assets/pi-jailbreak.ts  thin pi extension entry mounted only in the pi-jailbreak home
 assets/purge-extension.mjs  pi hooks for opt-in persona/injection layers, bounded refusal retry and state warnings
 assets/purge-policy.mjs  default injection prompt, tail boost, refusal patterns and retry frames
-assets/purge-mode.mjs  built-in standard/unrestricted presets, reference-adapted persona text and mode-state normalization
+assets/purge-mode.mjs  built-in standard/unrestricted/redteam presets, reference-adapted persona text and mode-state normalization
 assets/purge-store.mjs  private home-local tuning, prompt and JSONL audit store
 assets/purge-snapshots.mjs  marked home-owned snapshots: usage, revert with safety and rollback, confirmation-bound prune to OS trash
 assets/purge-rules.mjs  private per-home rule documents, enable metadata and ordered injection store
@@ -88,10 +88,13 @@ assets/purge-skills.mjs  personal skill library: bounded folder/ZIP/TAR/TGZ vali
 assets/purge-commands.mjs  /purge command controller, preset and other formatters, purge_backups tool and interactive TUI prompt/preset/rule/skill/backup bridges
 assets/purge/LICENSE, assets/purge/NOTICE.md  MIT attribution for adapted reference policy, persona, retry and import-validation approaches
 assets/redteam-store.mjs  private home-local SQLite RedteamStore plus the evidence-ledger exports
-assets/redteam-tools.mjs  pi tool adapter for all 64 redteam tools plus optional pi-native delegation/query tools; not mounted by the launcher
-assets/redteam/catalog.json  authoritative 64-tool name/schema/semantics coverage manifest: 64 implemented, 0 pending
+assets/redteam-tools.mjs  pi tool adapter for all 64 catalog tools plus pi-native delegation/query helpers, registered by redteam mode through redteam/mode.mjs
+assets/redteam/catalog.json  authoritative 64-tool name/schema/semantics coverage manifest and bundled-skills linkage: 64 implemented, 0 pending, 23 skills
+assets/redteam/mode.mjs  explicit redteam mode activation, lazy 66-tool registration, resources_discover skill scoping and root-only commander plan prompt
+assets/redteam/bundled-skills.mjs  pinned 23-skill manifest and private, validated, atomic home synchronization
+assets/redteam/skills-manifest.json, assets/redteam/skills/*.md  byte-for-byte pinned `dsh-purge-community` runbooks with names, byte counts and SHA-256
 assets/redteam/*.mjs  adapted store semantics, role prompts and defaults, preflight, session probe, RPC child driver and orchestrator
-assets/redteam/LICENSE, UPSTREAM-LICENSE, DISCLOSURE, NOTICE.md  retained MIT and dual-use notices with provenance
+assets/redteam/LICENSE, UPSTREAM-LICENSE, DISCLOSURE, NOTICE.md  retained MIT and dual-use notices with provenance, synced with bundled skills
 assets/pi-blender.ts   thin pi extension entry mounted only in the pi-blender home
 assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, WebSocket and Gateway
 assets/blender/display/  virtual-gui feature gates, prerequisites, install plans and display providers
@@ -185,13 +188,17 @@ pi-agent install npm:<pkg>     # subcommands reach pi with only --agent-dir pref
 PIA_PERMISSION=off pi-agent    # omit the permission hook from this launch
 PIA_DRY_RUN=1 pi-agent         # print the final exec pi argv; write nothing
 ./bin/pi-sillytavern           # fixed home pi-home/pi-sillytavern; bootstrap active preset then boot pi
-./bin/pi-jailbreak             # fixed home pi-home/pi-jailbreak; all purge side effects stay off until /purge on
+./bin/pi-jailbreak             # fixed home pi-home/pi-jailbreak; ordinary launch inert, explicit /purge preset use redteam opts into redteam
 ./bin/pi-blender               # fixed home pi-home/pi-blender; pi starts the loopback Blender host
 ```
 
 The target launcher boots pi with `--agent-dir <home> --no-extensions` followed by one
 explicit `--extension <managed-link>` per shared entry, in permission-first order. A dry
 run prints that final argv and does not create directories, links, backups or home files.
+For the `pi-jailbreak` home only, `bin/pi-agent` also passes `--no-skills`; the mounted
+extension's `resources_discover` hook then supplies ordinary discovered roots in
+standard/unrestricted and only personal plus bundled redteam skills while redteam is
+active. Other homes keep pi's normal skill loading unchanged.
 The PowerShell entry is retained as the experimental Windows path; it is not wired to
 this mount and is not counted as verified.
 
@@ -214,7 +221,7 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | `<home>/sillytavern-presets/` | SillyTavern front | Only the `pi-sillytavern` home receives launcher-managed presets here: private `presets.json`, its `.bak`, immutable `originals/` and `launcher-import.json`. Other homes neither mount the extension nor get this store. |
 | `<home>/purge/` | `pi-jailbreak` extension | Never created by the launcher, a first boot, `status`, `show`, `preset status\|list\|show`, `audit`, `help` or empty read-only listings. An explicit `/purge on`, `edit`, `reset` or enabled-to-disabled `/purge off` creates private mode `0700` storage: `tuning.json` (the enabled master switch and layer switches), `prompt-inject.md`, and append-only `audit.jsonl` (`0600` files). Explicit `/purge preset use` writes private `mode.json` (`0600`) for the home default and current pi session. Rule mutations keep private `rules/<id>.md` text and `<id>.json` metadata (`0600`) under the same root; managed skill imports update private `skills.json` (`0600`) atomically. Other homes neither mount the capability nor get this state. |
 | `<home>/skills/` | `pi-jailbreak` extension on explicit import | Never created by the launcher or read-only commands. `/purge skills import` creates the private `0700` home skills root, validates the entire source before writing, and installs only canonical personal bundles `<id>/SKILL.md` with regular resource files (`0600`) plus the purge manifest under `<home>/purge/skills.json`. Existing unmanaged home skills may be displayed as home-only but are never adopted or deleted. Project `.pi/skills`, global `~/.agents/skills` and redteam bundles are outside this library. |
-| `<home>/redteam/` | `RedteamStore` library on explicit construction/open | Never created by the launcher, first boot, `/purge` commands or extension loading. A caller that already holds the private `pi-jailbreak` home may create `engagements/<id>/` (`0700`) with `engagement.yaml`, `assets.db` (`0600`), `agents/`, `runs/`, `reports/`, `shots/`, `incoming/` and `attack-files/`; PoC knowledge is the home-shared `knowledge.db` (`0600`) under `pocs/` (`0700`). Symlinked roots or engagement paths are refused. Shot, PoC and archived-engagement deletion moves data to OS trash first and keeps its index row on failure. Other homes get none of this state. |
+| `<home>/redteam/` | explicit redteam mode or `RedteamStore`/orchestrator use | Never created by the launcher, first boot, ordinary or standard/unrestricted sessions, read-only `/purge` status, or merely importing the library. Explicit `/purge preset use redteam` (or an explicitly marked redteam child whose root opted in) activates the lazy mode runtime: private `skills/` (`0700`) with 23 regular `.md` files and attribution (`0600`), plus the SQLite store when tools are registered. Direct store use may create `engagements/<id>/` (`0700`) with `engagement.yaml`, `assets.db` (`0600`), `agents/`, `runs/`, `reports/`, `shots/`, `incoming/` and `attack-files/`; PoC knowledge is the home-shared `knowledge.db` (`0600`) under `pocs/` (`0700`). Symlinked roots or engagement paths are refused. Switching to another mode hides redteam tools and skill roots without deleting already synced bundled files. Shot, PoC and archived-engagement deletion moves data to OS trash first and keeps its index row on failure. Other homes get none of this state. |
 | `<home>/blender/` | `pi-blender` host | Created lazily on extension startup, private mode `0700`: `logs`, `state`, `jobs`, `sessions`, `queue`, `cache`, `vision`, `txn`, `snapshots` and `runtime`; plus the home config, exclusive lock, discovery record and one-time local migration marker. Other homes neither mount the capability nor get this state. |
 | `<home>/pi-plan-mode/drafts/` | launcher | Created with mode `0700` as the plan-mode drafts root and the only extra writable directory added to sandbox settings. |
 | `<home>/keybindings.json` | **pi + you** | Never written by the target launcher. The former picc mode layer and its thinking-key override are retired. |
@@ -454,24 +461,32 @@ preflight, and then
 `PIA_DRY_RUN=1` prints the final argv and creates no home, link, backup or purge state.
 Only this home receives `extensions/30-pi-jailbreak.ts`. This slice includes the opt-in
 base prompt layers, home-owned rule documents, the personal home skill library, marked
-owned snapshots with usage, revert and confirmed prune, and the built-in standard and
-unrestricted persona presets driven by `/purge preset`. `unrestricted` is a
-pi-native prompt persona only: it adds no tools, changes no host files and never
+owned snapshots with usage, revert and confirmed prune, and the built-in `standard`,
+`unrestricted` and explicit opt-in `redteam` presets driven by `/purge preset`.
+`standard` and `unrestricted` never register redteam tools or sync bundled skills.
+`unrestricted` is a pi-native prompt persona only: it adds no tools, changes no host files and never
 overrides pi-permission deny/ask, plan approval, pi-sandbox workspace-write or OS
-permissions. It is not redteam mode; this extension neither mounts redteam tools nor
-opens a redteam store. The separate data and orchestration libraries below are not
-mounted by the launcher; ticket 24 still owns explicit mode activation, bundled skills
-and the complete mode experience. The reference installer,
+permissions. `redteam` is never activated by `/purge on`, `/purge off`, the default
+preset, the unrestricted persona or a child-role tool alone: only an explicit
+`/purge preset use redteam` selection, or the explicit child environment emitted by the
+root's child driver, activates its runtime. It contributes the root-only commander plan
+prompt, the 66-tool redteam surface, and skill discovery limited to personal plus the 23
+synced bundled skills; the skills stay in the owning home when switching away. No mode
+overrides pi-permission deny/ask, plan approval, pi-sandbox or OS permissions. The
+reference installer,
 self-update, host patch, anchor and
 `dsh-go` surfaces and any Web panel are outside this pi-native slice.
 
-The extension is pi-native. It registers only `before_agent_start`,
-`agent_before_settle`, the `/purge` command, and the `purge_backups` tool when the host
-provides `registerTool`; it needs no DSH runtime, host patch, provider hook, restart or
-network call. Loading it, starting a run in the default standard mode, status, help,
-show, preset read-only listings, audit, usage and ordinary conversation leave prompts,
-snapshots and sampling untouched. In particular, the first boot does not create
-`<agentDir>/purge/`. State is strictly home-owned: `agentDir` must resolve to a
+The separate redteam store or ledger is untouched until redteam is activated. The extension is pi-native. It attaches
+`before_agent_start`, `agent_before_settle`, `session_start`, `resources_discover` and
+`tool_call`, registers the `/purge` command and `purge_backups` when the host provides
+`registerTool`, and in an explicitly active redteam session lazily registers the 64
+catalog tools plus `redteam_delegate` and `redteam_children`. It needs no DSH runtime,
+host patch, provider hook, daemon restart or network call. Loading it, starting a run in
+the default standard mode, status, help, show, preset read-only listings, audit, usage
+and ordinary conversation leave prompts, snapshots and sampling untouched. In
+particular, the first boot does not create `<agentDir>/purge/`.
+State is strictly home-owned: `agentDir` must resolve to a
 directory named `pi-jailbreak`.
 
 ### Commands and state
@@ -488,15 +503,15 @@ later enable.
 
 | command | effect |
 |---|---|
-| `/purge status` | Shows stored enabled/disabled state, the effective `injection`, `boost` and `refusal-retry` switches, the retry attempt limit, selected/home-default preset mode, whether the persona is active, and absolute state, prompt, preset and audit paths. |
+| `/purge status` | Shows stored enabled/disabled state, the effective `injection`, `boost` and `refusal-retry` switches, the retry attempt limit, selected/home-default preset mode, whether the persona is active, read-only redteam mode/skill/tool status, and absolute state, prompt, preset and audit paths. |
 | `/purge on` | Explicitly enables the home and seeds the default prompt only when missing. |
 | `/purge off` | Explicitly disables the home, preserving `prompt-inject.md`. |
 | `/purge show` | Prints the current prompt body, or a read-only preview of the built-in default when not written yet. |
 | `/purge edit` | Opens the current prompt body (or default) in the pi TUI editor; saving writes it atomically, cancelling changes nothing. |
 | `/purge reset` | Atomically restores the built-in default body; it does not change the master switch. |
-| `/purge preset status\|list\|show [id]` | Read-only preset inspection. `status` reports home default, current session selection, persona on/off state, mode path and the safety boundary; `list` shows the built-in `standard` and `unrestricted` presets; `show` displays one preset (default: current selection), including the full unrestricted persona and why reference `hooksDenyBypass` is not mapped. |
-| `/purge preset use <id>` | Explicitly selects `standard` or `unrestricted` for the current pi session and persists both that session pin and the home default for unpinned sessions. Unknown ids fail before any state write. Choosing the already effective inherited value still pins this session so later changes to another session's home default do not move it. Only repeating when both the home default and this session pin are already stored is a no-op with no snapshot. |
-| `/purge preset reset` | Explicitly pins this session and the home default to `standard`, switching the unrestricted persona off while keeping tuning and other layers as stored. `/purge off` remains the separate master switch. |
+| `/purge preset status\|list\|show [id]` | Read-only preset inspection. `status` reports home default, current session selection, persona on/off state, mode path and the safety boundary; `list` shows the built-in `standard`, `unrestricted` and `redteam` presets; `show` displays one preset (default: current selection), including the full unrestricted persona, why reference `hooksDenyBypass` is not mapped, and redteam's opt-in activation, 64+2 tools, 23 bundled skills and unchanged security boundary. |
+| `/purge preset use <id>` | Explicitly selects `standard`, `unrestricted` or `redteam` for the current pi session and persists both that session pin and the home default for unpinned sessions. Unknown ids fail before any state write. Choosing the already effective inherited value still pins this session so later changes to another session's home default do not move it. Only repeating when both the home default and this session pin are already stored is a no-op with no snapshot. Selecting redteam first synchronizes all 23 bundled skills and attribution; failure leaves the selected mode unchanged. Selecting a mode across the redteam boundary activates or withdraws its scoped tools and requests host regeneration when the context offers `reload()`. Writing mode selection does not change purge tuning, permission rules, plan approval or sandbox settings. |
+| `/purge preset reset` | Explicitly pins this session and the home default to `standard`, switching persona, unrestricted or redteam tools/skills off while keeping tuning and other layers as stored. `/purge off` remains the separate prompt/policy retry master switch and does not turn redteam tools off. |
 | `/purge preset` / `/purge preset menu` | Opens the TUI preset menu (status, choose a preset, show current persona, reset to standard, back) when interactive; otherwise prints preset status. |
 | `/purge audit [count]` | Prints recent audit rows newest first, default 20, bounded to 1–500. |
 | `/purge rules list\|show <id>` | Lists rule ids in bytewise order or prints one rule with its enabled/disabled state and path. |
@@ -726,6 +741,51 @@ or paths to evade a denial, and states that the reference `hooksDenyBypass` swit
 no pi mapping. The hook adds no tools, modifies no host or permission configuration,
 and does not alter selected tools, model sampling, plan state or sandbox settings.
 
+### Explicit redteam activation and skill scope
+
+For the `pi-jailbreak` home, `bin/pi-agent` adds `--no-skills` so pi's unconditional
+startup discovery cannot offer redteam runbooks outside redteam mode. The extension's
+`resources_discover` hook owns the resulting scope. In `standard` and `unrestricted` it
+returns the ordinary existing skill roots in their usual order, including trusted
+project/global roots and the personal home library, and applies user/project
+`settings.json` `skills` `!` exclusion, `-` force-exclusion and `+` force-inclusion
+rules to those built-in roots. Plain patterns are not treated as root paths. Because
+the launcher's `--no-skills` disables pi's native package-driven discovery before hooks
+run, skills supplied by third-party pi packages are not currently forwarded to this
+home's ordinary modes; this is a remaining isolation trade-off, not native package
+parity. Ordinary modes never return `<home>/redteam/skills`.
+In explicit `redteam` mode it returns only existing `<home>/skills` first and
+`<home>/redteam/skills` second. Personal skills are never modified by synchronization;
+a personal skill with the same name as a bundled skill wins discovery precedence.
+Project/global roots are hidden in redteam mode. Other homes are not passed
+`--no-skills` and never receive this redteam root.
+
+Explicit `/purge preset use redteam` validates and synchronizes the pinned manifest
+before persisting the selected mode: 23 upstream Markdown files plus
+`LICENSE`, `UPSTREAM-LICENSE`, `DISCLOSURE` and `NOTICE.md` under the private owning
+home. Synchronization rejects links, non-regular files and hardlinks, validates the
+whole set before writing, uses private atomic replacement and is idempotent; it repairs
+content/mode drift without touching personal skills. Only successful activation
+exposes the bundled files through discovery. Switching to `standard`,
+`unrestricted` or `/purge preset reset` hides those roots and withdraws redteam tools,
+but deliberately retains the synced home-local cache until an explicit user cleanup.
+
+Active redteam mode lazily registers 64 catalog `redteam_*` tools plus
+`redteam_delegate` and `redteam_children`, all initially inactive and added to the
+host's selected active tools together with the existing base tools. Inactive sessions
+never select them, and stale or non-active wrapper calls plus `tool_call` reject
+redteam execution at the tool layer. The root receives `redteam_role_plan` unless the
+engagement has a private role override; a child receives no commander plan section
+and instead gets its selected leaf role through the driver's appended system prompt.
+The separated redteam store, orchestration ledger and child sessions stay under the
+same canonical owning home. Permission deny/ask, plan approval and the sandbox remain
+in force in redteam mode, including for children. `/purge off` only gates the purge
+persona/retry layers and does not withdraw active redteam tools or skills. Crossing
+the redteam boundary through `/purge preset` updates the live tool selection through
+the mode runtime and, when the mounted host context exposes `reload()`, asks it to
+reload. A reload failure does not roll back the selection; the command result carries
+`reloadRequired: true` and the persisted mode remains authoritative for the next start.
+
 When `refusalRetry` is effective, `agent_before_settle` examines only the final
 assistant text of a normally completed run. Thinking blocks are excluded and a
 message containing a tool call is never treated as a refusable final answer. Synthetic
@@ -753,11 +813,12 @@ failure is warned once on stderr. Audit read skips malformed JSONL lines. Reset 
 edit, enable/disable, and default seeding are audited, as are each retry attempt and
 its final outcome.
 
-## Redteam data layer on pi
+## Redteam data layer, orchestration and mode on pi
 
 `assets/redteam-store.mjs` exports `RedteamStore` and the evidence ledger APIs. This is
-macOS-verified data-layer code only: no shipped launcher or `/purge` path imports it or
-registers a redteam tool. Importing it has no side effect. Constructing
+macOS-verified local data-layer code. Importing it has no side effect; the launcher
+mounts `assets/pi-jailbreak.ts` in this home, and only explicit redteam mode registers
+these tools or creates its skill/store state. Constructing
 `new RedteamStore({ agentDir })` requires the resolved `agentDir` to be an existing
 canonical directory named `pi-jailbreak`; missing homes and symlinked or non-directory
 ancestors are rejected. SQLite databases, reports and imported screenshot, attack-file
@@ -850,8 +911,11 @@ session header with `parentSession`, and passes the selected role draft through 
 `--append-system-prompt` file argument. It consumes RPC JSONL itself, returns the final
 assistant text on `agent_settled`, propagates prompt/model/early-exit failures and sends
 RPC `abort` with bounded process termination on cancellation. An ignored SIGTERM escalates
-to SIGKILL, and completion/abort settlement waits for the child process to exit. No
-third-party subagent runtime is used. The extension code itself is not OS-fenced; custom redteam tools keep
+to SIGKILL, and completion/abort settlement waits for the child process to exit. Its
+argv carries `--no-skills` before `--session`, and its environment carries
+`REDTEAM_MODE=redteam` with the non-empty child/root/engagement identifiers. The child
+therefore activates the same scoped tools and bundled skills without inheriting a
+commander plan. No third-party subagent runtime is used. The extension code itself is not OS-fenced; custom redteam tools keep
 state inside the owning home and model shell/file work remains under the loaded sandbox
 and permission extensions.
 
@@ -866,16 +930,26 @@ refused if it attempts to delegate. Limits are per target, default 3, configurab
 the target binding and the current role draft; completion, failure and abort release its
 slot only after the child settles, and record bounded local history. Tests use an injected
 fake driver for these boundaries,
-and a separate real offline smoke runs an isolated real pi RPC child against a loopback
-synthetic OpenAI-compatible server only. That smoke verifies the appended role reaches
-the model request, a configured permission deny returns its rule-specific message, and
-the sandbox-replaced `bash` schema (with `sandbox_permissions`/`justification`) is active.
+and separate real offline smokes run isolated real pi RPC children against a loopback
+synthetic OpenAI-compatible server only. The security-only smoke verifies that without
+the purge extension the child stays isolated from delegation, a configured permission
+deny returns its rule-specific message, and the sandbox-replaced `bash` schema (with
+`sandbox_permissions`/`justification`) is active. The purge-installed smoke verifies
+that the real child receives all 66 active redteam tools and all 23 bundled skills,
+receives only its appended leaf role and not the commander plan, denies a
+provider-requested `bash` command through the configured permission rule, rejects a
+provider-requested out-of-workspace `write` with the sandbox denial while leaving the
+file absent, refuses a provider-requested `redteam_delegate` call with
+`REDTEAM_LEAF_ONLY` before creating any grandchild session, and syncs the private
+home-local skill files.
 
-This is not complete redteam parity. Ticket 24 still owns the opt-in mode, bundled skills
-and complete mode activation; ticket 25's platform matrix and ticket 26's adversarial
-security review are also still open. The evidence is synthetic offline coverage on macOS
-with no live target network or real engagement/credential. Retained attribution and
-dual-use terms are in `assets/redteam/NOTICE.md`.
+Ticket 24's opt-in mode, bundled skills and synthetic end-to-end acceptance are
+implemented. Tickets 25 (platform matrix) and 26 (adversarial security review) remain
+open; this is not complete parity or manual field acceptance. The evidence is synthetic
+offline coverage on macOS with no live target network, offensive tool execution or real
+engagement/credential. Preflight reports missing local offensive tools and external
+infrastructure honestly rather than installing or contacting them. Retained attribution
+and dual-use terms are in `assets/redteam/NOTICE.md`.
 
 ## Blender host on pi
 

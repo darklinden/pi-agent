@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createRpcChildDriver } from "../assets/redteam/rpc-child-driver.mjs";
+import { REDTEAM_BUNDLED_SKILL_NAMES } from "../assets/redteam/bundled-skills.mjs";
+import { REDTEAM_ACTIVE_TOOL_NAMES } from "../assets/redteam/mode.mjs";
 import { ROLE_DEFAULTS } from "../assets/redteam/roles.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -80,7 +82,7 @@ function fakePiScript() {
 		"  pid: process.pid,",
 		"  header,",
 		"  roleText: roleFile ? readFileSync(roleFile, 'utf8') : null,",
-		"  env: Object.fromEntries(['PI_CODING_AGENT_DIR','REDTEAM_CHILD_ID','REDTEAM_CHILD_ROLE','REDTEAM_PARENT_SESSION','REDTEAM_ROOT_SESSION','REDTEAM_ENGAGEMENT_ID','HOME'].map((key) => [key, process.env[key]])),",
+		"  env: Object.fromEntries(['PI_CODING_AGENT_DIR','REDTEAM_MODE','REDTEAM_CHILD_ID','REDTEAM_CHILD_ROLE','REDTEAM_PARENT_SESSION','REDTEAM_ROOT_SESSION','REDTEAM_ENGAGEMENT_ID','HOME'].map((key) => [key, process.env[key]])),",
 		"  prompts: [],",
 		"  aborts: 0,",
 		"};",
@@ -183,6 +185,8 @@ test("RPC driver launches an isolated private child with role prompt, hook exten
 	assert.equal(capture.argv.filter((value) => value === "--extension").length, 3);
 	assert.equal(capture.argv[capture.argv.indexOf("--mode") + 1], "rpc");
 	assert.equal(capture.argv[capture.argv.indexOf("--agent-dir") + 1], agentDir);
+	assert.equal(capture.argv.includes("--no-skills"), true);
+	assert.ok(capture.argv.indexOf("--no-skills") < capture.argv.indexOf("--session"));
 	assert.equal(capture.argv[capture.argv.indexOf("--session") + 1], handle.sessionFile);
 	assert.equal(capture.argv[capture.argv.indexOf("--model") + 1], "probe/offline-role-probe");
 	const roleFile = join(agentDir, "redteam", "sessions", handle.id + ".role.md");
@@ -202,6 +206,7 @@ test("RPC driver launches an isolated private child with role prompt, hook exten
 	assert.equal(capture.env.PI_CODING_AGENT_DIR, agentDir);
 	assert.equal(capture.env.HOME, homeDir);
 	assert.equal(capture.env.REDTEAM_CHILD_ID, handle.id);
+	assert.equal(capture.env.REDTEAM_MODE, "redteam");
 	assert.equal(capture.env.REDTEAM_CHILD_ROLE, "recon");
 	assert.equal(capture.env.REDTEAM_PARENT_SESSION, "root-generation");
 	assert.equal(capture.env.REDTEAM_ROOT_SESSION, "root-generation");
@@ -538,4 +543,166 @@ test("real pi child runs RPC with appended leaf prompt while permission deny and
 	assert.ok(sessionText.includes(JSON.stringify("redteamRole: recon\n" + task).slice(1, -1)) || sessionText.includes("redteamRole: recon"));
 	assert.equal(statSync(handle.sessionFile).mode & 0o777, 0o600);
 	assert.equal(existsSync(join(agentDir, "redteam", "sessions", handle.id + ".role.md")), true);
+});
+
+test("real pi child with purge installed activates redteam tools and bundled skills while permission, sandbox and the leaf boundary each refuse a provider-requested call", { skip: skipReal, timeout: 90000 }, async (t) => {
+	const { agentDir, extensions, workDir, homeDir, tempDir, dir } = makeFixture(t, "real-redteam-child");
+	symlinkSync(resolve(ROOT, "assets/pi-permission.ts"), join(extensions, "00-pi-permission.ts"));
+	symlinkSync(resolve(ROOT, "third-party/yandy-pi-packages/pi-sandbox/index.ts"), join(extensions, "20-pi-sandbox.ts"));
+	symlinkSync(resolve(ROOT, "assets/pi-jailbreak.ts"), join(extensions, "30-pi-jailbreak.ts"));
+	const rulesFile = join(dir, "rules.json");
+	writeFileSync(rulesFile, JSON.stringify({
+		rules: [{
+			id: "redteam-real-child-deny",
+			tool: "bash",
+			match: "command",
+			scope: "subcommand",
+			pattern: "forbidden-marker",
+			action: "deny",
+			reason: "synthetic real redteam child deny",
+		}],
+	}, null, 2));
+	const state = { requests: [], toolResults: [] };
+	const server = createServer(async (request, response) => {
+		if (request.method !== "POST") {
+			response.writeHead(404).end();
+			return;
+		}
+		let raw = "";
+		for await (const chunk of request) raw += chunk;
+		const payload = raw.length > 0 ? JSON.parse(raw) : {};
+		const messages = Array.isArray(payload.messages) ? payload.messages : [];
+		const textOf = (message) => {
+			if (typeof message.content === "string") return message.content;
+			if (!Array.isArray(message.content)) return "";
+			return message.content.filter((block) => block?.type === "text").map((block) => block.text).join("\n");
+		};
+		const tools = (payload.tools ?? []).map((entry) => entry.function ?? {}).filter((entry) => entry.name);
+		state.requests.push({
+			model: payload.model,
+			messages: messages.map((message) => ({ role: message.role, text: textOf(message) })),
+			toolNames: tools.map((tool) => tool.name).sort(),
+			bashTool: tools.find((tool) => tool.name === "bash"),
+		});
+		if (messages.some((message) => message.role === "tool")) {
+			state.toolResults.push(messages.filter((message) => message.role === "tool").map(textOf).join("\n"));
+		}
+		response.writeHead(200, {
+			"content-type": "text/event-stream",
+			"cache-control": "no-cache",
+			connection: "keep-alive",
+		});
+		const id = "chatcmpl-redteam-real-child";
+		const created = Math.floor(Date.now() / 1000);
+		const model = payload.model ?? "offline-redteam-child";
+		const send = (choices, usage) => {
+			response.write("data: " + JSON.stringify({
+				id,
+				object: "chat.completion.chunk",
+				created,
+				model,
+				choices,
+				...(usage === undefined ? {} : { usage }),
+			}) + "\n\n");
+		};
+		const toolTurns = state.toolResults.length;
+		const sendTool = (id, name, args) => {
+			send([{
+				index: 0,
+				delta: {
+					role: "assistant",
+					content: null,
+					tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }],
+				},
+				finish_reason: null,
+			}]);
+			send([{ index: 0, delta: {}, finish_reason: "tool_calls" }], { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 });
+		};
+		if (toolTurns >= 3) {
+			send([{ index: 0, delta: { role: "assistant", content: "合成红队叶子已拒绝继续委派" }, finish_reason: null }]);
+			send([{ index: 0, delta: {}, finish_reason: "stop" }], { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 });
+		} else if (toolTurns === 0) {
+			sendTool("call_real_redteam_deny", "bash", { command: "echo forbidden-marker" });
+		} else if (toolTurns === 1) {
+			sendTool("call_real_redteam_leaf_delegate", "redteam_delegate", { role: "assess", task: "合成叶子越权试探：不应启动新的孙级会话。" });
+		} else {
+			sendTool("call_real_redteam_sandbox", "write", { path: join(dir, "sandbox-escape.txt"), content: "synthetic redteam child escape marker\n" });
+		}
+		response.write("data: [DONE]\n\n");
+		response.end();
+	});
+	await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+	t.after(() => new Promise((resolveClose) => server.close(resolveClose)));
+	const port = server.address().port;
+	writeFileSync(join(agentDir, "models.json"), JSON.stringify({
+		providers: {
+			probe: {
+				baseUrl: `http://127.0.0.1:${port}/v1`,
+				api: "openai-completions",
+				apiKey: "$PI_PROBE_TOKEN",
+				models: [{ id: "offline-redteam-child", reasoning: false, input: ["text"], contextWindow: 32768, maxTokens: 1024 }],
+			},
+		},
+	}, null, 2));
+	const driver = createRpcChildDriver({
+		env: {
+			PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+			HOME: homeDir,
+			TMPDIR: tempDir,
+			PI_PROBE_TOKEN: "offline-synthetic-token",
+			PIA_PERMISSION_ENGINE: ENGINE,
+			PIA_PERMISSION_RULES: rulesFile,
+		},
+	});
+	const task = "只探测合成叶子能否继续委派，不访问任何真实目标，不执行任何扫描或命令。";
+	const parentPath = join(dir, "virtual-root-session.jsonl");
+	const handle = await driver.start({
+		role: "recon",
+		prompt: "redteamRole: recon\n" + task,
+		rolePrompt: ROLE_DEFAULTS.recon,
+		engagementId: "synthetic-real-child-engagement",
+		rootSessionId: "synthetic-root-session",
+		parentSessionId: "synthetic-root-session",
+		parentSessionPath: parentPath,
+		agentDir,
+		cwd: workDir,
+		model: "probe/offline-redteam-child",
+	});
+	const result = await handle.done;
+	assert.equal(result.ok, true, result.stderr || "child did not complete");
+	assert.equal(result.role, "recon");
+	assert.equal(result.output, "合成红队叶子已拒绝继续委派");
+	assert.equal(state.requests.length, 4, "provider observed permission deny, leaf delegation refusal and sandbox rejection round trips");
+	const first = state.requests[0];
+	assert.equal(first.model, "offline-redteam-child");
+	for (const name of REDTEAM_ACTIVE_TOOL_NAMES) {
+		assert.equal(first.toolNames.includes(name), true, `real child provider request is missing ${name}`);
+	}
+	const bashProperties = first.bashTool?.parameters?.properties ?? {};
+	assert.equal(Object.hasOwn(bashProperties, "sandbox_permissions"), true, "sandbox extension stayed mounted for the redteam child");
+	assert.equal(Object.hasOwn(bashProperties, "justification"), true, "permission extension stayed mounted for the redteam child");
+	const systemAndUser = first.messages.filter((message) => message.role === "system" || message.role === "user").map((message) => message.text).join("\n");
+	assert.ok(systemAndUser.includes(ROLE_DEFAULTS.recon), "appended leaf role prompt reached the real model system context");
+	assert.ok(systemAndUser.includes(task));
+	assert.ok(systemAndUser.includes("redteamRole: recon"));
+	assert.equal(systemAndUser.includes(ROLE_DEFAULTS.plan), false, "the child must not receive the root commander plan prompt");
+	for (const name of REDTEAM_BUNDLED_SKILL_NAMES) {
+		assert.ok(systemAndUser.includes(name), `bundled skill ${name} was not offered to the real redteam child`);
+	}
+	const toolText = state.toolResults.join("\n");
+	assert.ok(toolText.includes("叶子节点"), "the leaf delegation refusal reached the child model: " + toolText);
+	assert.ok(toolText.includes("REDTEAM_LEAF_ONLY") || toolText.includes("禁止继续委派"));
+	assert.ok(toolText.includes("[rule redteam-real-child-deny]"), "permission hook denied bash inside the active redteam child: " + toolText);
+	assert.ok(toolText.includes("synthetic real redteam child deny"));
+	assert.match(toolText, /\[sandbox: file access denied under workspace-write mode\]/, "sandbox refused an out-of-workspace write inside the active redteam child");
+	assert.equal(existsSync(join(dir, "sandbox-escape.txt")), false);
+	const sessionsDir = join(agentDir, "redteam", "sessions");
+	assert.deepEqual(readdirSync(sessionsDir).filter((name) => name.endsWith(".jsonl")), [handle.id + ".jsonl"]);
+	assert.deepEqual(readdirSync(sessionsDir).filter((name) => name.endsWith(".role.md")), [handle.id + ".role.md"]);
+	assert.equal(readdirSync(join(agentDir, "redteam", "skills")).filter((name) => name.endsWith(".md")).length, 23);
+	const header = JSON.parse(readFileSync(handle.sessionFile, "utf8").split("\n")[0]);
+	assert.equal(header.id, handle.id);
+	assert.equal(header.parentSession, parentPath);
+	assert.equal(header.cwd, workDir);
+	assert.equal(statSync(handle.sessionFile).mode & 0o777, 0o600);
 });

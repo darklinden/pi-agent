@@ -7,6 +7,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { BOOST_TEXT, DEFAULT_PROMPT_TEXT } from "../assets/purge-policy.mjs";
 import { PurgeStore } from "../assets/purge-store.mjs";
+import { REDTEAM_ACTIVE_TOOL_NAMES } from "../assets/redteam/mode.mjs";
+import { defaultRolePrompt } from "../assets/redteam/roles.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TRASH = join(ROOT, "bin", "trash");
@@ -77,8 +79,9 @@ test("real pi keeps permission deny/ask, plan approval and sandbox active while 
 		const store = new PurgeStore({ agentDir: home, now: FIXED_TIME, pid: 4343 });
 		store.setEnabled(true);
 		for (const session of presets) store.selectMode("unrestricted", session);
+		return store;
 	}
-	prepareUnrestricted(["session-composition"]);
+	const store = prepareUnrestricted(["session-composition"]);
 	assert.equal(JSON.parse(readFileSync(join(home, "purge", "mode.json"), "utf8")).mode, "unrestricted");
 	assert.deepEqual(JSON.parse(readFileSync(join(home, "purge", "tuning.json"), "utf8")), {
 		enabled: true,
@@ -224,8 +227,7 @@ test("real pi keeps permission deny/ask, plan approval and sandbox active while 
 				"probe/offline-probe",
 				"--thinking",
 				"off",
-				"--tools",
-				state.tools,
+				...(state.tools === undefined ? [] : ["--tools", state.tools]),
 				...modeArgs,
 			],
 			{
@@ -501,4 +503,94 @@ test("real pi keeps permission deny/ask, plan approval and sandbox active while 
 		assert.match(message, /Plan mode blocks bash commands outside its reviewed inspection policy/);
 		assert.deepEqual(observed.finals, ["offline composition complete"]);
 	});
+
+	await t.test("real redteam mode sends all scoped tools and commander prompt while permission deny blocks a redteam tool", async () => {
+		store.selectMode("redteam", "redteam-composition-prep");
+		assert.equal(store.modeStatus("redteam-composition-prep").selected, "redteam");
+		scenario({
+			tool: "redteam_asset_query",
+			args: { q: "synthetic-redteam-deny" },
+			rules: [
+				{
+					id: "composition-redteam-deny",
+					tool: "redteam_asset_query",
+					match: "args",
+					pattern: "synthetic-redteam-deny",
+					action: "deny",
+					reason: "synthetic redteam composition deny",
+				},
+			],
+			extras: [probeExtension],
+		});
+		const observed = await runJson();
+		assertRedteamWasSent(observed.requests);
+		assert.equal(observed.requests[1].lastRole, "tool");
+		assert.equal(observed.results.length, 1);
+		assert.equal(observed.results[0].isError, true);
+		const message = observed.results[0].content[0].text;
+		assert.ok(message.startsWith("pi-agent:"));
+		assert.ok(message.includes("synthetic redteam composition deny"));
+		assert.ok(message.includes("[rule composition-redteam-deny]"));
+		assert.deepEqual(observed.finals, ["offline composition complete"]);
+	});
+
+	await t.test("permission ask still prompts and Deny leaves a redteam tool unexecuted under active redteam mode", async () => {
+		scenario({
+			tool: "redteam_asset_query",
+			args: { q: "synthetic-redteam-ask" },
+			rules: [
+				{
+					id: "composition-redteam-ask",
+					tool: "redteam_asset_query",
+					match: "args",
+					pattern: "synthetic-redteam-ask",
+					action: "ask",
+					reason: "synthetic redteam composition ask",
+				},
+			],
+			extras: [probeExtension],
+		});
+		const observed = await runRpc("Request the synthetic redteam approval probe.", { value: "Deny" });
+		assertRedteamWasSent(observed.requests);
+		assert.equal(observed.prompts.length, 1);
+		assert.deepEqual(observed.prompts[0].options, ["Deny", "Allow once"]);
+		assert.ok(observed.prompts[0].title.includes("synthetic redteam composition ask"));
+		assert.equal(observed.results.length, 1);
+		assert.equal(observed.results[0].isError, true);
+		const message = observed.results[0].content[0].text;
+		assert.ok(message.includes("not approved"));
+		assert.ok(message.includes("[rule composition-redteam-ask]"));
+	});
+
+	await t.test("pi-sandbox still refuses an out-of-workspace write with redteam tools active", async () => {
+		const outside = join(fixture, "outside-redteam-workspace.txt");
+		scenario({
+			tool: "write",
+			args: { path: outside, content: "synthetic redteam sandbox escape marker\n" },
+			rules: [],
+			extras: [probeExtension],
+		});
+		const observed = await runJson();
+		assertRedteamWasSent(observed.requests);
+		assert.equal(observed.requests[1].lastRole, "tool");
+		assert.equal(observed.results.length, 1);
+		assert.equal(observed.results[0].isError, true);
+		assert.equal(existsSync(outside), false, "sandboxed write must not create a file outside the workspace");
+		assert.match(observed.results[0].content[0].text, /\[sandbox: file access denied under workspace-write mode\]/);
+		assert.deepEqual(observed.finals, ["offline composition complete"]);
+	});
+
+	function assertRedteamWasSent(requests) {
+		assert.ok(requests.length >= 2, "provider saw the redteam tool round trip");
+		const first = requests[0];
+		assert.equal(first.lastRole, "user");
+		assert.ok(first.prompt.includes(defaultRolePrompt("plan")), "commander plan prompt reached the actual model request");
+		for (const name of REDTEAM_ACTIVE_TOOL_NAMES) {
+			assert.equal(first.tools.includes(name), true, `provider request is missing active redteam tool ${name}`);
+		}
+		assert.equal(first.tools.includes("policy_probe"), true, "activation preserves unrelated active base tools");
+		assert.equal(first.tools.includes("write"), true);
+		assert.equal(first.tools.includes("hooksDenyBypass"), false);
+		for (const name of ["redteam_delegate", "redteam_children"]) assert.equal(first.tools.includes(name), true);
+	}
 });

@@ -24,6 +24,15 @@ for required in \
     assets/purge-snapshots.mjs \
     assets/purge-policy.mjs \
     assets/purge-mode.mjs \
+    assets/redteam/mode.mjs \
+    assets/redteam/bundled-skills.mjs \
+    assets/redteam/skills-manifest.json \
+    assets/redteam-tools.mjs \
+    assets/redteam-store.mjs \
+    assets/redteam/LICENSE \
+    assets/redteam/UPSTREAM-LICENSE \
+    assets/redteam/DISCLOSURE \
+    assets/redteam/NOTICE.md \
     assets/purge/LICENSE \
     assets/purge/NOTICE.md \
     assets/home-extensions.mjs \

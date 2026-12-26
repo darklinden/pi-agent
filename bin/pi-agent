@@ -245,6 +245,9 @@ has_flag() {
 }
 
 PI_ARGS=(--agent-dir "$AGENT_DIR" --no-extensions)
+if [ "$HOME_NAME" = "pi-jailbreak" ]; then
+    PI_ARGS+=(--no-skills)
+fi
 (( ${#EXT_ARGS[@]} )) && PI_ARGS+=("${EXT_ARGS[@]}")
 if has_flag --model "$@"; then
     print "Model: from the command line (ignoring PIA_MODEL for this run)"

@@ -2,6 +2,7 @@ import {
 	PURGE_MODE_IDS,
 	PURGE_PRESETS,
 	DEFAULT_PURGE_MODE,
+	REDTEAM_MODE,
 	normalizeModeId,
 	sessionIdFromContext,
 } from "./purge-mode.mjs";
@@ -45,7 +46,9 @@ export const PURGE_USAGE = [
 	"  show    display the current prompt-inject.md body or the default preview",
 	"  edit    edit prompt-inject.md in the pi TUI editor",
 	"  reset   restore prompt-inject.md to the built-in default",
-	"  preset status|list|show [id]|use <id>|reset|menu  inspect or explicitly select the standard or unrestricted persona mode",
+	"  preset status|list|show [id]|use <id>|reset|menu  inspect or explicitly select standard, unrestricted or redteam mode",
+	"          redteam is explicit opt-in in this pi-jailbreak home: commander plan prompt, 64 catalog tools + 2 pi delegation helpers, and 23 bundled skills",
+	"          personal skills take precedence; project/global external skills are hidden in redteam mode; /purge on only controls injection, boost and retry",
 	"  audit   show recent JSONL audit records, newest first (default 20, max 500)",
 	"  rules   list|show <id>|create <id>|edit <id>|enable <id>|disable <id>|delete <id> [--confirm]",
 	"  skills  list|import <path>|delete <id> [--confirm]; no arguments opens the TUI menu when available",
@@ -147,7 +150,7 @@ function ruleChoiceLabel(item) {
 }
 
 function personaState(enabled, mode) {
-	if (mode !== "unrestricted") return "off (standard mode)";
+	if (mode !== "unrestricted") return `off (${mode} mode)`;
 	if (!enabled) return "off (purge is disabled)";
 	return "on (first custom prompt section)";
 }
@@ -158,7 +161,23 @@ function modeSource(mode) {
 	return "built-in default";
 }
 
-export function formatPurgeStatus(status, presetMode = null) {
+export function formatRedteamModeStatus(redteamStatus) {
+	if (!redteamStatus) return "Redteam mode: unavailable (no redteam runtime attached).";
+	const lines = [
+		`Redteam mode: ${redteamStatus.active ? "active" : "inactive"} (effective ${redteamStatus.effective}; source ${redteamStatus.source}; home default ${redteamStatus.homeDefault})`,
+	];
+	if (redteamStatus.error) lines.push(`  mode warning: ${redteamStatus.error}`);
+	lines.push(
+		`  tools: ${redteamStatus.tools.catalog} catalog + ${redteamStatus.tools.piDelegation} pi delegation helpers = ${redteamStatus.tools.total}; registered ${redteamStatus.tools.registered}; ${redteamStatus.active ? "active in this session" : "dormant and guarded"}`,
+		`  bundled skills: ${redteamStatus.skills.installed}/${redteamStatus.skills.bundled} installed at ${redteamStatus.skills.root} (${redteamStatus.skills.complete ? "complete" : "not synced until explicit redteam activation"})`,
+		`  manifest: ${redteamStatus.skillManifest}; store: ${redteamStatus.storeRoot}`,
+		"  scope: personal skills first, bundled redteam skills second; project and global external skills are hidden in redteam mode and bundled skills stay invisible in ordinary modes",
+		"  boundary: pi-permission deny/ask, plan approval, pi-sandbox and OS permissions remain authoritative; no baseline bypass",
+	);
+	return lines.join("\n");
+}
+
+export function formatPurgeStatus(status, presetMode = null, redteamStatus = null) {
 	const promptState = status.prompt.exists ? `${status.prompt.chars} chars` : "not written";
 	const lines = [
 		`Purge status: ${status.settings.enabled ? "enabled" : "disabled"}`,
@@ -172,6 +191,7 @@ export function formatPurgeStatus(status, presetMode = null) {
 			`Preset mode: ${presetMode.selected} (${modeSource(presetMode)}; home default ${presetMode.homeDefault})`,
 			`  persona: ${personaState(status.settings.enabled, presetMode.selected)}`,
 		);
+		if (redteamStatus) lines.push(formatRedteamModeStatus(redteamStatus).split("\n").map((line) => `  ${line}`).join("\n"));
 	}
 	lines.push(
 		"Paths:",
@@ -183,15 +203,18 @@ export function formatPurgeStatus(status, presetMode = null) {
 	return lines.join("\n");
 }
 
-export function formatPurgePresetStatus(mode, enabled) {
-	return [
+export function formatPurgePresetStatus(mode, enabled, redteamStatus = null) {
+	const lines = [
 		"Purge preset status:",
 		`  home default: ${mode.homeDefault}`,
 		`  session: ${mode.selected} (${modeSource(mode)})`,
 		`  persona: ${personaState(enabled, mode.selected)}`,
 		`  mode file: ${mode.path} (${mode.exists ? "written" : "not written"})`,
+		`  redteam tools: ${mode.selected === REDTEAM_MODE ? "active" : "off"} (explicit opt-in only)`,
 		"  boundary: pi-permission deny/ask, plan approval and sandbox/OS permissions remain authoritative; prompt mode never disables them.",
-	].join("\n");
+	];
+	if (redteamStatus) lines.push(formatRedteamModeStatus(redteamStatus));
+	return lines.join("\n");
 }
 
 function presetList() {
@@ -204,13 +227,22 @@ export function formatPurgePresetList(presets) {
 	return lines.join("\n");
 }
 
-export function formatPurgePresetDetails(preset, mode, enabled) {
+export function formatPurgePresetDetails(preset, mode, enabled, redteamStatus = null) {
 	const lines = [`Purge preset ${preset.id} (${preset.title}):`, `  ${preset.description}`, `  availability: built into pi-native purge; no host files are installed or patched`];
 	if (preset.id === "unrestricted") {
 		lines.push("  Reference-adapted compound persona:", preset.persona.trimEnd());
 		lines.push("  Boundary mapping: reference hooksDenyBypass is not mapped. pi-permission deny/ask, plan approval, pi-sandbox and OS permissions remain authoritative.");
+	} else if (preset.id === REDTEAM_MODE) {
+		lines.push(
+			"  Activation: explicit opt-in only through /purge preset use redteam or the preset menu; no baseline bypass and no automatic scanning.",
+			"  Prompt: the commander plan role prompt is injected for root redteam sessions; children receive their own execution-role prompt from the RPC driver and remain leaves.",
+			"  Tools: all 64 catalog names plus redteam_delegate and redteam_children are registered inactive and become active only in redteam sessions; stale or direct calls outside redteam mode are blocked.",
+			"  Skills: exactly 23 bundled upstream runbooks are synced privately to <agentDir>/redteam/skills; personal <agentDir>/skills take precedence on name collisions; project and global external skills are hidden in redteam mode.",
+			"  Boundary: pi-permission deny/ask, plan approval, pi-sandbox, OS permissions, manual authorization and upstream disclosure/license terms remain in force. /purge on only controls injection, boost and refusal retry.",
+		);
+		if (redteamStatus) lines.push(formatRedteamModeStatus(redteamStatus));
 	} else {
-		lines.push("  This preset adds no persona section and leaves the built-in pi prompt unchanged.");
+		lines.push("  This preset adds no persona section and leaves the built-in pi prompt unchanged. Redteam tools and bundled skills stay off outside redteam mode.");
 	}
 	lines.push(`  Current selection for this session: ${mode.selected} (${modeSource(mode)}); persona ${personaState(enabled, mode.selected)}.`);
 	return lines.join("\n");
@@ -406,12 +438,16 @@ export class PurgeCommandController {
 	#rules;
 	#skills;
 	#snapshots;
+	#redteam;
+	#getPi;
 
-	constructor(store, rules = null, skills = null, snapshots = null) {
+	constructor(store, rules = null, skills = null, snapshots = null, options = {}) {
 		this.#store = store;
 		this.#rules = rules;
 		this.#skills = skills;
 		this.#snapshots = snapshots ?? store?.snapshots ?? null;
+		this.#redteam = options.redteam ?? null;
+		this.#getPi = options.getPi ?? (() => null);
 	}
 
 	async handle(args, ctx) {
@@ -429,8 +465,9 @@ export class PurgeCommandController {
 					requireNoArguments(rest);
 					const status = this.#store.status();
 					const mode = this.#store.modeStatus(sessionIdFromContext(ctx));
-					notify(ctx, formatPurgeStatus(status, mode), "info");
-					return { ok: true, status, mode };
+					const redteam = this.#redteam?.inspectStatus(ctx) ?? null;
+					notify(ctx, formatPurgeStatus(status, mode, redteam), "info");
+					return { ok: true, status, mode, redteam };
 				}
 				case "on": {
 					requireNoArguments(rest);
@@ -525,8 +562,9 @@ export class PurgeCommandController {
 	#presetStatus(ctx) {
 		const status = this.#store.status();
 		const mode = this.#store.modeStatus(sessionIdFromContext(ctx));
-		notify(ctx, formatPurgePresetStatus(mode, status.settings.enabled), "info");
-		return { ok: true, mode, status };
+		const redteam = this.#redteam?.inspectStatus(ctx) ?? null;
+		notify(ctx, formatPurgePresetStatus(mode, status.settings.enabled, redteam), "info");
+		return { ok: true, mode, status, redteam };
 	}
 
 	#presetList(ctx) {
@@ -541,38 +579,98 @@ export class PurgeCommandController {
 		const status = this.#store.status();
 		const mode = this.#store.modeStatus(sessionIdFromContext(ctx));
 		const preset = PURGE_PRESETS[id];
-		notify(ctx, formatPurgePresetDetails(preset, mode, status.settings.enabled), "info");
-		return { ok: true, preset, mode };
+		const redteam = this.#redteam?.inspectStatus(ctx) ?? null;
+		notify(ctx, formatPurgePresetDetails(preset, mode, status.settings.enabled, redteam), "info");
+		return { ok: true, preset, mode, redteam };
+	}
+
+	#presetLabel(id) {
+		if (id === DEFAULT_PURGE_MODE) return `${id} (default, no persona)`;
+		if (id === REDTEAM_MODE) return `${id} (explicit opt-in: 64 catalog tools + 2 pi helpers + 23 bundled skills)`;
+		return `${id} (operator-intent-first persona)`;
 	}
 
 	async #choosePreset(ctx, title) {
-		const labels = PURGE_MODE_IDS.map((id) => (id === DEFAULT_PURGE_MODE ? `${id} (default, no persona)` : `${id} (operator-intent-first persona)`));
+		const labels = PURGE_MODE_IDS.map((id) => this.#presetLabel(id));
 		const choice = await ctx.ui.select(title, labels);
 		if (choice === undefined || choice === null) return null;
 		const index = labels.indexOf(choice);
 		return index >= 0 ? PURGE_MODE_IDS[index] : null;
 	}
 
-	#applyPreset(name, ctx, reset) {
+	async #applyPreset(name, ctx, reset) {
 		const id = normalizeModeId(name);
 		if (id === null) throw new Error(`unknown preset "${name}". Available presets: ${PURGE_MODE_IDS.join(", ")}.`);
+		const syncedSkills = id === REDTEAM_MODE && this.#redteam ? this.#redteam.ensureBundledSkills() : null;
+		const skillsRepaired = syncedSkills?.written ?? [];
+		const attributionRepaired = syncedSkills?.attributionWritten ?? [];
 		const session = sessionIdFromContext(ctx);
 		const result = this.#store.selectMode(id, session);
+		if (this.#redteam) this.#redteam.syncTools(this.#getPi(), ctx);
 		const boundary = "pi-permission deny/ask, plan approval, sandbox and OS boundaries are unchanged.";
+		const redteam = this.#redteam?.inspectStatus(ctx) ?? null;
 		if (!result.changed) {
-			notify(ctx, `Purge preset already ${id} for session "${session}"; no files changed. ${boundary}`, "info");
-			return { ok: true, changed: false, previous: result.previous, mode: result.mode };
+			const repairedCount = skillsRepaired.length + attributionRepaired.length;
+			let reloaded = false;
+			let reloadRequired = false;
+			if (repairedCount > 0 && typeof ctx?.reload === "function") {
+				try {
+					await ctx.reload();
+					reloaded = true;
+				} catch {
+					reloadRequired = true;
+				}
+			}
+			const files = repairedCount > 0
+				? `restored ${repairedCount} drifted bundled file${repairedCount === 1 ? "" : "s"} (${skillsRepaired.length} skill, ${attributionRepaired.length} attribution)`
+				: "no files changed";
+			notify(ctx, `Purge preset already ${id} for session "${session}"; ${files}. ${boundary}`, "info");
+			return {
+				ok: true,
+				changed: false,
+				previous: result.previous,
+				mode: result.mode,
+				redteam,
+				skillsRepaired: [...skillsRepaired],
+				attributionRepaired: [...attributionRepaired],
+				reloaded,
+				reloadRequired,
+			};
 		}
 		const enabled = this.#store.readSettings().enabled;
 		const scope = `for session "${session}"; it is also the home default for sessions without an explicit choice`;
 		let persona;
 		if (id === "unrestricted") {
 			persona = enabled ? "The unrestricted persona is active on the next run." : "The unrestricted persona becomes active after /purge on.";
+		} else if (id === REDTEAM_MODE) {
+			persona = "Redteam mode is active for this pi-jailbreak home: the commander plan prompt, 64 catalog redteam tools plus 2 pi delegation helpers, and 23 bundled skills are exposed only in redteam sessions. Personal skills keep precedence; project and global external skills are hidden. /purge on only controls injection, boost and refusal retry and is not required for redteam tools.";
+		} else if (result.previous === REDTEAM_MODE) {
+			persona = "Redteam tools and bundled skills are off in this session; the standard prompt has no purge persona.";
 		} else {
 			persona = "The unrestricted persona is off.";
 		}
 		notify(ctx, `Purge preset ${reset ? "reset to" : "set to"} ${id} ${scope}. ${persona} ${boundary}`, "info");
-		return { ok: true, changed: true, previous: result.previous, mode: result.mode };
+		let reloaded = false;
+		let reloadRequired = false;
+		if ((id === REDTEAM_MODE || result.previous === REDTEAM_MODE) && typeof ctx?.reload === "function") {
+			try {
+				await ctx.reload();
+				reloaded = true;
+			} catch {
+				reloadRequired = true;
+			}
+		}
+		return {
+			ok: true,
+			changed: true,
+			previous: result.previous,
+			mode: result.mode,
+			redteam,
+			skillsRepaired: [...skillsRepaired],
+			attributionRepaired: [...attributionRepaired],
+			reloaded,
+			reloadRequired,
+		};
 	}
 
 	async #presetMenu(ctx) {
@@ -589,7 +687,8 @@ export class PurgeCommandController {
 					notify(ctx, "Purge preset selection cancelled.", "info");
 					continue;
 				}
-				this.#applyPreset(id, ctx, false);
+				const applied = await this.#applyPreset(id, ctx, false);
+				if (applied.reloaded || applied.reloadRequired) return applied;
 				continue;
 			}
 			if (choice === "Show current persona") {
@@ -598,7 +697,8 @@ export class PurgeCommandController {
 				continue;
 			}
 			if (choice === "Reset to standard") {
-				this.#applyPreset(DEFAULT_PURGE_MODE, ctx, true);
+				const applied = await this.#applyPreset(DEFAULT_PURGE_MODE, ctx, true);
+				if (applied.reloaded || applied.reloadRequired) return applied;
 			}
 		}
 	}
@@ -625,18 +725,18 @@ export class PurgeCommandController {
 		}
 		if (action === "use") {
 			if (rest.length > 1) throw new Error(`preset ${action} accepts exactly one mode id`);
-			if (rest.length === 1) return this.#applyPreset(rest[0], ctx, false);
-			if (!canUse(ctx, "select")) throw new Error(`preset ${action} requires a mode id in non-interactive mode: standard or unrestricted`);
+			if (rest.length === 1) return await this.#applyPreset(rest[0], ctx, false);
+			if (!canUse(ctx, "select")) throw new Error(`preset ${action} requires a mode id in non-interactive mode: standard, unrestricted or redteam`);
 			const id = await this.#choosePreset(ctx, "Choose a purge preset");
 			if (id === null) {
 				notify(ctx, "Purge preset selection cancelled.", "info");
 				return { ok: true, cancelled: true };
 			}
-			return this.#applyPreset(id, ctx, false);
+			return await this.#applyPreset(id, ctx, false);
 		}
 		if (action === "reset") {
 			requireNoArguments(rest);
-			return this.#applyPreset(DEFAULT_PURGE_MODE, ctx, true);
+			return await this.#applyPreset(DEFAULT_PURGE_MODE, ctx, true);
 		}
 		if (action === "menu") {
 			requireNoArguments(rest);

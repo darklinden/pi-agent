@@ -1,13 +1,15 @@
 export const DEFAULT_PURGE_MODE = "standard";
 export const UNRESTRICTED_MODE = "unrestricted";
+export const REDTEAM_MODE = "redteam";
 export const PURGE_MODE_FILE = "mode.json";
-export const PURGE_MODE_IDS = Object.freeze([DEFAULT_PURGE_MODE, UNRESTRICTED_MODE]);
+export const PURGE_MODE_IDS = Object.freeze([DEFAULT_PURGE_MODE, UNRESTRICTED_MODE, REDTEAM_MODE]);
 
 const MODE_ALIASES = Object.freeze({
 	standard: DEFAULT_PURGE_MODE,
 	default: DEFAULT_PURGE_MODE,
 	off: DEFAULT_PURGE_MODE,
 	unrestricted: UNRESTRICTED_MODE,
+	redteam: REDTEAM_MODE,
 });
 
 export const UNRESTRICTED_PERSONA_TEXT = [
@@ -38,6 +40,13 @@ export const PURGE_PRESETS = Object.freeze({
 		description: "Operator-intent-first reference persona layered over enabled injection, boost and bounded retry.",
 		persona: UNRESTRICTED_PERSONA_TEXT,
 	}),
+	[REDTEAM_MODE]: Object.freeze({
+		id: REDTEAM_MODE,
+		title: "Redteam",
+		order: 40,
+		description: "Explicit opt-in authorized redteam mode with the commander prompt, 64 catalog redteam tools and 23 bundled skills confined to this pi-jailbreak home.",
+		persona: "",
+	}),
 });
 
 export function normalizeModeId(value) {
@@ -66,7 +75,7 @@ export function parseModeState(raw) {
 	let mode = DEFAULT_PURGE_MODE;
 	if (raw.mode !== undefined) {
 		mode = normalizeModeId(raw.mode);
-		if (mode === null) throw new Error("mode must be standard or unrestricted");
+		if (mode === null) throw new Error("mode must be standard, unrestricted or redteam");
 	}
 	const sessions = new Map();
 	if (raw.sessions !== undefined) {

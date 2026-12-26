@@ -296,7 +296,11 @@ export class PurgeStore {
 		const token = randomUUID();
 		for (;;) {
 			if (lstatOrNull(lock) !== null) {
-				const existing = this.#readModeLock(lock);
+				let existing = this.#readModeLock(lock);
+				for (let retry = 0; retry < 8 && existing === null; retry += 1) {
+					Atomics.wait(MODE_LOCK_WAIT, 0, 0, 5);
+					existing = this.#readModeLock(lock);
+				}
 				if (existing === undefined) continue;
 				if (this.#reclaimDeadModeLock(lock, existing)) continue;
 				this.#waitForModeLock(deadline, lock);
@@ -384,7 +388,7 @@ export class PurgeStore {
 	selectMode(mode, sessionId = "default") {
 		const requested = normalizeModeId(mode);
 		if (requested === null) {
-			throw new PurgeStateError("PURGE_INVALID_MODE", "Purge preset must be standard or unrestricted.");
+			throw new PurgeStateError("PURGE_INVALID_MODE", "Purge preset must be standard, unrestricted or redteam.");
 		}
 		const key = this.#modeSessionKey(sessionId);
 		return this.#withModeLock(() => {

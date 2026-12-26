@@ -1,4 +1,5 @@
 import { basename, resolve } from "node:path";
+import { createRedteamMode } from "./redteam/mode.mjs";
 import { UNRESTRICTED_MODE, UNRESTRICTED_PERSONA_TEXT, sessionIdFromContext } from "./purge-mode.mjs";
 import {
 	BOOST_TEXT,
@@ -124,9 +125,25 @@ export function createPurgeExtension(options = {}) {
 		...(options.now ? { now: options.now } : {}),
 		...(options.trashExecutable ? { trashExecutable: options.trashExecutable } : {}),
 	});
-	const commands = new PurgeCommandController(store, rules, skills, store.snapshots);
+	const redteam = createRedteamMode({
+		...(options.redteam ?? {}),
+		agentDir,
+		purgeStore: store,
+		env,
+		...(options.now ? { now: options.now } : {}),
+		...(Number.isInteger(options.pid) ? { pid: options.pid } : {}),
+		...(options.trashExecutable ? { trashExecutable: options.trashExecutable } : {}),
+		...(typeof options.trash === "function" ? { trash: options.trash } : {}),
+	});
+	let activePi = null;
+	const commands = new PurgeCommandController(store, rules, skills, store.snapshots, {
+		redteam,
+		getPi: () => activePi,
+	});
 	const runs = new Map();
 	return function purgeExtension(pi) {
+		activePi = pi;
+		redteam.attach(pi);
 		pi.on("before_agent_start", async (event, ctx) => {
 			runs.set(sessionIdFromContext(ctx), freshRunState());
 			let status;
@@ -239,7 +256,7 @@ export function createPurgeExtension(options = {}) {
 			return { entries, continue: true };
 		});
 		pi.registerCommand("purge", {
-			description: "Inspect or explicitly enable pi-native purge layers, select the standard or unrestricted persona preset, restore owned snapshots, or preview and confirm pruning old snapshots",
+			description: "Inspect or explicitly enable pi-native purge layers, select standard, unrestricted or explicit opt-in redteam mode, restore owned snapshots, or preview and confirm pruning old snapshots",
 			getArgumentCompletions(argumentPrefix) {
 				return completePurgeArgument(argumentPrefix);
 			},

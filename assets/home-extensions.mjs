@@ -70,6 +70,54 @@ function blenderSkillDependencies() {
 	return skill.files.map((file) => `${skill.path}/${file.path}`);
 }
 
+function redteamRuntimeDependencies() {
+	const manifest = JSON.parse(readFileSync(join(projectRoot, "assets/redteam/skills-manifest.json"), "utf8"));
+	if (manifest.schema !== "pi-jailbreak.redteam-skill-catalog.v1" || manifest.total !== 23 || !Array.isArray(manifest.skills) || manifest.skills.length !== 23) {
+		throw new Error("assets/redteam/skills-manifest.json must pin exactly 23 bundled redteam skills");
+	}
+	const names = new Set();
+	const skillFiles = manifest.skills.map((entry) => {
+		if (typeof entry?.name !== "string" || !/^[a-z0-9-]+$/.test(entry.name) || entry.file !== `${entry.name}.md` || names.has(entry.name)) {
+			throw new Error("assets/redteam/skills-manifest.json contains an invalid or duplicate skill entry");
+		}
+		names.add(entry.name);
+		return `assets/redteam/skills/${entry.file}`;
+	});
+	const modules = [
+		"assets/redteam-tools.mjs",
+		"assets/redteam-store.mjs",
+		"assets/redteam/atomic-write.mjs",
+		"assets/redteam/bundled-skills.mjs",
+		"assets/redteam/checked-path.mjs",
+		"assets/redteam/child-bootstrap.mjs",
+		"assets/redteam/coordination.mjs",
+		"assets/redteam/evidence-ledger.mjs",
+		"assets/redteam/ip-utils.mjs",
+		"assets/redteam/maintenance-lock.mjs",
+		"assets/redteam/mode.mjs",
+		"assets/redteam/orchestrator.mjs",
+		"assets/redteam/path-boundary.mjs",
+		"assets/redteam/platform-config.mjs",
+		"assets/redteam/preflight.mjs",
+		"assets/redteam/report-replay.mjs",
+		"assets/redteam/roles.mjs",
+		"assets/redteam/rpc-child-driver.mjs",
+		"assets/redteam/schema.mjs",
+		"assets/redteam/score-rules.mjs",
+		"assets/redteam/session-probe.mjs",
+		"assets/redteam/store-core.mjs",
+		"assets/redteam/trash.mjs",
+		"assets/redteam/validate.mjs",
+		"assets/redteam/catalog.json",
+		"assets/redteam/skills-manifest.json",
+		"assets/redteam/LICENSE",
+		"assets/redteam/UPSTREAM-LICENSE",
+		"assets/redteam/DISCLOSURE",
+		"assets/redteam/NOTICE.md",
+	];
+	return [...modules, ...skillFiles];
+}
+
 const HOME_CAPABILITIES = new Map([
 	["pi-sillytavern", [
 		{
@@ -90,7 +138,7 @@ const HOME_CAPABILITIES = new Map([
 			role: "capability",
 			linkName: "30-pi-jailbreak.ts",
 			source: "assets/pi-jailbreak.ts",
-			runtimeDependencies: [
+			runtimeDependencies: () => [
 				"assets/purge-extension.mjs",
 				"assets/purge-commands.mjs",
 				"assets/purge-rules.mjs",
@@ -101,6 +149,7 @@ const HOME_CAPABILITIES = new Map([
 				"assets/purge-mode.mjs",
 				"assets/purge/LICENSE",
 				"assets/purge/NOTICE.md",
+				...redteamRuntimeDependencies(),
 			],
 		},
 	]],

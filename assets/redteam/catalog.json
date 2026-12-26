@@ -10,6 +10,12 @@
   "implemented": 64,
   "pending": 0,
   "pendingTicket": null,
+  "skills": {
+    "manifest": "skills-manifest.json",
+    "schema": "pi-jailbreak.redteam-skill-catalog.v1",
+    "total": 23,
+    "scope": "explicit redteam mode only"
+  },
   "tools": [
     {
       "name": "redteam_engagement_open",
