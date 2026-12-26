@@ -78,6 +78,9 @@ assets/sillytavern-bootstrap.mjs  launcher import, SHA-256/source marker and ado
 assets/sillytavern/preset.json    reference default SillyTavern AI preset, copied byte-for-byte
 assets/pi-blender.ts   thin pi extension entry mounted only in the pi-blender home
 assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, WebSocket and Gateway
+assets/blender/session.mjs  session ownership, scope grants, pause/presence and write gate
+assets/blender/txn.mjs      transaction ledger, write-scope gate and audit
+assets/blender/session-tool.mjs  model-facing blender_session tool and text presenter
 assets/blender/addon/dsh_blender_bridge.zip  unchanged GPL addon 2.1.1 (protocol 13) with LICENSE/NOTICE
 assets/blender/python/dsh_blender_runtime/   unchanged Python runtime bundled for addon settings
 assets/blender/manifest.json  SHA-256/byte manifest for the bundled addon, licenses and runtime tree
@@ -93,7 +96,7 @@ test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and laun
 test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
 test/native-mcp-fronts.test.mjs  Unity/Photocraft MCP rows, front ends and validation tests
 test/sillytavern-preset-store.test.mjs  synthetic SillyTavern preset normalization, persistence, preview, export and deletion tests
-test/blender-*.test.mjs  Blender asset provenance, config/config precedence, Gateway protocol, extension commands, front and real pi smoke
+test/blender-*.test.mjs  Blender asset provenance, config/config precedence, Gateway protocol, session/txn, extension commands, front and real pi smoke
 test/sillytavern-extension.test.mjs  pi hooks, provider payload overrides, slash lifecycle and TUI editor tests
 test/sillytavern-bootstrap.test.mjs  default import, hash/source marker, adoption, force, off and warning fixtures
 test/sillytavern-front.test.mjs  front argv, isolated mount, .env, fail-loud and other-home isolation tests
@@ -430,8 +433,27 @@ Keepalive uses RFC6455 PING/PONG control frames rather than JSON messages, so th
 unchanged addon's transport handles it directly. Absent Blender is reported as a degraded diagnostic warning; it
 does not prevent the host from starting, and no Blender executable is required by the
 front end. This slice provides the Gateway, lifecycle, discovery and diagnostics. The
-Blender tools, jobs, sessions and vision operations are later tickets and are not
+`blender_session` model tool provides the session/ownership/transaction slice. The
+remaining Blender tools, jobs and vision operations are later tickets and are not
 registered by this extension.
+
+`blender_session` (registered by the same extension) exposes the reference session
+lifecycle: `list`, `status`, `doctor`, `attach`/`claim`, `detach`, `release`, `grant`,
+`revoke`, `grants`, `pause`, `resume`, `mark_read`, `presence`, `heartbeat` and
+`txn`. Ownership is keyed by caller host + session: only the owning main agent may
+release, grant or revoke; a second session gets `session_in_use`; a subagent cannot
+claim an unowned session (`owner_required`). Subagent writes need a covering grant
+from `exclusive`/`collection`/`prefix`/`object` scopes and main writes fail
+`scope_conflict` while another agent holds an overlapping grant. The same write gate
+reports `human_paused`, `human_modified` (cleared only by `mark_read`) and the
+owner/claimant visibility rules. The Gateway's `POST /lease` action dispatcher and
+`POST /txn` mirror the tool path over loopback; caller identity from the
+`X-PI-*`/`X-DSH-*` headers is required (payload caller fields are ignored;
+`caller_identity_required` otherwise). `txn` runs the reference op set
+(`snapshot`, `restore`, `list`, `prune`, `mark`, `revert`, `marks`, `drop`, `help`);
+write ops require an `exclusive` write scope while read ops only need a visible
+session, and every attempt is appended as a JSON line to
+`<home>/blender/txn/audit.jsonl`.
 
 In pi, `/blender status` reports the gateway, addon instances, Blender discovery and
 vision defaults; `/blender doctor` reports checks and warnings without changing state.
@@ -582,7 +604,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-extension.test.mjs test/blender-front.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-extension.test.mjs test/blender-front.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule
@@ -656,7 +678,9 @@ handshake, settings acknowledgement and failure, request correlation, RFC 6455 h
 reconnect lifecycle through scripted raw-socket addon connections; crash-safe locking and
 private first-version home initialization with an untouched `~/.dsh` sentinel; `/blender` parsing, completion and status/doctor
 formatting; thin-front dry-run, fail-closed dependency checks, `.env` single sourcing
-and handoff argv; and a real `pi --mode rpc` handoff through a fixture front. The
+and handoff argv; session ownership, grant/revoke, pause/resume, presence, write-gate
+contention, transaction snapshot/mark/rollback and audit checks; and a real
+`pi --mode rpc` handoff through a fixture front. The
 real-pi smoke skips cleanly when `pi` is unavailable.
 
 ## Updating the rule engine

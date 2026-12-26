@@ -34,14 +34,19 @@ function fixture(label) {
 function fakePi() {
 	const handlers = new Map();
 	const commands = new Map();
+	const tools = new Map();
 	return {
 		handlers,
 		commands,
+		tools,
 		on(event, handler) {
 			handlers.set(event, handler);
 		},
 		registerCommand(name, options) {
 			commands.set(name, options);
+		},
+		registerTool(tool) {
+			tools.set(tool.name, tool);
 		},
 	};
 }
@@ -78,6 +83,7 @@ test("extension factory is scoped to pi-blender and requires its agent dir", () 
 	createBlenderExtension(extensionOptions(paths))(pi);
 	assert.deepEqual([...pi.handlers.keys()].sort(), ["session_shutdown", "session_start"]);
 	assert.equal(pi.commands.has("blender"), true);
+	assert.equal(pi.tools.has("blender_session"), true);
 	const command = pi.commands.get("blender");
 	assert.match(command.description, /status/);
 	assert.match(command.description, /doctor/);

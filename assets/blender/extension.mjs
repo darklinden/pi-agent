@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBlenderGateway } from "./gateway.mjs";
 import { resolveBlenderPaths } from "./home.mjs";
+import { createBlenderSessionTool } from "./session-tool.mjs";
 
 const DEFAULT_PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const COMMAND_VALUES = ["status", "doctor", "help"];
@@ -58,6 +59,11 @@ export function formatBlenderDoctor(doctor) {
 
 function usage() {
 	return "Usage: /blender status|doctor\n  status  show the local Gateway, ready addon instances and configuration\n  doctor  check home ownership, bundled assets, addon health and local Blender availability";
+}
+
+function callerForContext(ctx, gateway) {
+	const sessionId = ctx?.sessionManager?.getSessionId?.() ?? ctx?.sessionId ?? "ephemeral";
+	return { hostId: gateway.paths.hostId, sessionId: String(sessionId), agentId: "main", role: "main" };
 }
 
 export function createBlenderExtension(options = {}) {
@@ -149,6 +155,14 @@ export function createBlenderExtension(options = {}) {
 	}
 
 	return function piBlenderExtension(pi) {
+		if (typeof pi.registerTool === "function") {
+			pi.registerTool(
+				createBlenderSessionTool({
+					ensureHost: (ctx) => startHost(ctx),
+					callerFor: (ctx, gateway) => callerForContext(ctx, gateway),
+				}),
+			);
+		}
 		pi.on("session_start", async (_event, ctx) => {
 			await startHost(ctx);
 		});

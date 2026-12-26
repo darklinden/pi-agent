@@ -6,6 +6,8 @@ import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadBlenderConfig } from "./config.mjs";
+import { normalizeCaller, runSessionAction, SessionRegistry, statusForResult } from "./session.mjs";
+import { dispatchTxnAction, TransactionService } from "./txn.mjs";
 import {
 	acquireHomeLock,
 	discoverBlenderGateways,
@@ -128,6 +130,15 @@ export class BlenderGateway {
 		this.counters = { connectionsOpened: 0, handshakesAccepted: 0, requestsSent: 0, handshakesRejected: 0 };
 		this.runtimePackageDir = join(ASSET_ROOT, "python", "dsh_blender_runtime");
 		this.archivePath = join(ASSET_ROOT, "addon", "dsh_blender_bridge.zip");
+		this.sessions = new SessionRegistry({
+			listInstances: () => this.listInstances(),
+			now: this.clock,
+		});
+		this.txn = new TransactionService({
+			dir: this.paths.dirs.txn,
+			now: this.clock,
+			execute: typeof options.txnExecute === "function" ? options.txnExecute : (op, args) => this.runAddonTxn(op, args),
+		});
 	}
 
 	emit(event) {
@@ -512,7 +523,13 @@ export class BlenderGateway {
 			return;
 		}
 		if (message.type === "event") {
-			this.emit({ ...message, type: "event", instanceId: connection.instance?.instanceId || null });
+			const instanceId = connection.instance?.instanceId || null;
+			if (message.name === "pause") this.sessions.applyHumanPause(instanceId, message.paused === true);
+			if (message.name === "human_edit") {
+				const edits = [...(Array.isArray(message.objects) ? message.objects : []), ...(Array.isArray(message.collections) ? message.collections : [])];
+				this.sessions.applyHumanEdits(instanceId, edits);
+			}
+			this.emit({ ...message, type: "event", instanceId });
 			return;
 		}
 		if (typeof message.requestId === "string") {
@@ -749,6 +766,7 @@ export class BlenderGateway {
 				this.failPending(instanceId, "addon_disconnected", `addon instance ${instanceId} disconnected`);
 			}
 		}
+		if (instanceId) this.sessions.handleInstanceGone(instanceId);
 		this.emit({ type: "connection_closed", epoch: connection.epoch, instanceId, code: connection.closeCode, reason: connection.closeReason });
 	}
 
@@ -830,6 +848,29 @@ export class BlenderGateway {
 
 	listInstances() {
 		return [...this.instances.values()].map((view) => deepClone(view));
+	}
+
+	async sessionAction(caller, action, payload = {}) {
+		return runSessionAction(this.sessions, caller, action, payload);
+	}
+
+	async txnAction(caller, body = {}) {
+		return dispatchTxnAction(this.sessions, this.txn, caller, body);
+	}
+
+	async runAddonTxn(op, args) {
+		const runtimeRoot = dirname(this.runtimePackageDir);
+		const payload = JSON.stringify({ runtime_dir: runtimeRoot, win_tmp: this.paths.dirs.snapshots, env: {} });
+		const bootstrap = [
+			"import sys as _dsh_sys, json as _dsh_json",
+			`if ${JSON.stringify(runtimeRoot)} not in _dsh_sys.path:`,
+			`    _dsh_sys.path.insert(0, ${JSON.stringify(runtimeRoot)})`,
+			"from dsh_blender_runtime.kernel import boot as _dsh_boot",
+			`_dsh_boot.invoke(_dsh_json.loads(${JSON.stringify(payload)}), globals())`,
+		].join("\n");
+		const body = `print("LOOP " + K.api("workflow.txn")["dispatch"](${JSON.stringify(String(op || "list"))}, _json.dumps(_json.loads(${JSON.stringify(JSON.stringify(args || {}))}))))`;
+		const out = await this.send("execute_code", { code: `${bootstrap}\nimport json as _json\n${body}` }, { timeoutMs: 300000 });
+		return extractTxnLoop(out);
 	}
 
 	status() {
@@ -984,11 +1025,37 @@ export class BlenderGateway {
 				this.json(response, 403, { ok: false, error: "origin_not_allowed" });
 				return;
 			}
-			if (request.method !== "GET") {
+			const method = String(request.method || "GET").toUpperCase();
+			const pathname = new URL(String(request.url || "/"), "http://127.0.0.1").pathname;
+			if (method === "POST" && (pathname === "/lease" || pathname === "/release" || pathname === "/txn")) {
+				const body = await readJsonBody(request);
+				if (!body.ok) {
+					this.json(response, 400, { ok: false, code: body.error, error: body.error });
+					return;
+				}
+				const caller = callerFromHttp(request);
+				if (!caller) {
+					this.json(response, 400, { ok: false, code: "caller_identity_required", error: "session actions require a caller identity" });
+					return;
+				}
+				if (pathname === "/lease") {
+					const result = await runSessionAction(this.sessions, caller, String(body.value.action || ""), body.value);
+					this.json(response, statusForResult(result), result);
+					return;
+				}
+				if (pathname === "/release") {
+					const result = this.sessions.release(caller, body.value.sessionId === undefined ? undefined : String(body.value.sessionId));
+					this.json(response, statusForResult(result), result);
+					return;
+				}
+				const result = await dispatchTxnAction(this.sessions, this.txn, caller, body.value);
+				this.json(response, statusForResult(result), result);
+				return;
+			}
+			if (method !== "GET") {
 				this.json(response, 405, { ok: false, error: "method_not_allowed" }, { Allow: "GET" });
 				return;
 			}
-			const pathname = new URL(String(request.url || "/"), "http://127.0.0.1").pathname;
 			if (pathname === "/health") {
 				const instances = this.listInstances();
 				this.json(response, 200, {
@@ -1017,15 +1084,20 @@ export class BlenderGateway {
 			}
 			if (pathname === "/who") {
 				const status = this.status();
+				const caller = callerFromHttp(request);
 				this.json(response, 200, {
 					ok: status.ok,
-					sessions: [],
+					sessions: caller ? this.sessions.listFor(caller) : [],
 					gateway: status.gateway,
 					addon: status.addon,
 					lease: null,
 					metrics: status.stats,
 					config: status.config,
 				});
+				return;
+			}
+			if (pathname === "/txn/audit") {
+				this.json(response, 200, { ok: true, entries: this.txn.readAudit(200) });
 				return;
 			}
 			if (pathname === "/addon") {
@@ -1038,6 +1110,68 @@ export class BlenderGateway {
 			else response.destroy();
 		}
 	}
+}
+
+function extractTxnLoop(out) {
+	const text = out && typeof out === "object" && typeof out.result === "string" ? out.result : "";
+	const index = text.lastIndexOf("LOOP ");
+	if (index < 0) throw new Error(`LOOP missing from addon response: ${text.slice(0, 200)}`);
+	return JSON.parse(text.slice(index + "LOOP ".length).trim());
+}
+
+function readJsonBody(request) {
+	return new Promise((resolve) => {
+		const chunks = [];
+		let size = 0;
+		let settled = false;
+		const finish = (value) => {
+			if (settled) return;
+			settled = true;
+			resolve(value);
+		};
+		request.on("data", (chunk) => {
+			size += chunk.length;
+			if (size > 1024 * 1024) {
+				finish({ ok: false, error: "payload_too_large" });
+				request.destroy();
+				return;
+			}
+			chunks.push(chunk);
+		});
+		request.on("end", () => {
+			const text = Buffer.concat(chunks).toString("utf8").trim();
+			if (!text) return finish({ ok: true, value: {} });
+			try {
+				const value = JSON.parse(text);
+				if (!isRecord(value)) return finish({ ok: false, error: "invalid_json" });
+				finish({ ok: true, value });
+			} catch {
+				finish({ ok: false, error: "invalid_json" });
+			}
+		});
+		request.on("error", () => finish({ ok: false, error: "read_failed" }));
+	});
+}
+
+function headerText(headers, ...names) {
+	for (const name of names) {
+		const value = headers?.[name];
+		if (Array.isArray(value)) {
+			if (value.length) return String(value[0]);
+		} else if (value !== undefined) return String(value);
+	}
+	return "";
+}
+
+function callerFromHttp(request) {
+	const headers = request.headers || {};
+	return normalizeCaller({
+		hostId: headerText(headers, "x-pi-host-id", "x-dsh-host-id"),
+		sessionId: headerText(headers, "x-pi-session-id", "x-dsh-session-id"),
+		agentId: headerText(headers, "x-pi-agent-id", "x-dsh-agent-id"),
+		role: headerText(headers, "x-pi-agent-role", "x-dsh-agent-role") || undefined,
+		parentAgentId: headerText(headers, "x-pi-parent-agent-id", "x-dsh-parent-agent-id") || undefined,
+	});
 }
 
 export function createBlenderGateway(options = {}) {
