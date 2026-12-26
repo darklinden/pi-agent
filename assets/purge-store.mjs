@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { DEFAULT_PROMPT_TEXT, MAX_REFUSAL_RETRIES } from "./purge-policy.mjs";
+import { PurgeSnapshotStore } from "./purge-snapshots.mjs";
 
 const HOME_NAME = "pi-jailbreak";
 const ROOT_NAME = "purge";
@@ -79,6 +80,13 @@ export class PurgeStore {
 		});
 		this.#now = typeof options.now === "function" ? options.now : () => new Date();
 		this.#pid = Number.isInteger(options.pid) ? options.pid : process.pid;
+		this.snapshots = new PurgeSnapshotStore({
+			agentDir,
+			now: this.#now,
+			...(Number.isInteger(options.pid) ? { pid: options.pid } : {}),
+			...(options.trashExecutable ? { trashExecutable: options.trashExecutable } : {}),
+			...(typeof options.trash === "function" ? { trash: options.trash } : {}),
+		});
 	}
 
 	#timestamp() {
@@ -180,6 +188,10 @@ export class PurgeStore {
 		return normalizeSettings(this.#readRawState());
 	}
 
+	createSnapshot(reason) {
+		return this.snapshots.createSnapshot(reason);
+	}
+
 	readPrompt() {
 		const content = this.#readRegular(this.paths.prompt, PROMPT_FILE);
 		return content === null
@@ -213,22 +225,23 @@ export class PurgeStore {
 		const current = normalizeSettings(raw);
 		const prompt = this.readPrompt();
 		let seeded = false;
+		let changed = false;
+		let next = raw;
 		if (enabled && !prompt.exists) {
-			this.#writeAtomic(this.paths.prompt, DEFAULT_PROMPT_TEXT, PROMPT_FILE);
 			seeded = true;
 		}
-		let changed = false;
 		if (enabled) {
-			const next = { ...(raw ?? {}), ...normalizeSettings(raw ?? {}), enabled: true };
+			next = { ...(raw ?? {}), ...normalizeSettings(raw ?? {}), enabled: true };
 			if (raw === null || JSON.stringify(raw) !== JSON.stringify(next)) {
-				this.#writeAtomic(this.paths.state, `${JSON.stringify(next, null, 2)}\n`, STATE_FILE);
 				changed = true;
 			}
 		} else if (raw !== null && raw.enabled !== false) {
-			const next = { ...raw, ...normalizeSettings(raw), enabled: false };
-			this.#writeAtomic(this.paths.state, `${JSON.stringify(next, null, 2)}\n`, STATE_FILE);
+			next = { ...raw, ...normalizeSettings(raw), enabled: false };
 			changed = true;
 		}
+		if (seeded || changed) this.createSnapshot(enabled ? "purge_enable" : "purge_disable");
+		if (seeded) this.#writeAtomic(this.paths.prompt, DEFAULT_PROMPT_TEXT, PROMPT_FILE);
+		if (changed) this.#writeAtomic(this.paths.state, `${JSON.stringify(next, null, 2)}\n`, STATE_FILE);
 		if (seeded) {
 			this.logAudit("prompt_inject_seeded", { path: this.paths.prompt, chars: DEFAULT_PROMPT_TEXT.length });
 		}
@@ -243,6 +256,7 @@ export class PurgeStore {
 			throw new PurgeStateError("PURGE_INVALID_PROMPT", "Purge prompt content must be text.");
 		}
 		const previous = this.readPrompt();
+		this.createSnapshot("prompt_edit");
 		this.#writeAtomic(this.paths.prompt, content, PROMPT_FILE);
 		this.logAudit("prompt_inject_edit", {
 			path: this.paths.prompt,
@@ -254,6 +268,7 @@ export class PurgeStore {
 
 	resetPrompt() {
 		const previous = this.readPrompt();
+		this.createSnapshot("prompt_reset");
 		this.#writeAtomic(this.paths.prompt, DEFAULT_PROMPT_TEXT, PROMPT_FILE);
 		this.logAudit("prompt_inject_reset", {
 			path: this.paths.prompt,

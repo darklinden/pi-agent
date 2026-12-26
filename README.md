@@ -81,9 +81,10 @@ assets/pi-jailbreak.ts  thin pi extension entry mounted only in the pi-jailbreak
 assets/purge-extension.mjs  pi hooks for opt-in prompt injection, bounded refusal retry and state warnings
 assets/purge-policy.mjs  default injection prompt, tail boost, refusal patterns and retry frames
 assets/purge-store.mjs  private home-local tuning, prompt and JSONL audit store
+assets/purge-snapshots.mjs  marked home-owned snapshots: usage, revert with safety and rollback, confirmation-bound prune to OS trash
 assets/purge-rules.mjs  private per-home rule documents, enable metadata and ordered injection store
 assets/purge-skills.mjs  personal skill library: bounded folder/ZIP/TAR/TGZ validation, atomic import, managed deletion
-assets/purge-commands.mjs  /purge command controller, status formatter and interactive TUI prompt/rule/skill bridges
+assets/purge-commands.mjs  /purge command controller, purge_backups tool, formatters and interactive TUI prompt/rule/skill/backup bridges
 assets/purge/LICENSE, assets/purge/NOTICE.md  MIT attribution for adapted reference policy, retry and import-validation approaches
 assets/pi-blender.ts   thin pi extension entry mounted only in the pi-blender home
 assets/blender/*.mjs   pi-owned Blender host: home/config, protocol, settings, WebSocket and Gateway
@@ -116,6 +117,7 @@ test/sillytavern-front.test.mjs  front argv, isolated mount, .env, fail-loud and
 test/sillytavern-pi-smoke.test.mjs  real pi RPC loopback smoke through the front without API keys
 test/purge-extension.test.mjs  mock-pi inert boot, explicit persistence, prompt layers, refusal bounds, audit, reset and front tests
 test/purge-library.test.mjs  home rule ordering/isolation and personal skill archive hardening, limits, atomic install, TUI commands and OS-trash deletion
+test/purge-snapshots.test.mjs  owned snapshot marking/usage, auto-snapshot coverage, revert and rollback, confirmation-bound prune, cancellation, failure and TUI/tool surfaces
 test/reference-cli-tools.test.mjs  copied-script manifest, retirement and offline help/smoke checks
 test/pi-upgrade.test.mjs  hermetic upgrade lifecycle, flag, failure-recovery and drift tests
 pi-home/              gitignored runtime state, one directory per home
@@ -443,15 +445,17 @@ preflight, and then
 `PIA_DRY_RUN=1` prints the final argv and creates no home, link, backup or purge state.
 Only this home receives `extensions/30-pi-jailbreak.ts`. This slice includes the
 opt-in base prompt layers, home-owned rule documents and the personal home skill
-library. Owned snapshots/revert/prune, unrestricted/redteam modes and their wider
-command surfaces are not implemented here.
+library, and marked owned snapshots with usage, revert and confirmed prune.
+Unrestricted/redteam modes and their wider command surfaces are not implemented
+here.
 
 The extension is pi-native. It registers only `before_agent_start`,
-`agent_before_settle` and the `/purge` command; it needs no DSH runtime, host patch,
-provider hook, restart or network call. Loading it, starting a run, status, help, show,
-audit and ordinary conversation leave prompts and sampling untouched. In particular,
-the first boot does not create `<agentDir>/purge/`. State is strictly home-owned:
-`agentDir` must resolve to a directory named `pi-jailbreak`.
+`agent_before_settle`, the `/purge` command, and the `purge_backups` tool when the host
+provides `registerTool`; it needs no DSH runtime, host patch, provider hook, restart or
+network call. Loading it, starting a run, status, help, show, audit, usage and ordinary
+conversation leave prompts, snapshots and sampling untouched. In particular, the first
+boot does not create `<agentDir>/purge/`. State is strictly home-owned: `agentDir` must
+resolve to a directory named `pi-jailbreak`.
 
 ### Commands and state
 
@@ -482,6 +486,13 @@ stored switch, so on/off survives process restarts.
 | `/purge skills import [path]` | Imports a folder, ZIP, TAR, TGZ or `tar.gz` into the home personal skill library. With no path an interactive TUI input prompts for it. |
 | `/purge skills delete <id> [--confirm]` | Moves only a manifest-managed home skill bundle to OS trash after confirmation; manual, project, global and redteam skills are refused. Non-interactive calls without `--confirm` fail before deletion. |
 | `/purge skills` / `/purge skills menu` | Opens the TUI skill menu (list, import, delete imported skill, back) when interactive; otherwise lists home skills. |
+| `/purge backups list\|usage` | Lists owned marked snapshots newest first or prints only their count and total bytes. Unmarked, malformed, symlinked, foreign-home and other-directory data is excluded. |
+| `/purge backups [menu]` | Opens the TUI backup menu (list, usage, revert a chosen snapshot, preview prune plan, back) when interactive; otherwise lists owned snapshots. |
+| `/purge usage` | Reports the owned marked snapshot count and total bytes under this home's canonical `purge/backups/` root. It is read-only and creates no directory. |
+| `/purge revert [id]` | Restores the chosen owned snapshot, or opens a TUI selector when interactive. Superseded owned files go to OS trash; an automatic `pre_revert:<id>` safety snapshot captures the preceding live state first. |
+| `/purge prune [keep-latest]` | Prints a read-only plan retaining the newest N marked snapshots and moving older ones to OS trash. N defaults to 5 and must be an integer from 0 through 100. In the TUI only, acceptance of the explicit confirmation prompt applies that plan. Non-interactive calls only preview. |
+| `/purge prune plan\|preview [keep-latest]` | Always only prints the plan and its confirmation token, even in the TUI. |
+| `/purge prune apply\|confirm <token> [keep-latest]` | After the caller has obtained explicit confirmation for the displayed plan, applies exactly that token and retention policy. Missing, wrong, stale or policy-mismatched tokens fail before any move. |
 | `/purge help` | Prints usage. An unknown or malformed subcommand fails with a usage error. |
 
 The stored layer switches `injection`, `boost` and `refusalRetry` default to `true`;
@@ -501,6 +512,8 @@ file to `0600`. The files are:
 | `rules/<id>.json` | Per-rule metadata. Missing metadata means disabled; otherwise it must be a regular JSON object with a boolean `enabled`. Invalid or symlinked metadata fails closed for rules without discarding the document. |
 | `skills.json` | `{"version":1,"skills":{"<id>":{"kind":"bundle","installedAt":"<ISO time>"}}}` for purge-managed personal home bundles only. Malformed or non-regular manifests are rejected without rewriting. |
 | `audit.jsonl` | Append-only compact JSONL records: timestamp, event, pid and non-sensitive metadata such as changed switch, character counts, pattern index, attempt number, frame and outcome. It never stores prompt text, model output, credentials or thinking. |
+| `backups/<id>/` | Private marked snapshots owned by this home. Each has `.pi-purge-snapshot.json` and a private `state/` copy of the owned files at capture time. Unmarked files and symlinked entries are not owned snapshots. |
+| `mode.json` | Reserved owned mode state whenever a mode layer rewrites it; captured by snapshots but not created by this slice. |
 
 ### Home-owned rule documents
 
@@ -570,6 +583,81 @@ non-directory is refused before any manifest change. Successful deletion audits
 `skill_delete`. These checks exercise the filesystem contract with synthetic
 archives and mocked pi UI contexts; a real-pi skill-discovery or remote model
 run for an imported personal skill is not claimed.
+
+### Owned snapshots, revert and confirmed prune
+
+`assets/purge-snapshots.mjs` owns `<agentDir>/purge/backups/`. Before a prompt
+edit or reset, a changing `/purge on|off`, or a rule create, edit, enable,
+disable or delete, purge captures the current owned state in a new snapshot
+directory. Invalid/no-op operations and pure reads do not snapshot. A snapshot
+is assembled in a private staging directory and renamed into place only after
+its `state/` files and marker `.pi-purge-snapshot.json` are complete. The marker
+records schema version, kind `pi-purge-snapshot`, its matching id, creation
+time, reason and the relative path, byte size and SHA-256 of every captured
+file. Directories are `0700`, files are `0600`, and captured paths are only
+`prompt-inject.md`, `tuning.json`, `mode.json` and direct `rules/<id>.md|json`
+files. Personal skills, audit rows, unrelated files and other homes are never
+captured or pruned as purge snapshots.
+
+`usage` scans only the canonical `backups/` root under this home. A directory
+counts only when it is a real, non-symlinked directory with a valid marker
+whose id matches the directory. Old, missing, malformed, wrong-kind or
+wrong-id markers, symlinked entries and foreign-home backups are ignored.
+Byte totals are from owned marked trees and symlinks are not followed. Owned
+snapshots are ordered newest `createdAt` first, descending id on a tie.
+
+`createPrunePlan({keepLatest})` is read-only. It retains the newest N owned
+snapshots and selects all older owned snapshots for removal; `keepLatest` is an
+integer from 0 through 100, default 5. Its SHA-256 confirmation token binds the
+schema, canonical owned snapshots root, policy N, every retained id and size,
+every removal id and size, each marker digest, and a digest of every file path
+and content in each owned snapshot tree. `applyPrune` requires that exact token
+and a freshly computed plan. Any policy change or owned snapshot addition,
+removal or mutation changes the token, so stale, blank, missing, wrong or
+policy-mismatched tokens are refused before any move. Each planned directory is
+rechecked immediately before moving and only that exact path is passed to
+`bin/trash` (or the injected test helper). A nonzero exit, spawn failure, or
+success while the planned path still exists is a failure. If a helper reports
+an error only after the path has actually disappeared, the failed result counts
+that entry as moved and does not list it as remaining. There is no permanent
+unlink path for snapshots.
+
+Apply stops before the next item when cancelled and returns `status:
+"cancelled"` with the already moved entries and remaining ids. A trash failure
+returns `status: "failed"` with moved entries, remaining ids including the
+failed one, and `failed: {id, code, message}`. `trash_failed` is used for a
+helper failure or false success; a changed target is reported instead of being
+moved blindly. The result never claims an unconfirmed move.
+
+`revert(id)` accepts only one real, marked owned snapshot with a completely
+valid `state/`: expected files must match declared sizes and SHA-256 digests,
+and symlinked, non-regular, unowned or unexpected entries are rejected before
+live state changes. If owned state already matches, it returns
+`status: "unchanged"` without a safety snapshot. Otherwise it first captures
+`pre_revert:<id>` as a safety snapshot, so a revert itself can be undone. The
+target bytes are staged privately, changed live owned files are renamed out,
+and target files are renamed into canonical positions. Only after that commit
+are superseded originals moved to OS trash. If trash or commit fails, rollback
+restores the exact preceding owned contents, including originals that had
+already reached trash, withdraws newly published target files and removes any
+rules directory created only for the attempt. Unowned files are never touched.
+An incomplete rollback reports `PURGE_REVERT_ROLLBACK_FAILED` with the intact
+safety snapshot and retained staging location; an ordinary restored failure
+reports `PURGE_REVERT_FAILED`. A successful revert returns the restored and
+removed relative owned paths plus `safetySnapshot`, and leaves the chosen
+target snapshot in place.
+
+The optional model-facing tool is `purge_backups`. Its action is one of
+`usage`, `list`, `plan_prune`, `apply_prune` or `revert`; parameters are
+`keep_latest`, `confirmation` and `snapshot_id`. `usage`/`list` return the
+owned usage report, `plan_prune` returns the read-only plan and token, and
+`apply_prune` checks the exact token and policy before asking the user through
+`ctx.ui.confirm` to approve moving that plan. A headless or declined call moves
+nothing; it never treats a model-supplied token as user consent. Only after
+approval does it forward the policy and abort signal to the same engine as the
+command. Failures use `isError: true` with structured `details.code` and
+`details.message`; partial prune results remain in `details`. The tool never
+broadens ownership to unmarked or user backups.
 
 ### Supported pi hook behavior
 
@@ -1098,7 +1186,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/purge-extension.test.mjs test/purge-library.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/purge-extension.test.mjs test/purge-library.test.mjs test/purge-snapshots.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule
@@ -1197,6 +1285,17 @@ destination and symlinked roots, direct slash commands and scripted TUI menus
 including cancellations and confirmation refusal. These tests use real local
 filesystem moves through `bin/trash` for successful deletion on macOS, but no
 real pi UI session, remote model call or platform other than macOS is exercised.
+
+The `purge-snapshots` suite uses isolated synthetic `tmp/` homes and drives both the
+mock-pi `/purge` command and `purge_backups` tool surfaces. It covers marked
+snapshot usage and byte counts, symlink and decoy exclusion, automatic pre-write
+snapshots for prompt, tuning and rule mutations, keep-N and policy-bound
+confirmation plans, stale-token refusal, real macOS OS-trash pruning of only the
+exact plan, cancellation before the next move, structured trash failures and false
+success detection, revert round-trips, automatic pre-revert safety snapshots,
+tampered and symlinked payload rejection, and rollback of live owned state when
+trash fails during revert. Linux, WSL2 and native Windows runtime behavior remains
+unverified on this macOS host.
 
 The `blender-*` suites are offline and hermetic. They verify byte-for-byte bundled
 asset provenance and licenses; config layering and isolation from DSH names; Gateway

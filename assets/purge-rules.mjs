@@ -243,6 +243,7 @@ export class PurgeRuleStore {
 		if (lstatOrNull(paths.document) !== null || lstatOrNull(paths.metadata) !== null) {
 			throw new PurgeStateError("PURGE_RULE_EXISTS", `Purge rule already exists: ${id}`);
 		}
+		this.#store.createSnapshot("rule_create");
 		this.#writeAtomic(paths.document, content, "rule document");
 		try {
 			this.#writeAtomic(paths.metadata, `${JSON.stringify({ enabled: false }, null, 2)}\n`, "rule metadata");
@@ -269,6 +270,7 @@ export class PurgeRuleStore {
 			throw new PurgeStateError("PURGE_RULE_TOO_LARGE", "Rule is too large (maximum 256 KiB).");
 		}
 		const previous = this.read(id);
+		this.#store.createSnapshot("rule_edit");
 		this.#writeAtomic(paths.document, content, "rule document");
 		this.#audit("rule_edit", { id, chars: content.length, previousChars: previous.content.length });
 		return this.read(id);
@@ -282,6 +284,7 @@ export class PurgeRuleStore {
 		const current = this.read(id);
 		if (current.enabled === enabled) return current;
 		const next = { ...(this.#readMetadata(id).raw ?? {}), enabled };
+		this.#store.createSnapshot(enabled ? "rule_enable" : "rule_disable");
 		this.#writeAtomic(paths.metadata, `${JSON.stringify(next, null, 2)}\n`, "rule metadata");
 		this.#audit(enabled ? "rule_enable" : "rule_disable", { id, from: current.enabled, to: enabled });
 		return this.read(id);
@@ -323,6 +326,7 @@ export class PurgeRuleStore {
 			throw new PurgeStateError("PURGE_STATE_UNREADABLE", `Rule metadata must be a regular file owned by this home: ${paths.metadata}`);
 		}
 		const targets = metadata === null ? [paths.document] : [paths.document, paths.metadata];
+		this.#store.createSnapshot("rule_delete");
 		this.#moveToTrash(targets);
 		this.#audit("rule_delete", { id });
 		return { id, paths: targets };

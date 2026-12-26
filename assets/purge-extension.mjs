@@ -9,6 +9,7 @@ import {
 import {
 	PURGE_COMMAND_VALUES,
 	PurgeCommandController,
+	createPurgeBackupsTool,
 } from "./purge-commands.mjs";
 import { PurgeRuleStore } from "./purge-rules.mjs";
 import { PurgeSkillLibrary } from "./purge-skills.mjs";
@@ -110,6 +111,8 @@ export function createPurgeExtension(options = {}) {
 		agentDir,
 		...(options.now ? { now: options.now } : {}),
 		...(Number.isInteger(options.pid) ? { pid: options.pid } : {}),
+		...(options.trashExecutable ? { trashExecutable: options.trashExecutable } : {}),
+		...(typeof options.trash === "function" ? { trash: options.trash } : {}),
 	});
 	const rules = new PurgeRuleStore({
 		agentDir,
@@ -122,7 +125,7 @@ export function createPurgeExtension(options = {}) {
 		...(options.now ? { now: options.now } : {}),
 		...(options.trashExecutable ? { trashExecutable: options.trashExecutable } : {}),
 	});
-	const commands = new PurgeCommandController(store, rules, skills);
+	const commands = new PurgeCommandController(store, rules, skills, store.snapshots);
 	const runs = new Map();
 	return function purgeExtension(pi) {
 		pi.on("before_agent_start", async (event, ctx) => {
@@ -230,7 +233,7 @@ export function createPurgeExtension(options = {}) {
 			return { entries, continue: true };
 		});
 		pi.registerCommand("purge", {
-			description: "Inspect or explicitly enable pi-native purge prompt layers, refusal retry and audit",
+			description: "Inspect or explicitly enable pi-native purge layers, restore owned snapshots, or preview and confirm pruning old snapshots",
 			getArgumentCompletions(argumentPrefix) {
 				const prefix = String(argumentPrefix ?? "");
 				if (/\s/.test(prefix)) return null;
@@ -244,6 +247,9 @@ export function createPurgeExtension(options = {}) {
 				return commands.handle(args, ctx);
 			},
 		});
+		if (typeof pi.registerTool === "function") {
+			pi.registerTool(createPurgeBackupsTool(store.snapshots));
+		}
 	};
 }
 

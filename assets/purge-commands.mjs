@@ -12,11 +12,15 @@ export const PURGE_COMMAND_VALUES = Object.freeze([
 	"audit",
 	"rules",
 	"skills",
+	"backups",
+	"usage",
+	"revert",
+	"prune",
 	"help",
 ]);
 
 export const PURGE_USAGE = [
-	"Usage: /purge on|off|status|show|edit|reset|audit [count]|rules ...|skills ...|help",
+	"Usage: /purge on|off|status|show|edit|reset|audit [count]|rules ...|skills ...|backups ...|usage|revert [id]|prune ...|help",
 	"  on      explicitly enable injection, tail boost and bounded refusal retry for this home",
 	"  off     disable all purge side effects for this home while keeping prompt-inject.md",
 	"  status  show effective switches and home-local state paths",
@@ -26,6 +30,12 @@ export const PURGE_USAGE = [
 	"  audit   show recent JSONL audit records, newest first (default 20, max 500)",
 	"  rules   list|show <id>|create <id>|edit <id>|enable <id>|disable <id>|delete <id> [--confirm]",
 	"  skills  list|import <path>|delete <id> [--confirm]; no arguments opens the TUI menu when available",
+	"  backups list|usage|menu; no arguments opens the TUI backup dialog when available",
+	"  usage   report only marked snapshots owned by this pi-jailbreak home and their total bytes",
+	"  revert [id]  restore a chosen owned snapshot, moving superseded files to OS trash; a safety snapshot is taken first",
+	"  prune [keep-latest]  preview old owned snapshots beyond newest N (default 5); confirmation moves only them to OS trash",
+	"  prune apply <confirmation> [keep-latest]  move only the exact planned snapshots after caller confirmation",
+	"  help    show this help",
 ].join("\n");
 
 const RULE_MENU_OPTIONS = Object.freeze([
@@ -44,6 +54,43 @@ const SKILL_MENU_OPTIONS = Object.freeze([
 	"Delete imported skill",
 	"Back",
 ]);
+
+const BACKUP_MENU_OPTIONS = Object.freeze([
+	"List owned snapshots",
+	"Show usage",
+	"Revert chosen snapshot",
+	"Preview prune plan",
+	"Back",
+]);
+
+export const PURGE_BACKUPS_TOOL_NAME = "purge_backups";
+
+export const PURGE_BACKUPS_TOOL_PARAMETERS = Object.freeze({
+	type: "object",
+	properties: {
+		action: {
+			type: "string",
+			enum: ["usage", "list", "plan_prune", "apply_prune", "revert"],
+			description: "usage or list: inspect owned marked snapshots; plan_prune: read-only plan with confirmation token; apply_prune: move only the exact planned old snapshots after explicit user confirmation; revert: restore a chosen owned snapshot.",
+		},
+		keep_latest: {
+			type: "integer",
+			minimum: 0,
+			maximum: 100,
+			description: "plan_prune and apply_prune retention: keep the newest N owned snapshots (default 5). The same value must be used for planning and applying.",
+		},
+		confirmation: {
+			type: "string",
+			description: "Exact confirmation token returned by plan_prune for the currently planned snapshot set and retention policy.",
+		},
+		snapshot_id: {
+			type: "string",
+			description: "Owned marked snapshot id to restore with revert.",
+		},
+	},
+	required: ["action"],
+	additionalProperties: false,
+});
 
 function notify(ctx, message, level = "info") {
 	ctx?.ui?.notify?.(message, level);
@@ -127,15 +174,139 @@ export function formatPurgeSkills(items) {
 	return lines.join("\n");
 }
 
+export function formatPurgeBackupUsage(usage) {
+	const count = usage.backups.length;
+	return `Purge backups (${usage.root}): ${count} owned marked snapshot${count === 1 ? "" : "s"}, ${usage.totalBytes} bytes total.`;
+}
+
+export function formatPurgeBackupList(usage) {
+	if (usage.backups.length === 0) return `Purge backups: no owned marked snapshots in ${usage.root}.`;
+	const lines = [`Purge backups (${usage.backups.length} owned marked, newest first):`];
+	for (const entry of usage.backups) lines.push(`  ${entry.id} ${entry.createdAt} ${entry.bytes} bytes`);
+	lines.push(`  total: ${usage.totalBytes} bytes`);
+	lines.push(`  root: ${usage.root}`);
+	return lines.join("\n");
+}
+
+export function formatPurgePrunePlan(plan) {
+	const lines = [
+		`Purge prune plan (retain newest ${plan.keepLatest}, ${plan.retained.length} kept, ${plan.remove.length} old owned snapshot${plan.remove.length === 1 ? "" : "s"} to move to OS trash):`,
+	];
+	for (const entry of plan.retained) lines.push(`  keep ${entry.id} ${entry.createdAt} ${entry.bytes} bytes (${entry.reason})`);
+	for (const entry of plan.remove) lines.push(`  move ${entry.id} ${entry.createdAt} ${entry.bytes} bytes to OS trash`);
+	lines.push(`Owned snapshot bytes: ${plan.totalBytes}`);
+	lines.push(`Confirmation required: ${plan.confirmation}`);
+	lines.push("Preview only: no snapshots were moved.");
+	return lines.join("\n");
+}
+
+function toolSuccess(text, details) {
+	return { content: [{ type: "text", text }], details };
+}
+
+function toolFailure(error, extra = {}) {
+	const code = typeof error?.code === "string" ? error.code : "PURGE_BACKUPS_ERROR";
+	const message = error instanceof Error ? error.message : String(error);
+	return {
+		content: [{ type: "text", text: `Purge backups error (${code}): ${message}` }],
+		details: { ...extra, ok: false, code, message },
+		isError: true,
+	};
+}
+
+export function createPurgeBackupsTool(snapshots) {
+	return {
+		name: PURGE_BACKUPS_TOOL_NAME,
+		label: "Purge Owned Snapshots",
+		description: "Inspect, restore or prune only marked snapshots owned by this pi-jailbreak home. usage/list are read-only. plan_prune is read-only and returns a token bound to the exact owned plan; apply_prune requires that token and explicit approval in the interactive pi TUI confirmation prompt, refuses headless contexts, moves only planned old owned snapshots to real OS trash, keeps newest N, never touches unmarked, user, other-home or other-directory files, and reports partial cancellation or failure. revert restores a chosen owned snapshot after taking a safety snapshot.",
+		parameters: PURGE_BACKUPS_TOOL_PARAMETERS,
+		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+			const args = params !== null && typeof params === "object" && !Array.isArray(params) ? params : {};
+			const action = typeof args.action === "string" ? args.action.trim() : "";
+			try {
+				if (action === "usage" || action === "list") {
+					const usage = snapshots.usage();
+					return toolSuccess(action === "usage" ? formatPurgeBackupUsage(usage) : formatPurgeBackupList(usage), usage);
+				}
+				if (action === "plan_prune") {
+					const plan = snapshots.createPrunePlan({ keepLatest: args.keep_latest });
+					return toolSuccess(
+						`Purge prune plan: retain ${plan.retained.length}, move ${plan.remove.length} old owned snapshot(s) to OS trash. Show this plan to the user and ask whether to proceed; apply_prune with keep_latest ${plan.keepLatest} and confirmation ${plan.confirmation} will then require the user's explicit approval in the pi TUI before moving anything.`,
+						plan,
+					);
+				}
+				if (action === "apply_prune") {
+					const confirmation = args.confirmation;
+					if (typeof confirmation !== "string" || confirmation.trim() === "") {
+						const error = new Error("Prune apply requires the exact confirmation token returned by its read-only plan.");
+						error.code = "PURGE_CONFIRMATION_REQUIRED";
+						return toolFailure(error);
+					}
+					const plan = snapshots.createPrunePlan({ keepLatest: args.keep_latest });
+					if (confirmation !== plan.confirmation) {
+						const error = new Error("The owned snapshot set or retention policy changed after preview; create and confirm a new prune plan.");
+						error.code = "PURGE_CONFIRMATION_MISMATCH";
+						return toolFailure(error);
+					}
+					if (plan.remove.length > 0) {
+						if (ctx?.hasUI === false || typeof ctx?.ui?.confirm !== "function") {
+							const error = new Error("apply_prune requires explicit user confirmation through the interactive pi TUI; no snapshots were moved. Show plan_prune and ask the user to confirm a prune in the TUI.");
+							error.code = "PURGE_CONFIRMATION_REQUIRED";
+							return toolFailure(error, { status: "not_started", removed: [], remaining: plan.remove.map((entry) => entry.id) });
+						}
+						const accepted = await ctx.ui.confirm(
+							"Prune old owned purge snapshots?",
+							`Retain the newest ${plan.keepLatest} owned snapshot(s) and move only the ${plan.remove.length} planned old owned snapshot(s) to the real OS trash? Unmarked, user, other-home and other-directory files are never touched. Confirmation token: ${plan.confirmation}`,
+						);
+						if (accepted !== true) {
+							const error = new Error("The user declined the prune confirmation; no snapshots were moved.");
+							error.code = "PURGE_CONFIRMATION_DECLINED";
+							return toolFailure(error, { status: "cancelled", removed: [], remaining: plan.remove.map((entry) => entry.id) });
+						}
+					}
+					const result = await snapshots.applyPrune({
+						keepLatest: args.keep_latest,
+						confirmation,
+						signal,
+					});
+					if (result.status === "failed") {
+						const error = new Error(result.failed.message);
+						error.code = result.failed.code;
+						return toolFailure(error, result);
+					}
+					const text =
+						result.status === "cancelled"
+							? `Purge prune cancelled: ${result.removed.length} owned snapshot(s) moved to OS trash, ${result.remaining.length} left in place.`
+							: `Purge prune completed: ${result.removed.length} owned snapshot(s) moved to OS trash.`;
+					return toolSuccess(text, result);
+				}
+				if (action === "revert") {
+					const result = await snapshots.revert(args.snapshot_id);
+					const text =
+						result.status === "unchanged"
+							? `Purge snapshot ${result.id} already matches live owned state; no files changed.`
+							: `Restored purge snapshot ${result.id}: ${result.restored.length} owned file(s) restored, ${result.removed.length} newer owned file(s) moved to OS trash. Safety snapshot: ${result.safetySnapshot}`;
+					return toolSuccess(text, result);
+				}
+				throw Object.assign(new Error("action must be one of usage, list, plan_prune, apply_prune or revert"), { code: "PURGE_UNKNOWN_ACTION" });
+			} catch (error) {
+				return toolFailure(error);
+			}
+		},
+	};
+}
+
 export class PurgeCommandController {
 	#store;
 	#rules;
 	#skills;
+	#snapshots;
 
-	constructor(store, rules = null, skills = null) {
+	constructor(store, rules = null, skills = null, snapshots = null) {
 		this.#store = store;
 		this.#rules = rules;
 		this.#skills = skills;
+		this.#snapshots = snapshots ?? store?.snapshots ?? null;
 	}
 
 	async handle(args, ctx) {
@@ -222,6 +393,18 @@ export class PurgeCommandController {
 					return await this.#handleRules(rest, ctx);
 				case "skills":
 					return await this.#handleSkills(rest, ctx);
+				case "backups":
+					return await this.#handleBackups(rest, ctx);
+				case "usage": {
+					requireNoArguments(rest);
+					const usage = this.#requireSnapshots().usage();
+					notify(ctx, formatPurgeBackupUsage(usage), "info");
+					return { ok: true, usage };
+				}
+				case "revert":
+					return await this.#handleRevert(rest, ctx);
+				case "prune":
+					return await this.#handlePrune(rest, ctx);
 				default:
 					throw new Error(`unknown subcommand "${action}".\n${PURGE_USAGE}`);
 			}
@@ -529,5 +712,170 @@ export class PurgeCommandController {
 			default:
 				throw new Error(`unknown skills subcommand "${action}". Use /purge skills list|import|delete or /purge skills for the TUI menu.`);
 		}
+	}
+
+	#requireSnapshots() {
+		if (this.#snapshots === null) throw new Error("purge owned snapshots are not available in this controller");
+		return this.#snapshots;
+	}
+
+	#listBackups(ctx) {
+		const usage = this.#requireSnapshots().usage();
+		notify(ctx, formatPurgeBackupList(usage), "info");
+		return { ok: true, usage };
+	}
+
+	#showBackupUsage(ctx) {
+		const usage = this.#requireSnapshots().usage();
+		notify(ctx, formatPurgeBackupUsage(usage), "info");
+		return { ok: true, usage };
+	}
+
+	async #revertSnapshot(id, ctx) {
+		const result = await this.#requireSnapshots().revert(id);
+		if (result.status === "unchanged") {
+			notify(ctx, `Purge snapshot "${result.id}" already matches live owned state; no files changed.`, "info");
+			return { ok: true, ...result };
+		}
+		notify(
+			ctx,
+			`Restored purge snapshot "${result.id}": ${result.restored.length} owned file(s) restored and ${result.removed.length} newer owned file(s) moved to OS trash. The preceding live state was saved as safety snapshot "${result.safetySnapshot}".`,
+			"info",
+		);
+		return { ok: true, ...result };
+	}
+
+	async #chooseBackup(ctx, title) {
+		const usage = this.#requireSnapshots().usage();
+		if (usage.backups.length === 0) {
+			notify(ctx, `Purge backups: no owned marked snapshots in ${usage.root}.`, "info");
+			return null;
+		}
+		const labels = usage.backups.map((entry) => `${entry.id} (${entry.createdAt}, ${entry.bytes} bytes)`);
+		const choice = await ctx.ui.select(title, labels);
+		if (choice === undefined || choice === null) return null;
+		const index = labels.indexOf(choice);
+		return index >= 0 ? usage.backups[index].id : null;
+	}
+
+	async #backupsMenu(ctx) {
+		while (true) {
+			const choice = await ctx.ui.select("Purge backups", BACKUP_MENU_OPTIONS);
+			if (choice === undefined || choice === null || choice === "Back") return { ok: true, cancelled: true };
+			if (choice === "List owned snapshots") {
+				this.#listBackups(ctx);
+				continue;
+			}
+			if (choice === "Show usage") {
+				this.#showBackupUsage(ctx);
+				continue;
+			}
+			if (choice === "Revert chosen snapshot") {
+				const id = await this.#chooseBackup(ctx, "Choose an owned purge snapshot to restore");
+				if (id !== null) await this.#revertSnapshot(id, ctx);
+				continue;
+			}
+			if (choice === "Preview prune plan") {
+				await this.#handlePrune([], ctx);
+				continue;
+			}
+			notify(ctx, `Purge command failed: unknown backup menu choice "${choice}"`, "error");
+		}
+	}
+
+	async #handleBackups(tokens, ctx) {
+		this.#requireSnapshots();
+		if (tokens.length === 0 || (tokens.length === 1 && tokens[0].toLowerCase() === "menu")) {
+			if (canUse(ctx, "select")) return await this.#backupsMenu(ctx);
+			return this.#listBackups(ctx);
+		}
+		const rest = [...tokens];
+		const action = rest.shift().toLowerCase();
+		if (action === "list") {
+			requireNoArguments(rest);
+			return this.#listBackups(ctx);
+		}
+		if (action === "usage") {
+			requireNoArguments(rest);
+			return this.#showBackupUsage(ctx);
+		}
+		throw new Error(`unknown backups subcommand "${action}". Use /purge backups list|usage or /purge backups for the TUI menu.`);
+	}
+
+	async #handleRevert(tokens, ctx) {
+		this.#requireSnapshots();
+		if (tokens.length > 1) throw new Error("revert accepts at most one snapshot id");
+		let id = tokens[0];
+		if (id === undefined) {
+			if (!canUse(ctx, "select")) {
+				throw new Error("revert requires an owned snapshot id. Use /purge backups list to choose an owned marked snapshot.");
+			}
+			id = await this.#chooseBackup(ctx, "Choose an owned purge snapshot to restore");
+			if (id === null) {
+				notify(ctx, "Purge revert cancelled.", "info");
+				return { ok: true, cancelled: true };
+			}
+		}
+		return await this.#revertSnapshot(id, ctx);
+	}
+
+	#parseKeepLatest(tokens, label) {
+		if (tokens.length > 1) throw new Error(`${label} accepts at most one keep-latest value`);
+		if (tokens.length === 0) return undefined;
+		if (!/^\d+$/.test(tokens[0])) throw new Error(`${label} keep-latest must be an integer from 0 through 100`);
+		return Number(tokens[0]);
+	}
+
+	async #applyPrune(confirmation, keepLatest, ctx) {
+		const result = await this.#requireSnapshots().applyPrune({ keepLatest, confirmation });
+		if (result.status === "failed") {
+			notify(
+				ctx,
+				`Purge prune failed after moving ${result.removed.length} owned snapshot(s): ${result.failed.id} (${result.failed.code}): ${result.failed.message} ${result.remaining.length} planned snapshot(s) remain listed in place.`,
+				"error",
+			);
+			return { ok: false, error: result.failed.message, ...result };
+		}
+		if (result.status === "cancelled") {
+			notify(
+				ctx,
+				`Purge prune cancelled: ${result.removed.length} owned snapshot(s) moved to OS trash, ${result.remaining.length} left in place. Cancellation stops before the next move.`,
+				"info",
+			);
+			return { ok: true, cancelled: true, ...result };
+		}
+		notify(ctx, `Purge prune completed: ${result.removed.length} old owned snapshot(s) moved to OS trash; retained snapshots and unrelated files were not touched.`, "info");
+		return { ok: true, ...result };
+	}
+
+	async #previewPrune(keepLatest, ctx, allowConfirmation) {
+		const plan = this.#requireSnapshots().createPrunePlan({ keepLatest });
+		notify(ctx, formatPurgePrunePlan(plan), "info");
+		if (!allowConfirmation || !canUse(ctx, "confirm")) return { ok: true, plan };
+		const accepted = await ctx.ui.confirm(
+			"Prune old owned purge snapshots?",
+			`Retain the newest ${plan.keepLatest} owned snapshot(s) and move only the ${plan.remove.length} planned old owned snapshot(s) to the real OS trash? Unmarked, user, other-home and other-directory files are never touched. Confirmation token: ${plan.confirmation}`,
+		);
+		if (!accepted) {
+			notify(ctx, "Purge prune cancelled before moving anything.", "info");
+			return { ok: true, cancelled: true, plan };
+		}
+		return await this.#applyPrune(plan.confirmation, plan.keepLatest, ctx);
+	}
+
+	async #handlePrune(tokens, ctx) {
+		this.#requireSnapshots();
+		if (tokens.length === 0) return await this.#previewPrune(undefined, ctx, true);
+		const action = tokens[0].toLowerCase();
+		const rest = tokens.slice(1);
+		if (action === "plan" || action === "preview") {
+			return await this.#previewPrune(this.#parseKeepLatest(rest, `prune ${action}`), ctx, false);
+		}
+		if (action === "apply" || action === "confirm") {
+			if (rest.length === 0 || rest[0].trim() === "") throw new Error(`prune ${action} requires the exact confirmation token from its plan preview`);
+			const keepLatest = this.#parseKeepLatest(rest.slice(1), `prune ${action}`);
+			return await this.#applyPrune(rest[0], keepLatest, ctx);
+		}
+		return await this.#previewPrune(this.#parseKeepLatest(tokens, "prune"), ctx, true);
 	}
 }
