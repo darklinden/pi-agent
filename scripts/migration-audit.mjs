@@ -171,6 +171,30 @@ const BLENDER_REVIEWED_SHA256 = {
 };
 const PINNED_ADAPTED_SECURITY_REVIEW = { path: "docs/security/adapted-plugins.md", sha256: "5587e9f3bdf066c5f66953bd2aff5d59a4e022fe5655ed767acb6bfe8178e095" };
 const PINNED_TICKET26_CLOSURE = { path: `${ISSUE}/26-security-verification-and-adversarial-review.md`, sha256: "9f2210e4a4b0eff377be64dd6f6af16bd0cb9f18f76c246ef96b56198950c6fb" };
+const BASELINE_CHECK_IDS = [
+	"isolation.shared-plumbing",
+	"isolation.homes",
+	"isolation.runtime-references",
+	...HOMES.map(({ home }) => `isolation.dry-run.${home}`),
+	"manifests.redteam",
+	"manifests.blender",
+	"parity.blender-coverage",
+	"security.reviewed-baseline",
+	"security.adapted-review",
+	"security.ticket-26",
+	"security.digest-coverage",
+	"parity.reference-inventory",
+];
+const DIAGNOSTIC_CHECK_IDS = new Set([
+	...HOMES.flatMap(({ home }) => [`isolation.inventory.${home}`, `isolation.skills.${home}`]),
+	"isolation.dry-run.fixture",
+	"isolation.fixture-cleanup",
+]);
+const CHECK_STATUSES = new Set(["pass", "blocked", "unverified"]);
+const REFERENCE_KINDS = new Map(REFERENCE_SURFACE.map(({ reference, kind }) => [reference, kind]));
+const REFERENCE_STATUSES = new Set(["pass", "blocked", "unverified"]);
+const MATRIX_SCHEMA = "pi-agent.platform-matrix.v1";
+const MATRIX_CELL_STATES = new Set(["supported and tested", "not yet verified", "unsupported"]);
 
 function sha256(value) {
 	return createHash("sha256").update(value).digest("hex");
@@ -348,7 +372,9 @@ function runDryRuns(root) {
 				continue;
 			}
 			const argv = line.split(/\s+/).filter(Boolean);
+			const reportedArgv = argv.map((token) => (token.startsWith(`${fixture}${sep}`) ? `/audit-fixture${token.slice(fixture.length).split(sep).join("/")}` : token));
 			const wanted = expectedArgv(home, fixture);
+			const reportedWanted = wanted.map((token) => (token.startsWith(`${fixture}${sep}`) ? `/audit-fixture${token.slice(fixture.length).split(sep).join("/")}` : token));
 			const mismatch = argv.length !== wanted.length ? 0 : argv.findIndex((token, index) => token !== wanted[index]);
 			const after = treeSnapshot(fixture);
 			const beforeEntries = new Set(baseline);
@@ -363,15 +389,15 @@ function runDryRuns(root) {
 						"isolation",
 						wrote
 							? `${home.front} dry run wrote unexpected disposable-root state: currentHome=${renderedHomeExists}, changed=${JSON.stringify(changedPaths)}`
-							: `${home.front} argv differs at token ${mismatch}: got ${JSON.stringify(argv[mismatch])}, expected ${JSON.stringify(wanted[mismatch])}`,
-						{ argv },
+							: `${home.front} argv differs at token ${mismatch}: got ${JSON.stringify(reportedArgv[mismatch])}, expected ${JSON.stringify(reportedWanted[mismatch])}`,
+						{ argv: reportedArgv },
 					),
 				);
 				continue;
 			}
 			checks.push(
 				pass(id, "isolation", `${home.front} emitted the ordered shared${home.capability ? " plus owned capability" : " only"} argv without home writes`, {
-					argv,
+					argv: reportedArgv,
 					writeState: "unchanged",
 				}),
 			);
@@ -996,6 +1022,64 @@ export function buildPlatformMatrix(evidence, options = {}) {
 	};
 }
 
+function conclusionsFor(accepted, delivered) {
+	return {
+		fullMigrationAcceptance: accepted ? "accepted" : "not-accepted",
+		auditDelivery: delivered ? "delivered" : "not-delivered",
+	};
+}
+
+function isRecord(value) {
+	return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function sameKeys(record, expected) {
+	return Object.keys(record).length === expected.length && expected.every((key) => Object.hasOwn(record, key));
+}
+
+export function deriveAuditConclusions(input = {}) {
+	const rejected = conclusionsFor(false, false);
+	if (!isRecord(input)) return rejected;
+	const { checks, referenceSurface, platformMatrix } = input;
+	if (!Array.isArray(checks) || !Array.isArray(referenceSurface) || !isRecord(platformMatrix)) return rejected;
+	if (platformMatrix.schema !== MATRIX_SCHEMA || !Array.isArray(platformMatrix.platforms) || !Array.isArray(platformMatrix.rows) || !isRecord(platformMatrix.cells) || typeof platformMatrix.evidenceAccepted !== "boolean") return rejected;
+	if (platformMatrix.platforms.length !== PLATFORM_ORDER.length || platformMatrix.platforms.some((platform, index) => platform !== PLATFORM_ORDER[index])) return rejected;
+	if (platformMatrix.rows.length !== MATRIX_ROWS.length || platformMatrix.rows.some((row, index) => row !== MATRIX_ROWS[index])) return rejected;
+	if (!sameKeys(platformMatrix.cells, PLATFORM_ORDER)) return rejected;
+	let checksAccepted = true;
+	let referencesAccepted = true;
+	let cellsAccepted = true;
+	const seenChecks = new Set();
+	for (const check of checks) {
+		if (!isRecord(check) || typeof check.id !== "string" || seenChecks.has(check.id) || !CHECK_STATUSES.has(check.status)) return rejected;
+		if (!BASELINE_CHECK_IDS.includes(check.id)) {
+			if (!DIAGNOSTIC_CHECK_IDS.has(check.id) || check.status === "pass") return rejected;
+		}
+		seenChecks.add(check.id);
+		if (check.status !== "pass") checksAccepted = false;
+	}
+	if (BASELINE_CHECK_IDS.some((id) => !seenChecks.has(id))) return rejected;
+	const seenReferences = new Set();
+	for (const row of referenceSurface) {
+		if (!isRecord(row) || typeof row.reference !== "string" || seenReferences.has(row.reference) || !REFERENCE_STATUSES.has(row.status)) return rejected;
+		if (!REFERENCE_KINDS.has(row.reference) || REFERENCE_KINDS.get(row.reference) !== row.kind) return rejected;
+		seenReferences.add(row.reference);
+		if (row.status !== "pass") referencesAccepted = false;
+	}
+	if (seenReferences.size !== REFERENCE_KINDS.size) return rejected;
+	for (const platform of PLATFORM_ORDER) {
+		const platformCells = platformMatrix.cells[platform];
+		if (!isRecord(platformCells) || !sameKeys(platformCells, MATRIX_ROWS)) return rejected;
+		for (const row of MATRIX_ROWS) {
+			const cell = platformCells[row];
+			if (!isRecord(cell) || !MATRIX_CELL_STATES.has(cell.state)) return rejected;
+			if (cell.state !== "supported and tested") cellsAccepted = false;
+		}
+	}
+	const accepted = platformMatrix.evidenceAccepted === true && checksAccepted && referencesAccepted && cellsAccepted;
+	return conclusionsFor(accepted, true);
+}
+
 export async function auditMigration(options = {}) {
 	const root = resolve(options.root ?? PROJECT_ROOT);
 	const checks = [];
@@ -1029,6 +1113,7 @@ export async function auditMigration(options = {}) {
 	checks.push(reference.inventoryCheck);
 	const platformMatrix = buildPlatformMatrix(options.runtimeEvidence, { root });
 	const gaps = checks.filter((check) => check.status !== "pass");
+	const conclusions = deriveAuditConclusions({ checks, referenceSurface: reference.rows, platformMatrix });
 	const unverifiedReferences = reference.rows.filter((row) => row.status === "unverified");
 	const unverifiedCells = [];
 	for (const platform of PLATFORM_ORDER) {
@@ -1039,7 +1124,8 @@ export async function auditMigration(options = {}) {
 	}
 	return {
 		schema: AUDIT_SCHEMA,
-		complete: gaps.length === 0 && unverifiedCells.length === 0 && unverifiedReferences.length === 0,
+		complete: conclusions.fullMigrationAcceptance === "accepted",
+		conclusions,
 		summary: {
 			passed: checks.length - gaps.length,
 			blocked: checks.filter((check) => check.status === "blocked").length,
@@ -1061,7 +1147,8 @@ export async function auditMigration(options = {}) {
 
 function renderReport(report) {
 	const lines = [];
-	lines.push(`migration audit: ${report.complete ? "COMPLETE" : "INCOMPLETE (needs-info)"}`);
+	lines.push(`audit delivery: ${report.conclusions.auditDelivery === "delivered" ? "DELIVERED" : "NOT DELIVERED"}`);
+	lines.push(`full migration acceptance: ${report.conclusions.fullMigrationAcceptance === "accepted" ? "ACCEPTED" : "NOT ACCEPTED"}`);
 	lines.push(`${report.summary.passed}/${report.summary.total} checks passed; ${report.summary.blocked} blocked; ${report.summary.unverifiedReferenceEntries} unverified reference entries; ${report.summary.verifiedMatrixCells}/${report.summary.totalMatrixCells} matrix cells verified`);
 	for (const check of report.checks) lines.push(`[${check.status.toUpperCase().padEnd(10)}] ${check.id}: ${check.detail}`);
 	lines.push("Platform matrix:");
@@ -1076,11 +1163,17 @@ function renderReport(report) {
 }
 
 function parseArguments(argv) {
-	const options = { root: PROJECT_ROOT, referenceRoot: null, json: false, help: false, runtimeEvidence: undefined };
+	const options = { root: PROJECT_ROOT, referenceRoot: null, json: false, help: false, gate: "full-acceptance", runtimeEvidence: undefined };
 	for (let index = 0; index < argv.length; index += 1) {
 		const argument = argv[index];
 		if (argument === "--help" || argument === "-h") options.help = true;
 		else if (argument === "--json") options.json = true;
+		else if (argument === "--gate") {
+			index += 1;
+			if (index >= argv.length || argv[index].startsWith("-")) throw new Error(`${argument} requires a value`);
+			if (argv[index] !== "full-acceptance" && argv[index] !== "audit-delivery") throw new Error(`unknown gate: ${argv[index]}`);
+			options.gate = argv[index];
+		}
 		else if (argument === "--root" || argument === "--reference" || argument === "--runtime-evidence") {
 			index += 1;
 			if (index >= argv.length || argv[index].startsWith("-")) throw new Error(`${argument} requires a value`);
@@ -1095,10 +1188,12 @@ function parseArguments(argv) {
 }
 
 const HELP = [
-	"Read-only migration completion audit. Exits 0 only when every check and every platform matrix cell is verified.",
+	"Read-only migration audit. By default --gate full-acceptance exits 0 only when the delivered report accepts full migration.",
+	"--gate audit-delivery exits 0 only when the complete audit is delivered; gaps, unverified references, rejected evidence and unverified cells do not count as acceptance.",
 	"",
-	"Usage: node scripts/migration-audit.mjs [--json] [--root DIR] [--reference DIR] [--runtime-evidence FILE]",
+	"Usage: node scripts/migration-audit.mjs [--gate full-acceptance|audit-delivery] [--json] [--root DIR] [--reference DIR] [--runtime-evidence FILE]",
 	"",
+	"  --gate MODE             exit threshold: full-acceptance (default, strict) or audit-delivery (complete delivered report only)",
 	"  --json                  print the full JSON report",
 	"  --root DIR              repository to inspect (default: this checkout)",
 	"  --reference DIR         read-only reference checkout (default: ../dsh-agent)",
@@ -1123,7 +1218,8 @@ async function main(argv) {
 	}
 	const report = await auditMigration(options);
 	process.stdout.write(options.json ? `${JSON.stringify(report, null, 2)}\n` : renderReport(report));
-	return report.complete ? 0 : 1;
+	if (options.gate === "audit-delivery") return report.conclusions.auditDelivery === "delivered" ? 0 : 1;
+	return report.conclusions.fullMigrationAcceptance === "accepted" ? 0 : 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
