@@ -1204,22 +1204,27 @@ const HELP = [
 	"",
 ].join("\n");
 
+function cliErrorLine(error) {
+	const message = error instanceof Error ? error.message : String(error ?? "");
+	return message.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "audit failed";
+}
+
 async function main(argv) {
-	let options;
 	try {
-		options = parseArguments(argv);
+		const options = parseArguments(argv);
+		if (options.help) {
+			process.stdout.write(HELP);
+			return 0;
+		}
+		const report = await auditMigration(options);
+		const output = options.json ? `${JSON.stringify(report, null, 2)}\n` : renderReport(report);
+		const exitCode = options.gate === "audit-delivery" ? (report.conclusions.auditDelivery === "delivered" ? 0 : 1) : (report.conclusions.fullMigrationAcceptance === "accepted" ? 0 : 1);
+		process.stdout.write(output);
+		return exitCode;
 	} catch (error) {
-		process.stderr.write(`migration-audit: ${error.message}\n`);
+		process.stderr.write(`migration-audit: ${cliErrorLine(error)}\n`);
 		return 2;
 	}
-	if (options.help) {
-		process.stdout.write(HELP);
-		return 0;
-	}
-	const report = await auditMigration(options);
-	process.stdout.write(options.json ? `${JSON.stringify(report, null, 2)}\n` : renderReport(report));
-	if (options.gate === "audit-delivery") return report.conclusions.auditDelivery === "delivered" ? 0 : 1;
-	return report.conclusions.fullMigrationAcceptance === "accepted" ? 0 : 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {

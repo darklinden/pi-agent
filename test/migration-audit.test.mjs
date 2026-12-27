@@ -670,3 +670,22 @@ test("CLI enforces help, usage, incomplete and malformed-evidence exit contracts
 	assert.equal(report.summary.verifiedMatrixCells, 0);
 	assert.equal(report.summary.unverifiedReferenceEntries, 5);
 });
+
+test("T8 CLI maps failures to form a report to exit 2 with one prefixed diagnostic and empty stdout", () => {
+	const script = join(ROOT, "scripts/migration-audit.mjs");
+	const missingRoot = join(ROOT, "tmp", `migration-audit-absent-root-${process.pid}-${Date.now()}`);
+	assert.equal(existsSync(missingRoot), false);
+	let diagnostic;
+	for (const args of [[], ["--gate", "full-acceptance"], ["--gate", "audit-delivery"]]) {
+		const result = spawnSync(process.execPath, [script, "--root", missingRoot, ...args, "--json"], { cwd: ROOT, encoding: "utf8", timeout: 30000, maxBuffer: 16 * 1024 * 1024 });
+		const label = args.join(" ") || "default";
+		assert.equal(result.status, 2, `${label}: ${result.stderr}`);
+		assert.equal(result.stdout, "", label);
+		assert.match(result.stderr, /^migration-audit: \S[^\n]*\n$/, label);
+		assert.equal(result.stderr.includes(missingRoot), true, label);
+		assert.doesNotMatch(result.stderr, /\n\s+at |node:internal|scripts\/migration-audit\.mjs/, label);
+		if (diagnostic === undefined) diagnostic = result.stderr;
+		assert.equal(result.stderr, diagnostic, label);
+	}
+	assert.equal(existsSync(missingRoot), false);
+});
