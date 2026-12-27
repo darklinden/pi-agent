@@ -1,153 +1,129 @@
 # Cross-home isolation, platform matrix and full parity audit
 
 Type: task
-Status: needs-info
+Status: resolved
 Blocked by: 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26
 
 ## Outcome
 
-The full migration is independently audited against reference entries/homes and honestly accepted or left unverified per platform.
+The current migration is independently and reproducibly audited against the reviewed reference, and the audit reports two distinct verdicts honestly: **audit delivery complete** says the prescribed audit domain was evaluated and accounted for; **full migration acceptance** says the strict acceptance predicate holds. This ticket is closed only for audit-delivery scope under ADR-0025. It does not claim full migration acceptance, completed delivery of tickets 29–35, verified platforms, newly acquired artifacts or removal of accepted residual risk.
 
 ## Scope
 
-- Run complete fixture matrix for all six homes: only shared plumbing + owned capability; dry-run ordered argv; broken links/fail-loud; old state backup/no auto-delete; no DSH runtime imports/paths/commands anywhere in shipped target.
-- Audit every reference `bin/dsh-*` entry, non-DSH copied/built/downloaded tool, every home capability and three plugin surfaces against evidence or explicit ADR exclusion. Confirm purge/redteam manifests counts and license notices; Blender manifest counts.
-- Confirm security-review records cover the exact shipped commits, locks and downloaded digests and that all blocking findings from ticket 26 are fixed; stale/missing review or residual risk without explicit maintainer acceptance blocks completion.
-- Offline macOS runtime smoke each home. Linux container/CI smoke only if available. Deferred WSL2/native Windows and Windows sandbox confinement stay unverified/unsupported. Record each matrix cell.
-- Append final completion record with exact commands/results/gaps; only then set resolved and update map. No subset claim.
+- Deliver a read-only, repeatable audit covering shared plumbing and six-home ownership, dry-run argv and no-write state, runtime-reference scanning, redteam and Blender manifests, Blender coverage, security pins/reviews, all reviewed reference entries, and the seven-row by four-platform runtime-evidence matrix.
+- Preserve report schema `pi-agent.migration-audit.v1` and the legacy `complete` alias. Add `conclusions.fullMigrationAcceptance` (`accepted` / `not-accepted`) and `conclusions.auditDelivery` (`delivered` / `not-delivered`); `complete` is only an alias of full acceptance.
+- Export pure `deriveAuditConclusions({ checks, referenceSurface, platformMatrix })` as the single verdict source. `delivered` requires all 17 baseline checks once with known statuses, all 29 reviewed reference entries once with reviewed classifications and known statuses, and all 28 cells with known states. Unknown, duplicated, malformed or missing accounts are `not-delivered`; legitimate failure diagnostics cannot replace baseline checks.
+- `accepted` additionally requires a delivered report, every required check passing, every reference row passing, `evidenceAccepted: true` and every one of the 28 cells `supported and tested`. Real gaps, unverified references, rejected or stale runtime evidence, deferred cells, missing review or stale pins remain `not-accepted` even when the report was honestly delivered.
+- Keep the default and explicit `--gate full-acceptance` strict. Only explicit `--gate audit-delivery` may exit `0` when the delivered report is not accepted. Both gates return the same report; human output names both verdicts. Invalid options or unreadable/syntactically invalid evidence exit `2` with empty stdout and `migration-audit:` stderr; help exits `0`; a legal `not-delivered` report is non-zero under both gates.
+- Record the accepted clarification in ADR-0025 and align the specification, active migration guidance, glossary, tests and snapshot with observed output.
+
+Non-goals: implementing tickets 29–35 or the three upstream-unimplemented ticket-15 operations; changing manifests, coverage, fixtures, pins, security reviews, accepted-risk decisions, scanner rules, platform allowlists, runtime-evidence schema/admission or existing evidence bytes; recollecting platform evidence or building/downloading real external artifacts. ADR-0025 clarifies ADR-0016 and ADR-0024 without relaxing them.
 
 ## Verification
 
-Full hermetic suite, available runtime smokes, parity/security audit checklist and final `git diff --check`; record missing external prereqs as unverified cells.
+- The migration-audit suite covers the real tree, pure positive and item-by-item negative verdict inputs, stale-evidence byte preservation and whole rejection, missing/stale/untracked security review, coverage/external-artifact anti-promotion, strict/delivery gates and errors, stable JSON and both human verdicts, and structural `not-delivered`.
+- The final implementation commit was checked with the real audit, offline home-runtime smoke, the full root test set, the permission-rules submodule suite, smoke script and `git diff --check`. Exact commands and observed results are recorded below.
 
-## Audit snapshot (2026-12-26, incomplete — status remains needs-info)
+## Answer
 
-This is a delivered, repeatable audit gate and observed evidence record, not a completion
-claim. The ticket remains `needs-info` and the migration map is not marked complete.
+**resolved only for audit-delivery scope; full migration acceptance remains not-accepted.**
 
-### Implemented evidence gate
+### Final record identity and environment
 
-- `scripts/migration-audit.mjs` exports the read-only `auditMigration()`,
-  `scanRuntimeReferences()` and `buildPlatformMatrix()` APIs and provides a JSON/text
-  CLI. It exits `0` only when all checks, reviewed reference entries and all 28 matrix
-  cells are verified; the current checkout exits `1`. `--help` documents options.
-- `test/migration-audit.test.mjs` covers the real checkout, hostile synthetic runtime
-  imports/commands/state paths versus comments/attribution, exact reviewed compatibility
-  allowances, reference classifications, tamper/coverage failures, pinned-Git-blob
-  comparison against an equally modified reference worktree, evidence subject binding,
-  deferred-platform rejection and real CLI exit contracts.
-- `test/home-runtime-smoke.test.mjs` boots real pi 1.7.0 offline in RPC mode through
-  each of the six real homes with synthetic loopback-only settings, isolated homes and a
-  disposable fixture. It checks successful `get_commands`, exact shared/owned extension
-  links, `/blender`, `/purge`, `/sillytavern` ownership, home-local initialization and
-  absence of sibling-home or DSH state, then trashes each fixture with `bin/trash`.
-- `docs/audits/2026-12-26-macos-home-runtime-evidence.json` records the six observed
-  macOS rows in the accepted `pi-agent.runtime-evidence.v1` shape.
-  `docs/migration-audit.md` explains gates, compatibility boundaries, commands and gaps.
+- Date: 2026-12-26.
+- Base before implementation: `7e57924cb38d67fa87fc407e1bbc6c1591901db4`.
+- Implementation commit: `d560d0d3b00033c95ee854400bea478a873fa91d` (`feat(audit): separate delivery from full migration acceptance`), tree `0e2b78f8dc840659d3860d250df8b418b90a28ce`. This completion record and the queue/glossary status updates are the immediately following documentation commit.
+- Environment: macOS arm64 (`darwin`), Node `v26.15.0`; read-only reviewed reference checkout `../dsh-agent` at `981f45bfeea037580a66aedcadcc2b8ec6646a6e`.
+- ADR-0025 is accepted by the maintainer for this clarification. No shipped asset or byte, existing runtime-evidence JSON byte, security review, pin, manifest, scanner rule or platform allowlist was changed by the implementation. Synthetic verdict fixtures exist only in memory; disposable clones/fixtures live under ignored `tmp/` and are moved to the OS trash.
 
 ### Exact commands and observed results
 
-Environment: macOS arm64 (`darwin`), Node `v26.15.0`, pi `1.7.0`, zsh `5.9`,
-Python `3.15.3`; read-only reference checkout `../dsh-agent` at
-`981f45bfeea037580a66aedcadcc2b8ec6646a6e`. `pwsh` was unavailable. No live model,
-DeepSeek credential/runtime, external tool download/build or real user home was used.
-
 ```sh
-node scripts/migration-audit.mjs
-# exit 1:
-# migration audit: INCOMPLETE (needs-info)
-# 13/17 checks passed; 4 blocked; 5 unverified reference entries; 0/28 matrix cells verified
-
-node scripts/migration-audit.mjs \
-  --runtime-evidence docs/audits/2026-12-26-macos-home-runtime-evidence.json
-# exit 1:
-# migration audit: INCOMPLETE (needs-info)
-# 13/17 checks passed; 4 blocked; 5 unverified reference entries; 6/28 matrix cells verified
-
-node scripts/migration-audit.mjs --json \
-  --runtime-evidence docs/audits/2026-12-26-macos-home-runtime-evidence.json
-# exit 1; schema pi-agent.migration-audit.v1; complete false
-
 PYTHONDONTWRITEBYTECODE=1 node --test test/migration-audit.test.mjs
-# exit 0; 6 tests, 6 passed, 0 failed, 0 skipped
+# exit 0; 12 tests, 12 passed, 0 failed, 0 cancelled, 0 skipped
 
 PYTHONDONTWRITEBYTECODE=1 node --test test/home-runtime-smoke.test.mjs
-# exit 0; 6 tests, 6 passed, 0 failed, 0 skipped
+# exit 0; 6 tests, 6 passed, 0 failed, 0 skipped; real offline pi through six real homes
 
 PYTHONDONTWRITEBYTECODE=1 node --test test/*.test.mjs
-# exit 0; 472 tests, 467 passed, 5 skipped solely because pwsh is unavailable, 0 failed
+# exit 0; all 52 root test files: 513 tests, 508 passed, 5 skipped, 0 failed
+# the five skips are PowerShell cases because pwsh is unavailable, not platform passes
+
+PYTHONDONTWRITEBYTECODE=1 node test/smoke.mjs
+# exit 0; ALL PASS
+
+cd third-party/pi-permission-rules && PYTHONDONTWRITEBYTECODE=1 node --test
+# exit 0; 41 tests, 41 passed, 0 failed, 0 skipped
+
+git diff --check
+# exit 0; no output
 ```
 
-Passing checks: `isolation.shared-plumbing`, `isolation.homes`,
-`isolation.runtime-references`, all six `isolation.dry-run.<home>` checks,
-`manifests.redteam`, `manifests.blender`, `security.reviewed-baseline` and
-`parity.reference-inventory`.
+The real audit was run with the stored evidence path (relative to the repository root):
 
-Observed inventories:
+```sh
+node scripts/migration-audit.mjs --json --runtime-evidence docs/audits/2026-12-26-macos-home-runtime-evidence.json
+# exit 1; empty stderr; 40324-byte JSON report
 
-- Runtime scanner: 130 tracked shipped source files, zero forbidden DSH imports/state
-  paths/commands; exactly three reviewed compatibility mentions whose allowances are
-  pinned to line numbers plus exact normalized-line SHA-256 (any changed use, including
-  turning the gateway diagnostic into an access on the same line, is forbidden):
-  copied `bin/ai-write` line 79 help and line 268 legacy default root overridden by
-  `DSH_WRITE_OUT`, plus `assets/blender/gateway.mjs` line 412 diagnostic guidance never
-  used for filesystem access. The immutable bundled Python runtime payload is excluded
-  from the text rule and covered by pinned Blender hashes. Python multi-module and
-  dynamic imports, Python subprocess/exec, JavaScript child-process and shell launches,
-  module specifiers and `.dsh`/`dsh-home` state paths at quoting/whitespace/EOL
-  boundaries are forbidden.
-- Redteam: 64 unique implemented catalog tools, 0 pending; 23 unique bundled skills
-  match manifest bytes/SHA-256 and all 23 compare byte-for-byte to the pinned upstream;
-  six purge/redteam license/notice files are present and nonempty.
-- Blender manifest: reviewed inventory 9 components, 212 pinned file records (207 in
-  file lists plus 5 standalone files), all SHA-256 and declared sizes match; 36
-  families, 239 operations. `manifest.json`, `op-coverage.json` and `op-fixtures.json`
-  are pinned to reviewed SHA-256 digests; delivered rows map one-to-one to same-operation
-  fixtures and fixture inventory equals 201 delivered rows. Relabelling pending rows or
-  resizing all manifests fails both Blender integrity and coverage parity until reviewed.
-  This ticket does not amend the delivered/pending coverage.
-- Reference inventory: all 29 entries in the read-only reference `bin/` are mapped.
-  Twelve copied helpers are regular executable files matching the pinned Git blob bytes
-  from commit `981f45b…` (not a mutable reference worktree); seven pi-owned fronts exist;
-  five exclusions (`dsh-stop`, `dsh-pi-tui-build`, `wrong-cmd`, `wrong-cmd-subcmd`,
-  `wrong-cmd.d`) cite ADR-0008/0010 and are absent.
-- Reviewed third-party baseline: review SHA-256 and reviewed date match
-  `docs/security/third-party-plugins.md`; 8/8 sources, 4/4 lockfiles, installed
-  `pi-plan-mode` 4/4 and `pi-sandbox` 3/3 match.
-- Runtime matrix: with recorded macOS evidence, the six home rows are `supported and
-  tested`; `pi-upgrade-and-delivery` on macOS and all 21 Linux/WSL2/Native Windows
-  cells remain `not yet verified`. Native Windows runtime and `pi-sandbox` confinement
-  remain unsupported/unverified; WSL2/native Windows and Linux container/CI smokes were
-  not run. Real `pi-upgrade` build/download/install remains unexercised.
-  Evidence is bound to base `f882d8e282fa321dfa8244a059203acc72f7cfd1` and the
-  `pi-agent.shipped-surface.v1` digest `8f670853af9089f8a69bfada0538ec617a3cc2a87b583fb421c6231ed39edf0d`
-  over 370 tracked shipped files; a shipped-byte change stales it. `wsl2`/`win32`
-  evidence is rejected as deferred, and only `darwin`/`linux` can be admitted.
-- Unverified managed artifacts (five): built `ai-bridge`, `ma`; downloaded `data`,
-  `magpie`, `photocraft-cli`. Pins and hermetic doubles do not promote them.
+node scripts/migration-audit.mjs --gate audit-delivery --json --runtime-evidence docs/audits/2026-12-26-macos-home-runtime-evidence.json
+# exit 0; empty stderr; same 40324-byte JSON report
 
-### Remaining exit blockers
+node scripts/migration-audit.mjs --gate full-acceptance --json --runtime-evidence docs/audits/2026-12-26-macos-home-runtime-evidence.json
+# exit 1; same report; stdout SHA-256 of all three JSON invocations:
+# f72957f46014617dd99014776c76e770a8b0379088c3c0182994afa11dc678fd
 
-1. `parity.blender-coverage`: 38/239 operations pending, 201 delivered. Ownership:
-   ticket 15: 3; ticket 28: 7; 29: 4; 30: 10; 31: 8; 32: 2; 33: 2; 34: 1; 35: 1
-   (sum 38). First pending names: `qc_align_rotate`, `qc_mask_auto`, `qc_metrics`,
-   `qc_profile`. Pending rows have no fixture/delivered evidence; delivered rows name an
-   existing fixture.
-2. `security.adapted-review`: `docs/security/adapted-plugins.md` is absent. Existing
-   baseline review covers pinned third-party sources before adaptation, not the shipped
-   adapted Blender/SillyTavern/purge/redteam trust boundaries.
-3. `security.ticket-26`: issue 26 is `needs-info`; cross-cutting adversarial security
-   review and blocking-finding closure are not complete.
-4. `security.digest-coverage`: no adapted review records exact basename plus SHA-256
-   for `requirements.lock`, `model-pins.json` and `external-tools-baseline.json`.
-   Adapted-review and issue-26 closure evidence must each be Git-tracked and match a
-   digest admitted in the reviewed auditor source; those two pins are currently `null`,
-   so a self-authored file or a status-field-only edit cannot promote either check.
-5. Platform coverage: 22/28 cells remain `not yet verified`, including the
-   `pi-upgrade-and-delivery` row and all non-macOS rows. Five managed reference
-   artifacts remain unverified as listed above.
+node scripts/migration-audit.mjs --runtime-evidence docs/audits/2026-12-26-macos-home-runtime-evidence.json
+# exit 1; first lines: audit delivery: DELIVERED / full migration acceptance: NOT ACCEPTED
 
-Close the four named checks with real evidence, verify real managed artifacts and
-required platform smokes (or keep them explicitly unverified/unsupported), then rerun
-the gate and full suite. Only if it exits `0` may this ticket be marked `resolved` and
-the map updated with a final completion record.
+node scripts/migration-audit.mjs --gate audit-delivery --runtime-evidence docs/audits/2026-12-26-macos-home-runtime-evidence.json
+# exit 0; displays the same two verdicts plus real gaps/unverified cells
+
+node scripts/migration-audit.mjs --help
+# exit 0; documents default strict full-acceptance and explicit audit-delivery thresholds
+```
+
+### Observed report and honest gaps
+
+- Schema `pi-agent.migration-audit.v1`; `complete: false`; `conclusions.fullMigrationAcceptance: "not-accepted"`; `conclusions.auditDelivery: "delivered"`.
+- Checks: 16 pass, 1 blocked, 0 unverified, 17 total. All mechanical isolation/dry-run, manifest, security and reference-inventory checks pass; the only blocked check is `parity.blender-coverage`.
+- Reference surface: 29 reviewed rows, 24 pass, 0 blocked, 5 unverified: built `ai-bridge` and `ma`; downloaded `data`, `magpie` and `photocraft-cli`. Executable placeholder targets in the synthetic T5 fixture do not promote them.
+- Runtime matrix: 0 verified, 28 unverified, 28 total. Every cell remains `not yet verified`; `evidenceAccepted: false`. No new macOS evidence was recollected.
+- Runtime scanner: 135 shipped source files scanned, 0 forbidden hits, with exactly three pinned compatibility matches (`assets/blender/gateway.mjs:446`, `bin/ai-write:79`, `bin/ai-write:268`). Blender manifest integrity passes while coverage remains incomplete.
+
+#### Blender coverage gap and ownership
+
+239 operations total: 208 delivered, 31 pending. `manifests.blender` passing does not promote `parity.blender-coverage` or imply 239/239.
+
+| Owning ticket | Pending operations |
+| --- | --- |
+| 15 | 3 |
+| 29 | 4 |
+| 30 | 10 |
+| 31 | 8 |
+| 32 | 2 |
+| 33 | 2 |
+| 34 | 1 |
+| 35 | 1 |
+| Total | 31 |
+
+The first pending names observed were `qc_align_rotate`, `qc_mask_auto`, `qc_metrics` and `qc_profile`. Tickets 29–35 remain undelivered and keep their own recorded statuses; closing this audit ticket grants them nothing.
+
+#### Stale macOS evidence rejection
+
+The stored [macOS evidence](../../../docs/audits/2026-12-26-macos-home-runtime-evidence.json) remained byte-identical at SHA-256 `06de409048a990abecdcd6f460d2190d47968336111cc97e0070bd9b84ad944d` before and after every run. It describes a past real offline run on 2026-12-26 for six home rows, but its subject is bound to `sourceBase` `f882d8e282fa321dfa8244a059203acc72f7cfd1`, 370 files and SHA-256 `8f670853af9089f8a69bfada0538ec617a3cc2a87b583fb421c6231ed39edf0d`.
+
+The current shipped surface recomputed as `pi-agent.shipped-surface.v1`, 377 files and SHA-256 `fd8952d87a61b9160d3f40f025d25aeb77c256ae7b9839c60c7dc716455cc7f4`. The report rejected the whole document with:
+
+```text
+runtime evidence is not bound to the current shipped surface fd8952d87a61b9160d3f40f025d25aeb77c256ae7b9839c60c7dc716455cc7f4
+```
+
+The stored JSON was not edited or re-signed, and no cell was promoted. Fresh macOS cells would require a new real offline smoke on the current shipped bytes with newly recorded evidence; static/dry-run results, tests, manifests, hermetic doubles or hand-edited fingerprints cannot supply that. Linux container/CI runtime evidence was unavailable; WSL2 and native Windows remain deferred and unverified, with native Windows runtime/workspace confinement unsupported by the accepted sandbox path. The experimental PowerShell entry remains outside the accepted matrix.
+
+#### Security and residual risk
+
+`security.reviewed-baseline`, `security.adapted-review`, `security.ticket-26` and `security.digest-coverage` all pass on the current reviewed tracked records and admitted pins. Missing, stale or untracked adapted review still blocks adapted-review/digest checks and cannot yield full acceptance; the T4 fixture verified all three conditions without modifying the original records. The current pins and reviews were not rewritten. Recorded maintainer acceptance of residual R7 risk is not remediation or elimination, and does not erase any coverage, artifact or platform gap.
+
+### What this scoped resolution means
+
+The independent audit deliverable is complete and honestly reproducible: it reports `delivered`, while the only blocked coverage check, five unverified external artifacts, rejected macOS evidence/stale fingerprint, unverified matrix and remaining security/platform boundaries are explicit and owned. The strict default remains exit `1`; the explicit delivery gate's exit `0` is not a release, migration-completion, platform-verification or security-acceptance verdict. The migration map advances to 28 of 35 tickets resolved only at recorded scope level, leaving tickets 29–35 undelivered and full migration acceptance `not-accepted`.

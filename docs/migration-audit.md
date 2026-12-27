@@ -82,7 +82,11 @@ This is the observed result of the final implementation run against the current 
 the read-only reviewed reference checkout at
 `981f45bfeea037580a66aedcadcc2b8ec6646a6e`. Node is `v26.15.0`. It is an honest
 not-accepted report, not a completion claim or a new runtime-evidence collection.
-Ticket 25's Answer records the implementation commit and final verification.
+Implementation commit `d560d0d3b00033c95ee854400bea478a873fa91d`, tree
+`0e2b78f8dc840659d3860d250df8b418b90a28ce`. Ticket 25's Answer records the final
+verification and its resolution only for audit-delivery scope; full migration acceptance
+remains `not-accepted`. The final shipped-surface fingerprint is independent of these
+documentation updates.
 
 ```sh
 node scripts/migration-audit.mjs --json \
