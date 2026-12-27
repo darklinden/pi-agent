@@ -1,11 +1,17 @@
 .DS_Store
 .env
-
-# A pi home is runtime state: agent config, sessions, auth, caches. It may hold
-# credentials, so it never enters git — `pi-home/<name>` is recreated by the
-# launcher on first use.
+# pnpm's per-project content store: a regenerable cache that lands at the repo
+# root whenever `dsh plugin` installs from here.
+.pnpm-store/
 pi-home/
 var/
 /tmp/
 backups/
-tmp/
+bin/ai-bridge
+bin/ma
+bin/photocraft-cli
+bin/magpie
+bin/magpie.new
+bin/data
+assets/sillytavern
+assets/ai-write
