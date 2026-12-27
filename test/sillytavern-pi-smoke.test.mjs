@@ -39,6 +39,7 @@ function buildSmokeFixture() {
 		"bin/trash",
 		"bin/pi-sillytavern",
 		"assets/prepare-home.mjs",
+		"assets/trash-roots.mjs",
 		"assets/home-extensions.mjs",
 		"assets/prepare-extension-runtime.mjs",
 		"assets/extension-runtime-baseline.json",

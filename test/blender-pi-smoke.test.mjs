@@ -14,7 +14,7 @@ const cleanPath = [...new Set([dirname(process.execPath), piPath ? dirname(piPat
 function buildFixture() {
 	mkdirSync(join(ROOT, "tmp"), { recursive: true });
 	const fixture = mkdtempSync(join(ROOT, "tmp/blender-pi-smoke-"));
-	for (const relative of ["bin/pi-agent", "bin/trash", "bin/pi-blender", "assets/prepare-home.mjs", "assets/home-extensions.mjs", "assets/prepare-extension-runtime.mjs", "assets/extension-runtime-baseline.json", "assets/pi-permission.ts", "assets/pi-tps.ts", "assets/permission-rules.json", "assets/global-AGENTS.md", "assets/pi-blender.ts"]) {
+	for (const relative of ["bin/pi-agent", "bin/trash", "bin/pi-blender", "assets/prepare-home.mjs", "assets/trash-roots.mjs", "assets/home-extensions.mjs", "assets/prepare-extension-runtime.mjs", "assets/extension-runtime-baseline.json", "assets/pi-permission.ts", "assets/pi-tps.ts", "assets/permission-rules.json", "assets/global-AGENTS.md", "assets/pi-blender.ts"]) {
 		const destination = join(fixture, relative);
 		mkdirSync(dirname(destination), { recursive: true });
 		copyFileSync(join(ROOT, relative), destination);

@@ -611,6 +611,7 @@ test("the real pi-jailbreak front preflights, mounts only the purge capability a
 		"bin/pi-jailbreak",
 		"bin/trash",
 		"assets/prepare-home.mjs",
+		"assets/trash-roots.mjs",
 		"assets/home-extensions.mjs",
 		"assets/prepare-extension-runtime.mjs",
 		"assets/extension-runtime-baseline.json",

@@ -8,11 +8,12 @@ import {
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
+	realpathSync,
 	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +33,19 @@ function writeJson(path, value) {
 
 function readJson(path) {
 	return JSON.parse(readFileSync(path, "utf8"));
+}
+
+function expectedDefaultTrash(value, extra = {}) {
+	if (process.platform === "win32") return undefined;
+	if (process.platform === "darwin") {
+		const trash = join(value.root, ".Trash");
+		mkdirSync(trash, { recursive: true, mode: 0o700 });
+		chmodSync(trash, 0o700);
+		return trash;
+	}
+	const xdg = extra.XDG_DATA_HOME;
+	const data = typeof xdg === "string" && isAbsolute(xdg) ? xdg : join(value.root, ".local", "share");
+	return join(data, "Trash");
 }
 
 function prepareAttempt(fixtureValue, extra = {}) {
@@ -67,8 +81,9 @@ function stateByFile(summary) {
 	return Object.fromEntries(summary.files.map((entry) => [entry.file, entry.state]));
 }
 
-test("fresh default home gets drafts root, workspace-write sandbox settings and its native MCP row", () => {
+test("fresh default home gets drafts root, trash root, workspace-write sandbox settings and its native MCP row", () => {
 	const value = fixture("fresh");
+	const trash = expectedDefaultTrash(value);
 	const summary = prepare(value, { PIA_AUTH_TOKEN: "synthetic-route-secret", PIA_THINKING_CYCLE_KEY: "alt+t" });
 	const drafts = join(value.home, "pi-plan-mode/drafts");
 	const settings = readJson(join(value.home, "settings.json"));
@@ -78,9 +93,17 @@ test("fresh default home gets drafts root, workspace-write sandbox settings and 
 	assert.deepEqual(settings.extensionSettings, {
 		"pi-sandbox": {
 			mode: "workspace-write",
-			extraWritableDirs: [drafts],
+			extraWritableDirs: [drafts, ...(trash ? [trash] : [])],
 		},
 	});
+	assert.deepEqual(summary.trash, trash ? { state: "granted", roots: [trash] } : { state: "unavailable", roots: [] });
+	if (trash && process.platform !== "darwin") {
+		assert.equal(statSync(trash).mode & 0o777, 0o700);
+		for (const name of ["files", "info"]) {
+			assert.equal(statSync(join(trash, name)).isDirectory(), true);
+			assert.equal(statSync(join(trash, name)).mode & 0o777, 0o700);
+		}
+	}
 	assert.equal(settings.defaultProvider, "pi-agent");
 	assert.equal(settings.defaultModel, "synthetic-model");
 	assert.equal(settings.defaultProjectTrust, "never");
@@ -120,7 +143,7 @@ test("prepare-home is idempotent, retains unrelated user state and backs up chan
 	});
 	const oldSettings = readFileSync(join(value.home, "settings.json"), "utf8");
 	const oldMcp = readFileSync(join(value.home, "mcp.json"), "utf8");
-	const first = prepare(value);
+	const first = prepare(value, { PIA_TRASH: "off" });
 	const settingsAfterFirst = readFileSync(join(value.home, "settings.json"), "utf8");
 	const mcpAfterFirst = readFileSync(join(value.home, "mcp.json"), "utf8");
 	const settings = JSON.parse(settingsAfterFirst);
@@ -141,7 +164,7 @@ test("prepare-home is idempotent, retains unrelated user state and backs up chan
 	assert.equal(readFileSync(first.files.find((entry) => entry.file === "mcp").backup, "utf8"), oldMcp);
 	const settingsMtime = statSync(join(value.home, "settings.json")).mtimeMs;
 	const mcpMtime = statSync(join(value.home, "mcp.json")).mtimeMs;
-	const second = prepare(value);
+	const second = prepare(value, { PIA_TRASH: "off" });
 	assert.deepEqual(stateByFile(second), { models: "unchanged", settings: "unchanged", mcp: "unchanged" });
 	assert.equal(readFileSync(join(value.home, "settings.json"), "utf8"), settingsAfterFirst);
 	assert.equal(readFileSync(join(value.home, "mcp.json"), "utf8"), mcpAfterFirst);
@@ -174,6 +197,71 @@ test("non-capability homes own only their optional Tavily row and never gain ano
 	const bareSummary = prepare(bare, { PIA_HOME_NAME: "pi-blender", PIA_TAVILY: "off", TAVILY_API_KEY: "" });
 	assert.equal(existsSync(join(bare.home, "mcp.json")), false);
 	assert.equal(stateByFile(bareSummary).mcp, "untouched");
+});
+
+test("missing or unsafe default trash roots only warn and leave extraWritableDirs as drafts", { skip: process.platform === "win32" }, () => {
+	const value = fixture("unsafe-trash");
+	const trash = process.platform === "darwin" ? join(value.root, ".Trash") : join(value.root, ".local", "share", "Trash");
+	mkdirSync(trash, { recursive: true });
+	chmodSync(trash, 0o777);
+	const result = prepareAttempt(value);
+	assert.equal(result.status, 0, result.stderr || result.stdout);
+	const summary = JSON.parse(result.stdout);
+	const drafts = join(value.home, "pi-plan-mode/drafts");
+	assert.match(result.stderr, /prepare-home: WARNING - default trash path .* writable by group or others/);
+	assert.deepEqual(summary.trash, { state: "unavailable", roots: [] });
+	assert.deepEqual(readJson(join(value.home, "settings.json")).extensionSettings["pi-sandbox"].extraWritableDirs, [drafts]);
+
+	if (process.platform === "darwin") {
+		const missing = fixture("missing-trash");
+		const missingResult = prepareAttempt(missing);
+		assert.equal(missingResult.status, 0, missingResult.stderr || missingResult.stdout);
+		const missingSummary = JSON.parse(missingResult.stdout);
+		assert.match(missingResult.stderr, /prepare-home: WARNING - default trash path .* does not exist or is not a directory/);
+		assert.deepEqual(missingSummary.trash, { state: "unavailable", roots: [] });
+		assert.deepEqual(
+			readJson(join(missing.home, "settings.json")).extensionSettings["pi-sandbox"].extraWritableDirs,
+			[join(missing.home, "pi-plan-mode/drafts")],
+		);
+	}
+});
+
+test("PIA_TRASH=off grants no trash root and creates no XDG trash directories", { skip: process.platform === "win32" }, () => {
+	const value = fixture("trash-off");
+	const summary = prepare(value, { PIA_TRASH: "OFF" });
+	const drafts = join(value.home, "pi-plan-mode/drafts");
+	assert.deepEqual(summary.trash, { state: "off", roots: [] });
+	assert.deepEqual(readJson(join(value.home, "settings.json")).extensionSettings["pi-sandbox"].extraWritableDirs, [drafts]);
+	assert.equal(existsSync(process.platform === "darwin" ? join(value.root, ".Trash") : join(value.root, ".local", "share", "Trash")), false);
+});
+
+test("explicit PIA_TRASH_ROOTS grants its physical root idempotently and invalid entries fail before writes", () => {
+	const value = fixture("explicit-trash");
+	const trashRoot = join(value.root, "custom-trash");
+	mkdirSync(trashRoot, { recursive: true, mode: 0o700 });
+	chmodSync(trashRoot, 0o700);
+	const rooted = realpathSync(trashRoot);
+	const drafts = join(value.home, "pi-plan-mode/drafts");
+	const first = prepare(value, { PIA_TRASH_ROOTS: rooted });
+	assert.deepEqual(first.trash, { state: "granted", roots: [rooted] });
+	assert.deepEqual(readJson(join(value.home, "settings.json")).extensionSettings["pi-sandbox"], {
+		mode: "workspace-write",
+		extraWritableDirs: [drafts, rooted],
+	});
+	const second = prepare(value, { PIA_TRASH_ROOTS: rooted });
+	assert.deepEqual(stateByFile(second), { models: "unchanged", settings: "unchanged", mcp: "unchanged" });
+
+	const invalid = fixture("explicit-trash-invalid");
+	const settingsPath = join(invalid.home, "settings.json");
+	const original = '{"preserved":"sentinel"}\n';
+	writeFileSync(settingsPath, original);
+	const invalidResult = prepareAttempt(invalid, { PIA_TRASH_ROOTS: join(realpathSync(invalid.root), "missing-trash") });
+	assert.notEqual(invalidResult.status, 0);
+	assert.match(invalidResult.stderr, /PIA_TRASH_ROOTS entry .* is not an existing physical directory/);
+	assert.equal(readFileSync(settingsPath, "utf8"), original);
+	assert.equal(existsSync(join(invalid.home, "models.json")), false);
+	assert.equal(existsSync(join(invalid.home, "mcp.json")), false);
+	assert.equal(existsSync(invalid.backups), false);
 });
 
 test("existing plan directories are tightened to private mode", () => {

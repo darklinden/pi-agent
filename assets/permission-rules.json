@@ -17,6 +17,17 @@
     "from a pattern. It mirrors AGENTS.md A2 (no rm, use trash) and A4 (never read secrets)."
   ],
   "maxSurfaceBytes": 65536,
+  "_commentedOutRules": [
+    {
+      "id": "no-git-history",
+      "tool": ["bash", "powershell"],
+      "match": "command",
+      "scope": "subcommand",
+      "pattern": "^git(?:\\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace|--exec-path)(?:\\s+|=)\\S+|--?[^\\s]+))*\\s+(?:commit|push|pull|merge|rebase|reset)\\b",
+      "action": "deny",
+      "reason": "commits, syncs and history rewrites belong to the human who started the session"
+    }
+  ],
   "rules": [
     {
       "id": "no-rm",
@@ -36,15 +47,6 @@
       "flags": "i",
       "action": "deny",
       "reason": "deletion is not allowed: move the target to the OS trash instead"
-    },
-    {
-      "id": "no-git-history",
-      "tool": ["bash", "powershell"],
-      "match": "command",
-      "scope": "subcommand",
-      "pattern": "^git(?:\\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace|--exec-path)(?:\\s+|=)\\S+|--?[^\\s]+))*\\s+(?:commit|push|pull|merge|rebase|reset)\\b",
-      "action": "deny",
-      "reason": "commits, syncs and history rewrites belong to the human who started the session"
     },
     {
       "id": "no-secret-read",

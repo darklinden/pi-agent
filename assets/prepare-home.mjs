@@ -12,13 +12,16 @@ import {
 	mkdirSync,
 	openSync,
 	readFileSync,
+	realpathSync,
 	renameSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
+import { resolveTrashRoots } from "./trash-roots.mjs";
 
 const PROVIDER_ID = "pi-agent";
 const PROJECT_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -239,6 +242,39 @@ try {
 	process.exit(1);
 }
 
+const trashOff = typeof env.PIA_TRASH === "string" && env.PIA_TRASH.trim().toLowerCase() === "off";
+let trash;
+try {
+	trash = resolveTrashRoots({
+		platform: process.platform,
+		env,
+		homedir,
+		cwd: process.cwd(),
+		agentDir,
+		uid: typeof process.getuid === "function" ? process.getuid() : undefined,
+		directory: (path) => {
+			try {
+				const physical = (realpathSync.native ?? realpathSync)(path);
+				return statSync(physical).isDirectory() ? physical : undefined;
+			} catch {
+				return undefined;
+			}
+		},
+		stat: (path) => statSync(path),
+		lstat: (path) => lstatSync(path),
+		mkdir: (path, options) => mkdirSync(path, options),
+		chmod: (path, mode) => chmodSync(path, mode),
+	});
+} catch (error) {
+	console.error(`prepare-home: ${error.message}`);
+	process.exit(1);
+}
+for (const warning of trash.warnings) {
+	console.error(`prepare-home: WARNING - ${warning}`);
+}
+const trashState = trashOff ? "off" : trash.roots.length > 0 ? "granted" : "unavailable";
+const extraWritableDirs = [...new Set([draftsDir, ...trash.roots])];
+
 const inputKinds = (env.PIA_INPUT || "text,image")
 	.split(",")
 	.map((kind) => kind.trim())
@@ -271,7 +307,7 @@ const sandboxMode = SANDBOX_MODES.has(sandbox.mode) ? sandbox.mode : "workspace-
 const sandboxNext = {
 	...sandbox,
 	mode: sandboxMode,
-	extraWritableDirs: [draftsDir],
+	extraWritableDirs,
 };
 const settingsNext = {
 	...settings,
@@ -332,6 +368,7 @@ console.log(
 		provider: `${PROVIDER_ID}/${modelId}`,
 		tavily: tavilyState,
 		mcpRows: { tavily: tavilyState, unityMCP: unityState, photocraft: photocraftState },
+		trash: { state: trashState, roots: trash.roots },
 		projectTrust,
 		files: results,
 	}),

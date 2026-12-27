@@ -15,6 +15,7 @@ function fixture() {
 	for (const name of ["bin", "assets", "tools"]) mkdirSync(join(dir, name));
 	copyFileSync(join(root, "bin/pi-agent.ps1"), join(dir, "bin/pi-agent.ps1"));
 	copyFileSync(join(root, "assets/prepare-home.mjs"), join(dir, "assets/prepare-home.mjs"));
+	copyFileSync(join(root, "assets/trash-roots.mjs"), join(dir, "assets/trash-roots.mjs"));
 	writeFileSync(join(dir, "assets/pi-permission.ts"), "export default function () {}\n");
 	writeFileSync(join(dir, "assets/global-AGENTS.md"), "Synthetic test instructions\n");
 	const stub = join(dir, process.platform === "win32" ? "tools/pi.cmd" : "tools/pi");

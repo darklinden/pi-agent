@@ -40,11 +40,11 @@ These checks define the delivered launcher and copied-CLI foundation:
 4. **The policy is live** — a `deny` rule blocks the call and names its `ruleId`; an `ask`
    rule prompts (or blocks where no one can answer); removing the rule table makes
    `bash`/`read`/`grep`/`write`/`edit`/`powershell` fail closed and print both paths.
-5. **Deletion and history stay human** — `rm` is a deny rule, `bin/trash` is the copied
-   reference deletion path, and commits/pushes belong to the person who started the
-   session. The copied commit and repository helpers do not run implicitly.
+5. **Deletion stays human** — `rm` is a deny rule and `bin/trash` is the copied
+   reference deletion path. The copied commit and repository helpers do not run
+   implicitly; the optional `no-git-history` rule is kept commented out in the table.
 6. **The tests pass offline** — `node test/smoke.mjs`,
-   `node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs`
+   `node --test test/trash-roots.test.mjs test/prepare-home.test.mjs test/home-mount.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs`
    and `cd third-party/pi-permission-rules && node --test` are green without network or a TTY.
 
 Not the goal: forking pi or keeping DSH installed as a runtime. Historical decisions in
@@ -71,6 +71,7 @@ assets/pi-permission.ts        the extension that enforces the table
 assets/home-extensions.mjs     validates shared plumbing and reconciles managed extension links
 assets/prepare-extension-runtime.mjs  offline compiler step for the pinned pi-tui-kit runtime
 assets/prepare-home.mjs        writes models.json / settings.json / home-owned mcp.json rows
+assets/trash-roots.mjs        OS trash writable-root resolution, validation and Linux XDG provisioning
 assets/sillytavern-presets.mjs  pi-owned SillyTavern preset normalization, storage, export and lifecycle engine
 assets/pi-sillytavern.ts       SillyTavern extension entry mounted only in the pi-sillytavern home
 assets/sillytavern-extension.mjs  pi hooks, provider overrides and the /sillytavern registration
@@ -118,6 +119,7 @@ third-party/ai-bridge and third-party/micro-agent  pinned sources for later expl
 test/smoke.mjs        rule-table + prepare-home checks, no network needed
 test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and launcher tests
 test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
+test/trash-roots.test.mjs  platform trash roots, validation, scope guards and Linux XDG creation tests
 test/native-mcp-fronts.test.mjs  Unity/Photocraft MCP rows, front ends and validation tests
 test/sillytavern-preset-store.test.mjs  synthetic SillyTavern preset normalization, persistence, preview, export and deletion tests
 test/blender-*.test.mjs  Blender asset/skill provenance, config, Gateway protocol/inspect, session/txn, jobs, extension commands, virtual-gui gates/providers, front and real pi smoke/skill discovery
@@ -216,7 +218,7 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | file | ownership | behaviour |
 |---|---|---|
 | `<home>/models.json` | launcher | Regenerated whole on every start: one provider `pi-agent`, one model, `apiKey: "$PIA_AUTH_TOKEN"`. The previous file is copied to `backups/models/` first. |
-| `<home>/settings.json` | shared | Read-modify-write of `defaultProvider`, `defaultModel`, `defaultProjectTrust` and the `pi-sandbox` extension settings. Sandbox mode defaults to `workspace-write` when absent or invalid; a valid explicit shipped mode survives. `extraWritableDirs` is exactly `[<home>/pi-plan-mode/drafts]`; other sandbox keys and every unrelated preference survive. |
+| `<home>/settings.json` | shared | Read-modify-write of `defaultProvider`, `defaultModel`, `defaultProjectTrust` and the `pi-sandbox` extension settings. Sandbox mode defaults to `workspace-write` when absent or invalid; a valid explicit shipped mode survives. `extraWritableDirs` is exactly `[<home>/pi-plan-mode/drafts]` plus any granted OS trash root; on Linux/other Unix the default XDG `Trash/` and private `0700` `Trash/files` and `Trash/info` are created when absent, while macOS uses an existing `~/.Trash` and creates nothing. Other sandbox keys and every unrelated preference survive. |
 | `<home>/mcp.json` | shared | Read-modify-write of rows owned by the selected home. Every home owns the optional `tavily` row; `pi-unity` also owns the `unityMCP` HTTP row and `pi-photocraft` also owns the stdio `photocraft` row. Other servers survive; `PIA_TAVILY=off` or a blank key removes only `tavily` and drops an empty `mcpServers`. A home with no enabled owned row and no existing file gets no MCP file. |
 | `<home>/extensions/` | launcher | Managed symlinks to the shared permission hook, plan mode and sandbox sources. Existing real files or directories at managed names are moved to `backups/extensions/<home>/<timestamp>-<link>`, reported on stderr and replaced. Broken or unknown symlinks fail before any write. |
 | `<home>/sillytavern-presets/` | SillyTavern front | Only the `pi-sillytavern` home receives launcher-managed presets here: private `presets.json`, its `.bak`, immutable `originals/` and `launcher-import.json`. Other homes neither mount the extension nor get this store. |
@@ -297,10 +299,12 @@ from `dsh-permission-rules`):
   being truncated.
 
 Shipped rules: `no-rm` (A2 — deletion goes through `bin/trash`), `no-powershell-delete`
-(the same surface on Windows), `no-git-history` (commit/push/pull/merge/rebase/reset
-belong to the human), `no-secret-read` (A4 — `.env*` except `.env.example`, keys,
-`*.pem`, enforced for `read`/`write`/`edit`/`grep`), `no-pipe-to-shell`
-(`curl … | sh`) and `ask-remote-copy` (`scp`/`rsync` to a remote).
+(the same surface on Windows), `no-secret-read` (A4 — `.env*` except `.env.example`,
+keys, `*.pem`, enforced for `read`/`write`/`edit`/`grep`), `no-pipe-to-shell`
+(`curl … | sh`) and `ask-remote-copy` (`scp`/`rsync` to a remote). The optional
+`no-git-history` rule (commit/push/pull/merge/rebase/reset) is kept commented out
+under `_commentedOutRules` in `assets/permission-rules.json`; uncomment it to deny
+git history changes again.
 
 `ask` uses pi's dialog; with no interactive UI (`--print`, `--mode json`) it is
 refused instead of silently allowed. (RPC does have a UI — `ctx.hasUI` is true
@@ -332,9 +336,28 @@ argv after `--no-extensions`; pi does not discover these entries from the home.
   `third-party/yandy-pi-packages`. It registers `/permission` and reads its settings
   from `extensionSettings["pi-sandbox"]` in `<home>/settings.json`. A fresh default
   home uses `workspace-write`; `read-only`, `workspace-write` and `danger-full-access`
-  are the shipped modes. `extraWritableDirs` is owned to contain only the plan drafts
-  directory. The launcher validates the shared runtime link, native addon and the
-  host platform/architecture variant before writing anything.
+  are the shipped modes. `extraWritableDirs` is owned to contain the plan drafts
+  directory plus granted OS trash roots; no other writable root is added. The
+  launcher validates the shared runtime link, native addon and the host
+  platform/architecture variant before writing anything.
+
+The OS trash grant follows the boundary of `dsh-agent`'s
+`dsh-sandbox-policy-trash`: only existing physical directories owned by the current
+user without group or other write bits are eligible, the filesystem root is refused,
+and a root that contains the agent directory, `HOME` or the launch working directory
+is skipped with a warning. macOS grants `~/.Trash` only when it already exists;
+Linux/other Unix uses an absolute `XDG_DATA_HOME/Trash` or
+`~/.local/share/Trash` and creates `Trash/`, `Trash/files` and `Trash/info` (`0700`)
+when absent, refusing symlink ancestors. Missing or unsafe default roots skip with a
+warning, and Windows grants nothing. `PIA_TRASH_ROOTS` (a `PATH`-style list)
+overrides the default with explicit physical roots; any invalid entry fails startup
+before `settings.json`, `models.json` or `mcp.json` is written. `PIA_TRASH=off`
+(case-insensitive) grants no trash root and skips Linux XDG creation while still
+validating explicit roots. Only the default home trash is covered: cross-filesystem
+targets such as external volumes or `$topdir/.Trash-$uid` need explicit
+`PIA_TRASH_ROOTS` or `danger-full-access`. `read-only` ignores additional writable
+roots and `danger-full-access` does not need them; the permission table still denies
+`rm`.
 
 Missing shared sources, the rule engine or table, plan-mode workspace dependencies,
 prepared runtime files, sandbox runtime dependencies or the native sandbox variant
@@ -1473,7 +1496,7 @@ replacement exclusions: applications and preset workflows remain in the capabili
 
 ```sh
 node test/smoke.mjs
-node --test test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/purge-extension.test.mjs test/purge-library.test.mjs test/purge-snapshots.test.mjs test/purge-mode.test.mjs test/purge-composition.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
+node --test test/trash-roots.test.mjs test/prepare-home.test.mjs test/home-mount.test.mjs test/native-mcp-fronts.test.mjs test/sillytavern-preset-store.test.mjs test/sillytavern-extension.test.mjs test/sillytavern-bootstrap.test.mjs test/sillytavern-front.test.mjs test/sillytavern-pi-smoke.test.mjs test/purge-extension.test.mjs test/purge-library.test.mjs test/purge-snapshots.test.mjs test/purge-mode.test.mjs test/purge-composition.test.mjs test/blender-assets.test.mjs test/blender-config.test.mjs test/blender-gateway.test.mjs test/blender-session.test.mjs test/blender-python.test.mjs test/blender-inspect.test.mjs test/blender-jobs.test.mjs test/blender-job-workers.test.mjs test/blender-run.test.mjs test/blender-extension.test.mjs test/blender-virtual-gui.test.mjs test/blender-front.test.mjs test/blender-skill-mount.test.mjs test/blender-skill-discovery.test.mjs test/blender-pi-smoke.test.mjs test/permission-hook.test.mjs test/reference-cli-tools.test.mjs test/pi-upgrade.test.mjs
 ```
 
 No external network, API key or TTY is needed. The smoke script exercises the rule
