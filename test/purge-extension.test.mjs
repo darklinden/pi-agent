@@ -615,6 +615,7 @@ test("the real pi-jailbreak front preflights, mounts only the purge capability a
 		"assets/prepare-extension-runtime.mjs",
 		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
+		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
 		"assets/global-AGENTS.md",
 		"assets/pi-jailbreak.ts",
@@ -693,6 +694,7 @@ test("the real pi-jailbreak front preflights, mounts only the purge capability a
 		join(home, "extensions", "00-pi-permission.ts"),
 		join(home, "extensions", "10-pi-plan-mode.ts"),
 		join(home, "extensions", "20-pi-sandbox.ts"),
+		join(home, "extensions", "25-pi-tps.ts"),
 		join(home, "extensions", "30-pi-jailbreak.ts"),
 	]);
 	assert.equal(existsSync(join(home, "purge")), false, "the launcher leaves purge inert");

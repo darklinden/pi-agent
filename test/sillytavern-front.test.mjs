@@ -52,6 +52,7 @@ function buildFixture(label, options = {}) {
 		"assets/prepare-extension-runtime.mjs",
 		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
+		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
 		"assets/global-AGENTS.md",
 		"assets/pi-sillytavern.ts",
@@ -200,6 +201,7 @@ test("pi-sillytavern dry-run plans only its own capability and bootstrap without
 		join(home, "extensions/00-pi-permission.ts"),
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
+		join(home, "extensions/25-pi-tps.ts"),
 		join(home, "extensions/30-pi-sillytavern.ts"),
 	]);
 	assert.ok(tokens[tokens.indexOf("--agent-dir") + 1] === home);
@@ -233,9 +235,10 @@ test("the real front mounts the extension, imports the default preset and hands 
 		join(home, "extensions/00-pi-permission.ts"),
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
+		join(home, "extensions/25-pi-tps.ts"),
 		join(home, "extensions/30-pi-sillytavern.ts"),
 	]);
-	for (const name of ["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "30-pi-sillytavern.ts"]) {
+	for (const name of ["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts", "30-pi-sillytavern.ts"]) {
 		assert.equal(lstatSync(join(home, "extensions", name)).isSymbolicLink(), true);
 	}
 	assert.equal(readlinkSync(join(home, "extensions/30-pi-sillytavern.ts")), join(root, "assets/pi-sillytavern.ts"));
@@ -415,6 +418,7 @@ test("other homes never mount the SillyTavern extension or receive its preset st
 		join(otherHome, "extensions/00-pi-permission.ts"),
 		join(otherHome, "extensions/10-pi-plan-mode.ts"),
 		join(otherHome, "extensions/20-pi-sandbox.ts"),
+		join(otherHome, "extensions/25-pi-tps.ts"),
 	]);
 	assert.equal(existsSync(join(otherHome, "extensions/30-pi-sillytavern.ts")), false);
 	assert.equal(existsSync(join(otherHome, "sillytavern-presets")), false);

@@ -41,6 +41,7 @@ function buildFixture(label, options = {}) {
 		"assets/prepare-extension-runtime.mjs",
 		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
+		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
 		"assets/global-AGENTS.md",
 	]) {
@@ -241,6 +242,7 @@ test("pi-unity dry-run fixes the pi-unity home and emits the shared-order argv w
 		join(home, "extensions/00-pi-permission.ts"),
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
+		join(home, "extensions/25-pi-tps.ts"),
 	]);
 	assert.ok(tokens.includes("--no-extensions"));
 	assert.equal(existsSync(join(root, "pi-home")), false);

@@ -570,6 +570,7 @@ test("a conflicting real bin/data path is left untouched and reported by --check
 function seedHomeSources(root) {
 	for (const [relative, content] of [
 		["assets/pi-permission.ts", "export {};\n"],
+		["assets/pi-tps.ts", "export {};\n"],
 		["third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts", "export {};\n"],
 		["third-party/yandy-pi-packages/pi-sandbox/index.ts", "export {};\n"],
 	]) {

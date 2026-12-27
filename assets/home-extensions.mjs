@@ -38,6 +38,12 @@ const SHARED_EXTENSIONS = [
 		linkName: "20-pi-sandbox.ts",
 		source: "third-party/yandy-pi-packages/pi-sandbox/index.ts",
 	},
+	{
+		id: "token-speed",
+		role: "capability",
+		linkName: "25-pi-tps.ts",
+		source: "assets/pi-tps.ts",
+	},
 ];
 
 function blenderRuntimeDependencies() {

@@ -49,6 +49,7 @@ function buildLauncherFixture(label, options = {}) {
 		"assets/prepare-extension-runtime.mjs",
 		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
+		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
 		"assets/global-AGENTS.md",
 	]) {
@@ -151,6 +152,7 @@ test("dry-run exposes default shared plumbing in deterministic order without wri
 		join(home, "extensions/00-pi-permission.ts"),
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
+		join(home, "extensions/25-pi-tps.ts"),
 	]);
 	assert.ok(tokens.includes("--no-extensions"));
 	assert.ok(tokens.indexOf("--no-extensions") < tokens.indexOf("--extension"));
@@ -175,9 +177,12 @@ test("dry-run leaves an existing user home byte-for-byte untouched while plannin
 	assert.equal(result.status, 0, result.stderr || result.stdout);
 	const { extensions: argvExtensions } = extensionArguments(result.stdout);
 	assert.deepEqual(argvExtensions, [
+		"builtin:mcp",
+		"builtin:codemode",
 		join(home, "extensions/00-pi-permission.ts"),
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
+		join(home, "extensions/25-pi-tps.ts"),
 	]);
 	assert.deepEqual(snapshotTree(join(root, "pi-home")), before);
 	assert.equal(existsSync(join(root, "backups")), false);
@@ -200,6 +205,7 @@ test("dry-run reports the optional Tavily row for a non-default home without wri
 		join(home, "extensions/00-pi-permission.ts"),
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
+		join(home, "extensions/25-pi-tps.ts"),
 		join(home, "extensions/30-pi-blender.ts"),
 	]);
 	assert.equal(existsSync(join(root, "pi-home")), false);
@@ -214,13 +220,14 @@ test("managed links materialize shared plumbing once and remain unchanged on rep
 	const extensionsDir = join(agentDir, "extensions");
 	assert.deepEqual(
 		first.extensions.map((path) => path.slice(extensionsDir.length + 1)),
-		["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts"],
+		["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts"],
 	);
-	assert.deepEqual(first.actions.map((action) => action.state), ["created", "created", "created"]);
+	assert.deepEqual(first.actions.map((action) => action.state), ["created", "created", "created", "created"]);
 	assert.deepEqual(readdirSync(extensionsDir).sort(), [
 		"00-pi-permission.ts",
 		"10-pi-plan-mode.ts",
 		"20-pi-sandbox.ts",
+		"25-pi-tps.ts",
 	]);
 	assert.equal(realpathSync(join(extensionsDir, "00-pi-permission.ts")), realpathSync(join(projectRoot, "assets/pi-permission.ts")));
 	assert.equal(
@@ -231,11 +238,15 @@ test("managed links materialize shared plumbing once and remain unchanged on rep
 		realpathSync(join(extensionsDir, "20-pi-sandbox.ts")),
 		realpathSync(join(projectRoot, "third-party/yandy-pi-packages/pi-sandbox/index.ts")),
 	);
+	assert.equal(
+		realpathSync(join(extensionsDir, "25-pi-tps.ts")),
+		realpathSync(join(projectRoot, "assets/pi-tps.ts")),
+	);
 	assert.equal(existsSync(join(root, "backups")), false);
 	const targetsBefore = first.extensions.map((path) => readlinkSync(path));
 	const mtimesBefore = first.extensions.map((path) => lstatSync(path).mtimeMs);
 	const second = reconcileHomeExtensions(options);
-	assert.deepEqual(second.actions.map((action) => action.state), ["unchanged", "unchanged", "unchanged"]);
+	assert.deepEqual(second.actions.map((action) => action.state), ["unchanged", "unchanged", "unchanged", "unchanged"]);
 	assert.deepEqual(second.extensions.map((path) => readlinkSync(path)), targetsBefore);
 	assert.deepEqual(second.extensions.map((path) => lstatSync(path).mtimeMs), mtimesBefore);
 });
@@ -257,12 +268,13 @@ test("capability links follow shared plumbing in deterministic sorted order", ()
 	const extensionsDir = join(agentDir, "extensions");
 	assert.deepEqual(
 		result.extensions.map((path) => path.slice(extensionsDir.length + 1)),
-		["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "30-alpha.ts", "40-zeta.ts"],
+		["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts", "30-alpha.ts", "40-zeta.ts"],
 	);
 	assert.deepEqual(readdirSync(extensionsDir).sort(), [
 		"00-pi-permission.ts",
 		"10-pi-plan-mode.ts",
 		"20-pi-sandbox.ts",
+		"25-pi-tps.ts",
 		"30-alpha.ts",
 		"40-zeta.ts",
 	]);
@@ -441,17 +453,24 @@ test("launcher applies the deterministic mount, prepares the home and execs pi w
 		join(home, "extensions/00-pi-permission.ts"),
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
+		join(home, "extensions/25-pi-tps.ts"),
 	];
 	const expectedArgv = [
 		"--agent-dir",
 		home,
 		"--no-extensions",
 		"--extension",
+		"builtin:mcp",
+		"--extension",
+		"builtin:codemode",
+		"--extension",
 		expectedExtensions[0],
 		"--extension",
 		expectedExtensions[1],
 		"--extension",
 		expectedExtensions[2],
+		"--extension",
+		expectedExtensions[3],
 		"--model",
 		"pi-agent/synthetic-model",
 		"--tui-mode",
@@ -464,14 +483,14 @@ test("launcher applies the deterministic mount, prepares the home and execs pi w
 	assert.equal(existsSync(join(home, "mcp.json")), true);
 	assert.equal(lstatSync(join(home, "AGENTS.md")).isSymbolicLink(), true);
 	assert.match(first.stdout, /Config: models:created settings:created mcp:created/);
-	assert.match(first.stdout, /Extensions: .*:created .*:created .*:created/);
+	assert.match(first.stdout, /Extensions: .*:created .*:created .*:created .*:created/);
 
 	const snapshots = ["settings.json", "mcp.json", "models.json"].map((name) => lstatSync(join(home, name)).mtimeMs);
 	const second = launch(root, env);
 	assert.equal(second.status, 0, second.stderr || second.stdout);
 	assert.deepEqual(readFileSync(capture, "utf8").trimEnd().split("\n"), expectedArgv);
 	assert.match(second.stdout, /Config: models:unchanged settings:unchanged mcp:unchanged/);
-	assert.match(second.stdout, /Extensions: .*:unchanged .*:unchanged .*:unchanged/);
+	assert.match(second.stdout, /Extensions: .*:unchanged .*:unchanged .*:unchanged .*:unchanged/);
 	assert.deepEqual(
 		["settings.json", "mcp.json", "models.json"].map((name) => lstatSync(join(home, name)).mtimeMs),
 		snapshots,
@@ -497,6 +516,8 @@ test("PIA_PERMISSION=off keeps the managed hook linked but omits it from the mou
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		"--extension",
 		join(home, "extensions/20-pi-sandbox.ts"),
+		"--extension",
+		join(home, "extensions/25-pi-tps.ts"),
 		"--model",
 		"pi-agent/synthetic-model",
 		"--tui-mode",

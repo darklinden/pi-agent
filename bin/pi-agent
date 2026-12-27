@@ -249,6 +249,9 @@ has_flag() {
 }
 
 PI_ARGS=(--agent-dir "$AGENT_DIR" --no-extensions)
+if [ -f "$AGENT_DIR/mcp.json" ]; then
+    PI_ARGS+=(--extension builtin:mcp --extension builtin:codemode)
+fi
 if [ "$HOME_NAME" = "pi-jailbreak" ]; then
     PI_ARGS+=(--no-skills)
 fi

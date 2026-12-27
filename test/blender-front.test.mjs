@@ -49,6 +49,7 @@ function buildFixture(label, options = {}) {
 		"assets/prepare-extension-runtime.mjs",
 		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
+		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
 		"assets/global-AGENTS.md",
 		"assets/pi-blender.ts",
@@ -157,6 +158,7 @@ test("pi-blender dry-run plans only its own capability without writing any home 
 		join(home, "extensions/00-pi-permission.ts"),
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
+		join(home, "extensions/25-pi-tps.ts"),
 		join(home, "extensions/30-pi-blender.ts"),
 	]);
 	assert.equal(tokens[tokens.indexOf("--agent-dir") + 1], home);
@@ -192,6 +194,7 @@ test("the real front mounts the Blender capability into pi-blender and hands off
 		join(home, "extensions/00-pi-permission.ts"),
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
+		join(home, "extensions/25-pi-tps.ts"),
 		join(home, "extensions/30-pi-blender.ts"),
 	]);
 	assert.equal(realpathSync(join(home, "extensions/30-pi-blender.ts")), realpathSync(join(root, "assets/pi-blender.ts")));

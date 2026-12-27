@@ -199,7 +199,7 @@ for (const entry of CASES) {
 		assert.deepEqual(readdirSync(join(result.fixture, "pi-home")), [entry.home], "another home directory was created");
 		assert.equal(existsSync(join(result.fixture, "operator-home/.dsh")), false, "a DSH state directory was created");
 		const linked = readdirSync(join(homeDir, "extensions")).sort();
-		const expectedLinks = ["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", ...(entry.capability ? [entry.capability] : [])].sort();
+		const expectedLinks = ["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts", ...(entry.capability ? [entry.capability] : [])].sort();
 		assert.deepEqual(linked, expectedLinks, "runtime home mounted unexpected or missing extensions");
 		for (const name of ["blender", "purge", "sillytavern"]) {
 			assert.equal(result.commands.has(name), name === entry.command, `${entry.home} command ownership differs for /${name}`);

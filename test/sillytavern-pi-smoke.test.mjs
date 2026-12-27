@@ -43,6 +43,7 @@ function buildSmokeFixture() {
 		"assets/prepare-extension-runtime.mjs",
 		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
+		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
 		"assets/global-AGENTS.md",
 		"assets/pi-sillytavern.ts",
