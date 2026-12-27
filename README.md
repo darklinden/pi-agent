@@ -24,18 +24,17 @@ the capability/platform matrix is verified or exceptions are approved.
 
 These checks define the delivered launcher and copied-CLI foundation:
 
-1. **Boots from pinned sources in this repo** — initialize the submodules, prepare the
-   pinned extension runtime once with `node assets/prepare-extension-runtime.mjs`, copy
-   `.env.example` to `.env` and fill the three required model-route values and any service
-   credentials you use. `./bin/pi-agent` opens pi's TUI with no DSH install, profile,
-   linked bundle or wrapper around another agent.
+1. **Boots from pinned sources in this repo** — initialize the submodules, install the
+   reviewed pinned dependencies, copy `.env.example` to `.env` and fill the three required
+   model-route values and any service credentials you use. `./bin/pi-agent` opens pi's TUI
+   with no DSH install, profile, linked bundle or wrapper around another agent.
 2. **The route is the declared one** — boot prints `Route: pi-agent/<model> via <protocol>
    @ <baseUrl>`, and `pi --agent-dir pi-home/pi-agent --offline --list-models` lists
    `pi-agent/<model>`. `--model` is passed on every boot, never inferred from settings.
 3. **The home is generated, idempotent and secret-free** — a second boot prints
    `Config: models:unchanged settings:unchanged mcp:unchanged` and
    `Extensions: …:unchanged …:unchanged …:unchanged`, and no token value is ever written
-   into the home, only `$VAR` references. The default home gets a private drafts directory
+   into the home, only `$VAR` references. The default home gets a private home directory
    and `workspace-write` sandbox settings.
 4. **The policy is live** — a `deny` rule blocks the call and names its `ruleId`; an `ask`
    rule prompts (or blocks where no one can answer); removing the rule table makes
@@ -68,8 +67,8 @@ bin/deepseek-asr, deepseek-tts, gen-img-grsai, pull-all, push-all
 assets/global-AGENTS.md   the global instruction layer, symlinked into a home
 assets/permission-rules.json   deny/ask rule table (data, not code)
 assets/pi-permission.ts        the extension that enforces the table
-assets/home-extensions.mjs     validates shared plumbing and reconciles managed extension links
-assets/prepare-extension-runtime.mjs  offline compiler step for the pinned pi-tui-kit runtime
+assets/home-extensions.mjs     validates shared plumbing and reconciles managed extension links, agents and prompts
+assets/plan-mode/              vendored official Pi plan-mode example (MIT; index.ts, utils.ts, README.md, LICENSE, NOTICE.md)
 assets/prepare-home.mjs        writes models.json / settings.json / home-owned mcp.json rows
 assets/trash-roots.mjs        OS trash writable-root resolution, validation and Linux XDG provisioning
 assets/sillytavern-presets.mjs  pi-owned SillyTavern preset normalization, storage, export and lifecycle engine
@@ -110,14 +109,16 @@ assets/blender/python/dsh_blender_runtime/   unchanged Python runtime bundled fo
 assets/blender/vision/  host-local vision JS/worker adaptation, pinned wheel/model metadata, explicit installer and third-party attribution
 assets/blender/manifest.json  SHA-256 manifest for bundled addon/runtime/skill (byte counts for archives, standalone components and skill files)
 assets/blender/NOTICE.md      pi host BSD attribution and third-party notices
+assets/subagent/   vendored upstream pi subagent extension (MIT, assets/subagent/NOTICE.md): index.ts, agents.ts, agents/*.md, prompts/*.md
 assets/reviewed-baseline.mjs   report-only drift check against the tracked security-reviewed baseline
 assets/external-tools-baseline.json  pinned checksums for photocraft-cli and magpie
 third-party/pi-permission-rules/  rule engine submodule (MIT; PROVENANCE.md inside)
-third-party/narumiruna-pi-extensions/  pinned plan-mode source and its workspace packages
+third-party/narumiruna-pi-extensions/  retired upstream reference checkout; never mounted, and its old dependency trees are no longer installed (existing copies remain unused)
 third-party/yandy-pi-packages/  pinned sandbox extension and native runtime dependencies
 third-party/ai-bridge and third-party/micro-agent  pinned sources for later explicit preparation
 test/smoke.mjs        rule-table + prepare-home checks, no network needed
 test/home-mount.test.mjs  hermetic mount, ordering, conflict, fail-loud and launcher tests
+test/subagent-mount.test.mjs  shared subagent extension, agent and prompt-template mount, dry-run and conflict tests
 test/prepare-home.test.mjs  home settings, MCP ownership, backups and idempotence tests
 test/trash-roots.test.mjs  platform trash roots, validation, scope guards and Linux XDG creation tests
 test/native-mcp-fronts.test.mjs  Unity/Photocraft MCP rows, front ends and validation tests
@@ -129,7 +130,8 @@ test/sillytavern-front.test.mjs  front argv, isolated mount, .env, fail-loud and
 test/sillytavern-pi-smoke.test.mjs  real pi RPC loopback smoke through the front without API keys
 test/purge-extension.test.mjs  mock-pi inert boot, explicit persistence, prompt layers, refusal bounds, audit, reset and front tests
 test/purge-mode.test.mjs  persistent standard/unrestricted persona mode, per-session selection, command/TUI/completion UX, fail-closed mode state and snapshot revert
-test/purge-composition.test.mjs  real-pi offline composition proving permission deny/ask, plan mode and sandbox remain active under unrestricted persona
+test/plan-mode-extension.test.mjs  official example provenance hashes and plan-progress helper behavior
+test/purge-composition.test.mjs  real-pi offline composition proving permission deny/ask, the official plan-mode example and sandbox remain active under unrestricted persona
 test/purge-library.test.mjs  home rule ordering/isolation and personal skill archive hardening, limits, atomic install, TUI commands and OS-trash deletion
 test/purge-snapshots.test.mjs  owned snapshot marking/usage, auto-snapshot coverage, revert and rollback, confirmation-bound prune, cancellation, failure and TUI/tool surfaces
 test/reference-cli-tools.test.mjs  copied-script manifest, retirement and offline help/smoke checks
@@ -145,10 +147,9 @@ tmp/                  gitignored scratch
   The launcher does not check the version: it moves in install/upgrade, not at boot.
 - `zsh`, and `node` (the mount and home writers are Node scripts). The hook tests use
   Node's built-in TypeScript stripping (Node 22.18 or newer).
-- A TypeScript compiler on `PATH` for the one-time offline runtime preparation. The
-  delivered preparation used `tsc` 6.0.2 with `--noCheck`; the compiler is not needed at
-  boot once the pinned runtime output exists. `node assets/pinned-dependencies.mjs check`
-  reports the pinned source and dependency state.
+- No compiler or build step is needed for plan mode: the official Pi example is vendored
+  as source in `assets/plan-mode/`. `node assets/pinned-dependencies.mjs check` reports the
+  remaining pinned source and sandbox dependency state.
 - The copied Python helpers require Python 3. The zsh helpers require `zsh`; `ai-speed-test`
   additionally needs `curl` and `jq` when actually run, and `ai-write` needs `curl` and
   `jq` for its default API engine.
@@ -165,18 +166,16 @@ tmp/                  gitignored scratch
 git clone <this repo> pi-agent
 cd pi-agent
 git submodule update --init --recursive
-node assets/prepare-extension-runtime.mjs # offline: compile pinned pi-tui-kit into its ignored dist/
 cp .env.example .env && chmod 600 .env    # fill in PIA_* and whichever service credentials you use
 ./bin/pi-agent                            # first run creates pi-home/pi-agent
 ```
 
-The preparation script compiles only the pinned `@narumitw/pi-tui-kit` workspace package
-from its checked-out TypeScript sources into the package's gitignored `dist/`. It uses no
-network and runs no package lifecycle scripts. Plan mode is mounted from its tracked
-`src/index.ts`; startup never builds anything. If the prepared runtime, shared sources or
-required dependencies are missing, launch fails loudly with the missing item instead of
-booting a partial policy stack; missing prepared runtime output also names the
-preparation command.
+Plan mode is the vendored upstream Pi `examples/extensions/plan-mode` source under
+`assets/plan-mode/`; it needs no package installation, compiler or generated runtime.
+The pinned `pi-sandbox` source still needs its reviewed production dependencies, which
+`bin/pi-upgrade` installs from its locked baseline. If shared sources or required
+dependencies are missing, launch fails loudly with the missing item instead of booting a
+partial policy stack.
 
 `bin/` is not added to `PATH` for you; use `./bin/pi-agent` or add it yourself.
 
@@ -218,15 +217,16 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 | file | ownership | behaviour |
 |---|---|---|
 | `<home>/models.json` | launcher | Regenerated whole on every start: one provider `pi-agent`, one model, `apiKey: "$PIA_AUTH_TOKEN"`. The previous file is copied to `backups/models/` first. |
-| `<home>/settings.json` | shared | Read-modify-write of `defaultProvider`, `defaultModel`, `defaultProjectTrust` and the `pi-sandbox` extension settings. Sandbox mode defaults to `workspace-write` when absent or invalid; a valid explicit shipped mode survives. `extraWritableDirs` is exactly `[<home>/pi-plan-mode/drafts]` plus any granted OS trash root; on Linux/other Unix the default XDG `Trash/` and private `0700` `Trash/files` and `Trash/info` are created when absent, while macOS uses an existing `~/.Trash` and creates nothing. Other sandbox keys and every unrelated preference survive. |
+| `<home>/settings.json` | shared | Read-modify-write of `defaultProvider`, `defaultModel`, `defaultProjectTrust` and the `pi-sandbox` extension settings. Sandbox mode defaults to `workspace-write` when absent or invalid; a valid explicit shipped mode survives. `extraWritableDirs` is exactly the granted OS trash roots, or `[]` when none are granted; on Linux/other Unix the default XDG `Trash/` and private `0700` `Trash/files` and `Trash/info` are created when absent, while macOS uses an existing `~/.Trash` and creates nothing. Other sandbox keys and every unrelated preference survive. |
 | `<home>/mcp.json` | shared | Read-modify-write of rows owned by the selected home. Every home owns the optional `tavily` row; `pi-unity` also owns the `unityMCP` HTTP row and `pi-photocraft` also owns the stdio `photocraft` row. Other servers survive; `PIA_TAVILY=off` or a blank key removes only `tavily` and drops an empty `mcpServers`. A home with no enabled owned row and no existing file gets no MCP file. |
-| `<home>/extensions/` | launcher | Managed symlinks to the shared permission hook, plan mode and sandbox sources. Existing real files or directories at managed names are moved to `backups/extensions/<home>/<timestamp>-<link>`, reported on stderr and replaced. Broken or unknown symlinks fail before any write. |
+| `<home>/extensions/` | launcher | Managed symlinks to the shared permission hook, plan mode, sandbox, token-speed and subagent sources plus any home capability. Existing real files or directories at managed names are moved to `backups/extensions/<home>/<timestamp>-<link>`, reported on stderr and replaced. Broken or unknown symlinks fail before any write. |
+| `<home>/agents/` | launcher | Managed file symlinks to the four bundled subagent agent definitions (`planner.md`, `reviewer.md`, `scout.md`, `worker.md`) from `assets/subagent/agents/`. Same conflict rule as extensions, backed up under `backups/agents/<home>/`. |
+| `<home>/prompts/` | launcher | Managed file symlinks to the three bundled subagent workflow templates (`implement.md`, `implement-and-review.md`, `scout-and-plan.md`) from `assets/subagent/prompts/`. Same conflict rule, backed up under `backups/prompts/<home>/`. |
 | `<home>/sillytavern-presets/` | SillyTavern front | Only the `pi-sillytavern` home receives launcher-managed presets here: private `presets.json`, its `.bak`, immutable `originals/` and `launcher-import.json`. Other homes neither mount the extension nor get this store. |
 | `<home>/purge/` | `pi-jailbreak` extension | Never created by the launcher, a first boot, `status`, `show`, `preset status\|list\|show`, `audit`, `help` or empty read-only listings. An explicit `/purge on`, `edit`, `reset` or enabled-to-disabled `/purge off` creates private mode `0700` storage: `tuning.json` (the enabled master switch and layer switches), `prompt-inject.md`, and append-only `audit.jsonl` (`0600` files). Explicit `/purge preset use` writes private `mode.json` (`0600`) for the home default and current pi session. Rule mutations keep private `rules/<id>.md` text and `<id>.json` metadata (`0600`) under the same root; managed skill imports update private `skills.json` (`0600`) atomically. Other homes neither mount the capability nor get this state. |
 | `<home>/skills/` | `pi-jailbreak` extension on explicit import | Never created by the launcher or read-only commands. `/purge skills import` creates the private `0700` home skills root, validates the entire source before writing, and installs only canonical personal bundles `<id>/SKILL.md` with regular resource files (`0600`) plus the purge manifest under `<home>/purge/skills.json`. Existing unmanaged home skills may be displayed as home-only but are never adopted or deleted. Project `.pi/skills`, global `~/.agents/skills` and redteam bundles are outside this library. |
 | `<home>/redteam/` | explicit redteam mode or `RedteamStore`/orchestrator use | Never created by the launcher, first boot, ordinary or standard/unrestricted sessions, read-only `/purge` status, or merely importing the library. Explicit `/purge preset use redteam` (or an explicitly marked redteam child whose root opted in) activates the lazy mode runtime: private `skills/` (`0700`) with 23 regular `.md` files and attribution (`0600`), plus the SQLite store when tools are registered. Direct store use may create `engagements/<id>/` (`0700`) with `engagement.yaml`, `assets.db` (`0600`), `agents/`, `runs/`, `reports/`, `shots/`, `incoming/` and `attack-files/`; PoC knowledge is the home-shared `knowledge.db` (`0600`) under `pocs/` (`0700`). Symlinked roots or engagement paths are refused. Switching to another mode hides redteam tools and skill roots without deleting already synced bundled files. Shot, PoC and archived-engagement deletion moves data to OS trash first and keeps its index row on failure. Other homes get none of this state. |
 | `<home>/blender/` | `pi-blender` host | Created lazily on extension startup, private mode `0700`: `logs`, `state`, `jobs`, `sessions`, `queue`, `cache`, `vision`, `txn`, `snapshots` and `runtime`; plus the home config, exclusive lock, discovery record and one-time local migration marker. Other homes neither mount the capability nor get this state. |
-| `<home>/pi-plan-mode/drafts/` | launcher | Created with mode `0700` as the plan-mode drafts root and the only extra writable directory added to sandbox settings. |
 | `<home>/keybindings.json` | **pi + you** | Never written by the target launcher. The former picc mode layer and its thinking-key override are retired. |
 | `<home>/AGENTS.md` | launcher | Symlinked to `assets/global-AGENTS.md` on every launch. Anything else is replaced; differing content is backed up to `backups/agents/` first. |
 | `<home>/trust.json` | **pi + you** | Never written by the launcher. `/trust` decisions live here. |
@@ -235,13 +235,26 @@ commented out in `.env` — e.g. `PIA_PERMISSION=off ./bin/pi-agent` works while
 Two invariants hold by construction: no secret is ever written to a home file
 (`apiKey` stores the variable *name*, and the Tavily Authorization header stores
 `${TAVILY_API_KEY}`), and a home file whose content did not change keeps its
-mtime.
+mtime. The launcher no longer creates `<home>/pi-plan-mode/` or grants it as a
+writable root. Legacy trees left by the retired plan-mode package are not deleted
+or tightened; they are simply unused and outside the sandbox's extra grants.
 
 The managed extension links are, in order:
 
 1. `00-pi-permission.ts` → `assets/pi-permission.ts`
-2. `10-pi-plan-mode.ts` → `third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts`
+2. `10-pi-plan-mode.ts` → `assets/plan-mode/index.ts`
 3. `20-pi-sandbox.ts` → `third-party/yandy-pi-packages/pi-sandbox/index.ts`
+4. `25-pi-tps.ts` → `assets/pi-tps.ts`
+5. `40-pi-subagent.ts` → `assets/subagent/index.ts`
+
+Every home also receives the managed files `agents/{planner,reviewer,scout,worker}.md` →
+`assets/subagent/agents/…` and `prompts/{implement,implement-and-review,scout-and-plan}.md` →
+`assets/subagent/prompts/…`. The `40-pi-subagent.ts` link and those files are created on
+first launch of any home (the home directory itself is not committed); each mounted
+`subagent` child runs `pi --mode json -p --no-session` as a separate process in the same
+home, inheriting the launcher route, permission rules and sandbox. The bundled agent
+definitions intentionally pin no model so a child uses the parent's current model
+(`<provider>/<model>`).
 
 The `pi-sillytavern` home also receives `30-pi-sillytavern.ts` → `assets/pi-sillytavern.ts`.
 That capability is selected by the fixed home name, never by another home's files.
@@ -325,21 +338,22 @@ The target launcher mounts three shared entries in a fixed permission-first orde
 the rule hook above, then plan mode, then the sandbox. The order is explicit in pi's
 argv after `--no-extensions`; pi does not discover these entries from the home.
 
-- **Plan mode** comes from the pinned `pi-plan-mode` source in
-  `third-party/narumiruna-pi-extensions`. It registers `/plan` and keeps drafts under
-  `<home>/pi-plan-mode/drafts`. Its workspace dependency `@narumitw/pi-tui-kit` is
-  compiled from the pinned checkout into that package's gitignored `dist/` by
-  `node assets/prepare-extension-runtime.mjs`. The preparation is explicit, offline and
-  never runs at startup; `--check` verifies regular output files and freshness against
-  the pinned sources without compiling.
+- **Plan mode** is the vendored, unmodified official Pi `examples/extensions/plan-mode`
+  entry at `assets/plan-mode/index.ts`, from `@earendil-works/pi-coding-agent@1.12.0`
+  (MIT). It registers `/plan`, the `--plan` startup flag and the plan-progress commands.
+  The planning conversation stays in session entries; it writes no plan-draft files and
+  needs no compiler, generated runtime, npm dependency or native addon. While active it
+  disables the built-in `edit` and `write` tools and rejects `bash` commands that do not
+  pass its read-only allowlist. It preserves other active tools and is a workflow guard,
+  not a security boundary; see `docs/security/plan-mode-extension.md`.
 - **Sandbox** comes from the pinned `pi-sandbox` source in
   `third-party/yandy-pi-packages`. It registers `/permission` and reads its settings
   from `extensionSettings["pi-sandbox"]` in `<home>/settings.json`. A fresh default
   home uses `workspace-write`; `read-only`, `workspace-write` and `danger-full-access`
-  are the shipped modes. `extraWritableDirs` is owned to contain the plan drafts
-  directory plus granted OS trash roots; no other writable root is added. The
-  launcher validates the shared runtime link, native addon and the host
-  platform/architecture variant before writing anything.
+  are the shipped modes. `extraWritableDirs` is owned to contain only granted OS trash
+  roots; no plan-drafts root or other writable root is added. The launcher validates the
+  shared runtime link, native addon and the host platform/architecture variant before
+  writing anything.
 
 The OS trash grant follows the boundary of `dsh-agent`'s
 `dsh-sandbox-policy-trash`: only existing physical directories owned by the current
@@ -359,10 +373,10 @@ targets such as external volumes or `$topdir/.Trash-$uid` need explicit
 roots and `danger-full-access` does not need them; the permission table still denies
 `rm`.
 
-Missing shared sources, the rule engine or table, plan-mode workspace dependencies,
-prepared runtime files, sandbox runtime dependencies or the native sandbox variant
-refuse launch with a nonzero status, name the missing item on stderr, and leave the
-home and backups untouched. There is no degraded boot.
+Missing shared sources, the official plan-mode extension files, the rule engine or table,
+sandbox runtime dependencies or the native sandbox variant refuse launch with a nonzero
+status, name the missing item on stderr, and leave the home and backups untouched. There
+is no degraded boot.
 
 ## Native Unity and Photocraft MCP homes
 
@@ -389,8 +403,9 @@ with only `--agent-dir`. Neither front downloads, builds or updates anything.
 
 The old custom `assets/unity.ts` and `assets/photocraft.ts` tool slices and their
 implementation wrappers are retired. Native MCP tools are outside the pi-sandbox
-`bash`/`write`/`edit` fence and are not loaded by default in plan mode; select them
-explicitly with `/plan tools`.
+`bash`/`write`/`edit` fence. The official plan-mode example preserves other active tools
+and has no `/plan tools` selector, so it does not by itself restrict native MCP or
+extension-provided tools.
 
 ## SillyTavern presets on pi
 
@@ -1632,7 +1647,7 @@ rejects a denied tool call without executing it, a real RPC ask still presents
 `Deny`/`Allow once` and choosing Deny leaves the call unexecuted, pi-sandbox rejects an
 out-of-workspace `write` with `workspace-write` while the unrestricted persona is live,
 persona-only mode with injection/boost/retry off still confines out-of-workspace shell
-redirection through the OS sandbox, and pi-plan-mode blocks a selected mutating `bash`
+redirection through the OS sandbox, and the official Pi plan-mode example blocks a selected mutating `bash`
 command under that persona-only configuration. It uses only synthetic
 homes, harmless probe targets and local credentials, skips when `pi --version` is
 unavailable, and was run on macOS only; Linux, WSL2 and native Windows remain

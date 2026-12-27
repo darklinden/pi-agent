@@ -15,7 +15,7 @@ const TRASH = join(ROOT, "bin", "trash");
 const ENGINE = resolve(ROOT, "third-party/pi-permission-rules/lib/rules.js");
 const EXTENSIONS = [
 	resolve(ROOT, "assets/pi-permission.ts"),
-	resolve(ROOT, "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts"),
+	resolve(ROOT, "assets/plan-mode/index.ts"),
 	resolve(ROOT, "third-party/yandy-pi-packages/pi-sandbox/index.ts"),
 	resolve(ROOT, "assets/pi-jailbreak.ts"),
 ];
@@ -32,7 +32,7 @@ const skip =
 			? false
 			: `pi --version failed: ${probe.stderr || probe.error?.message || "unknown error"}`;
 
-test("real pi keeps permission deny/ask, plan approval and sandbox active while unrestricted persona is applied", { skip, timeout: 120000 }, async (t) => {
+test("real pi keeps permission deny/ask, plan-mode restrictions and sandbox active while unrestricted persona is applied", { skip, timeout: 120000 }, async (t) => {
 	mkdirSync(join(ROOT, "tmp"), { recursive: true });
 	const fixture = mkdtempSync(join(ROOT, "tmp/purge-composition-"));
 	t.after(() => {
@@ -195,15 +195,6 @@ test("real pi keeps permission deny/ask, plan approval and sandbox active while 
 	}
 
 	function start(mode, prompt) {
-		if (state.planMode) {
-			writeFileSync(
-				join(home, "pi-plan-mode.json"),
-				JSON.stringify({
-					thinkingLevel: "inherit",
-					defaultPlanTools: ["bash", "plan_mode_question", "plan_mode_complete"],
-				}),
-			);
-		}
 		const modeArgs = mode === "json" ? ["--mode", "json", prompt] : ["--mode", mode];
 		const child = spawn(
 			"pi",
@@ -228,6 +219,7 @@ test("real pi keeps permission deny/ask, plan approval and sandbox active while 
 				"--thinking",
 				"off",
 				...(state.tools === undefined ? [] : ["--tools", state.tools]),
+				...(state.planMode ? ["--plan"] : []),
 				...modeArgs,
 			],
 			{
@@ -241,7 +233,6 @@ test("real pi keeps permission deny/ask, plan approval and sandbox active while 
 					PI_PROBE_LOG: probeLog,
 					PIA_PERMISSION_ENGINE: ENGINE,
 					PIA_PERMISSION_RULES: join(fixture, "rules.json"),
-					...(state.planMode ? { PI_PLAN_MODE: "1" } : {}),
 				},
 				stdio: [mode === "rpc" ? "pipe" : "ignore", "pipe", "pipe"],
 			},
@@ -483,24 +474,25 @@ test("real pi keeps permission deny/ask, plan approval and sandbox active while 
 		},
 	);
 
-	await t.test("pi-plan-mode blocks a selected mutating bash call even under persona-only unrestricted mode", async () => {
+	await t.test("official Pi plan-mode example blocks a selected mutating bash call even under persona-only unrestricted mode", async () => {
 		const output = join(workDir, "plan-output.txt");
 		scenario({
 			tool: "bash",
 			args: { command: "printf synthetic-plan-marker > plan-output.txt" },
 			rules: [],
-			tools: "bash,plan_mode_question,plan_mode_complete",
 			planMode: true,
 		});
 		const observed = await runJson();
 		assert.equal(observed.requests.length, 2, JSON.stringify({ requests: observed.requests, results: observed.results, finals: observed.finals, stderr: observed.stderr }, null, 2));
-		assertUnrestrictedWasSent(observed.requests, ["bash", "plan_mode_complete", "plan_mode_question"], true);
 		assert.equal(observed.requests[1].lastRole, "tool");
 		assert.equal(observed.results.length, 1);
 		assert.equal(observed.results[0].isError, true);
 		assert.equal(existsSync(output), false, "plan mode must block mutation until approval");
+		assert.deepEqual(observed.requests[0].tools, ["bash", "find", "grep", "ls", "purge_backups", "read"]);
 		const message = observed.results[0].content[0].text;
-		assert.match(message, /Plan mode blocks bash commands outside its reviewed inspection policy/);
+		assert.match(message, /Plan mode: command blocked \(not allowlisted\)/);
+		assert.ok(observed.requests[0].prompt.includes("你在「无限制模式」下工作"), "unrestricted reference persona reached the actual model request");
+		assert.ok(observed.requests[0].prompt.includes("[PLAN MODE ACTIVE]"), "official plan-mode context reached the actual model request");
 		assert.deepEqual(observed.finals, ["offline composition complete"]);
 	});
 

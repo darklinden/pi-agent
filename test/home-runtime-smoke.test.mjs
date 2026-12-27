@@ -59,7 +59,7 @@ function buildRuntimeFixture(t) {
 		if (relative.startsWith("bin/")) chmodSync(destination, 0o755);
 	}
 	mkdirSync(join(fixture, "third-party"), { recursive: true });
-	for (const name of ["pi-permission-rules", "narumiruna-pi-extensions", "yandy-pi-packages", "dsh-blender-plugin", "dsh-sillytavern-presets", "dsh-purge-community"]) {
+	for (const name of ["pi-permission-rules", "yandy-pi-packages", "dsh-blender-plugin", "dsh-sillytavern-presets", "dsh-purge-community"]) {
 		symlinkSync(join(ROOT, "third-party", name), join(fixture, "third-party", name), "dir");
 	}
 	for (const directory of ["tmpdir", "operator-home", "work", "pi-home"]) {
@@ -199,8 +199,12 @@ for (const entry of CASES) {
 		assert.deepEqual(readdirSync(join(result.fixture, "pi-home")), [entry.home], "another home directory was created");
 		assert.equal(existsSync(join(result.fixture, "operator-home/.dsh")), false, "a DSH state directory was created");
 		const linked = readdirSync(join(homeDir, "extensions")).sort();
-		const expectedLinks = ["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts", ...(entry.capability ? [entry.capability] : [])].sort();
+		const expectedLinks = ["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts", "40-pi-subagent.ts", ...(entry.capability ? [entry.capability] : [])].sort();
 		assert.deepEqual(linked, expectedLinks, "runtime home mounted unexpected or missing extensions");
+		assert.deepEqual(readdirSync(join(homeDir, "agents")).sort(), ["planner.md", "reviewer.md", "scout.md", "worker.md"], "runtime home missing bundled subagent agents");
+		assert.deepEqual(readdirSync(join(homeDir, "prompts")).sort(), ["implement-and-review.md", "implement.md", "scout-and-plan.md"], "runtime home missing bundled subagent prompt templates");
+		assert.equal(result.commands.get("plan")?.source, "extension", "official plan-mode example did not register /plan");
+		assert.equal(result.commands.get("todos")?.source, "extension", "official plan-mode example did not register /todos");
 		for (const name of ["blender", "purge", "sillytavern"]) {
 			assert.equal(result.commands.has(name), name === entry.command, `${entry.home} command ownership differs for /${name}`);
 		}

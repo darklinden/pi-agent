@@ -47,8 +47,6 @@ function buildFixture(label, options = {}) {
 		"assets/prepare-home.mjs",
 		"assets/trash-roots.mjs",
 		"assets/home-extensions.mjs",
-		"assets/prepare-extension-runtime.mjs",
-		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
 		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
@@ -69,6 +67,10 @@ function buildFixture(label, options = {}) {
 			if (existsSync(target)) chmodSync(target, 0o000);
 		}
 	}
+	if (!(options.omit ?? []).includes("assets/subagent")) {
+		cpSync(join(projectRoot, "assets/subagent"), join(root, "assets/subagent"), { recursive: true });
+	}
+	cpSync(join(projectRoot, "assets/plan-mode"), join(root, "assets/plan-mode"), { recursive: true });
 	if (options.missingAsset) {
 		const target = join(root, options.missingAsset);
 		const trash = spawnSync(join(projectRoot, "bin/trash"), [target], { encoding: "utf8" });
@@ -77,7 +79,6 @@ function buildFixture(label, options = {}) {
 	mkdirSync(join(root, "third-party"), { recursive: true });
 	for (const [name, relative] of Object.entries({
 		"pi-permission-rules": "third-party/pi-permission-rules",
-		"narumiruna-pi-extensions": "third-party/narumiruna-pi-extensions",
 		"yandy-pi-packages": "third-party/yandy-pi-packages",
 	})) {
 		const target = join(root, "third-party", name);
@@ -161,6 +162,7 @@ test("pi-blender dry-run plans only its own capability without writing any home 
 		join(home, "extensions/20-pi-sandbox.ts"),
 		join(home, "extensions/25-pi-tps.ts"),
 		join(home, "extensions/30-pi-blender.ts"),
+		join(home, "extensions/40-pi-subagent.ts"),
 	]);
 	assert.equal(tokens[tokens.indexOf("--agent-dir") + 1], home);
 	assert.equal(existsSync(join(root, "pi-home")), false);
@@ -197,6 +199,7 @@ test("the real front mounts the Blender capability into pi-blender and hands off
 		join(home, "extensions/20-pi-sandbox.ts"),
 		join(home, "extensions/25-pi-tps.ts"),
 		join(home, "extensions/30-pi-blender.ts"),
+		join(home, "extensions/40-pi-subagent.ts"),
 	]);
 	assert.equal(realpathSync(join(home, "extensions/30-pi-blender.ts")), realpathSync(join(root, "assets/pi-blender.ts")));
 	assert.equal(realpathSync(join(home, "skills/blender-modeling")), realpathSync(join(root, "assets/blender/skills/blender-modeling")));

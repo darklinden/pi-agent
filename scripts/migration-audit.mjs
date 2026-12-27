@@ -34,8 +34,10 @@ const ISSUE = ".scratch/pi-dsh-full-migration/issues";
 
 const SHARED_PLUMBING = [
 	{ role: "permission", linkName: "00-pi-permission.ts", relativeSource: "assets/pi-permission.ts" },
-	{ role: "plan-mode", linkName: "10-pi-plan-mode.ts", relativeSource: "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts" },
+	{ role: "plan-mode", linkName: "10-pi-plan-mode.ts", relativeSource: "assets/plan-mode/index.ts" },
 	{ role: "sandbox", linkName: "20-pi-sandbox.ts", relativeSource: "third-party/yandy-pi-packages/pi-sandbox/index.ts" },
+	{ role: "capability", linkName: "25-pi-tps.ts", relativeSource: "assets/pi-tps.ts" },
+	{ role: "capability", linkName: "40-pi-subagent.ts", relativeSource: "assets/subagent/index.ts" },
 ];
 
 const HOMES = [
@@ -251,8 +253,14 @@ function unverified(id, area, detail, extra = {}) {
 	return { id, area, status: "unverified", detail, ...extra };
 }
 
+const ROLE_ORDER = { permission: 0, "plan-mode": 1, sandbox: 2, capability: 3 };
+
 function expectedEntries(home) {
-	return [...SHARED_PLUMBING, ...(home.capability ? [home.capability] : [])];
+	return [...SHARED_PLUMBING, ...(home.capability ? [home.capability] : [])].sort((left, right) => {
+		const role = ROLE_ORDER[left.role] - ROLE_ORDER[right.role];
+		if (role !== 0) return role;
+		return left.linkName < right.linkName ? -1 : left.linkName > right.linkName ? 1 : 0;
+	});
 }
 
 function expectedArgv(home, fixture = "/audit-fixture") {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
 	copyFileSync,
+	cpSync,
 	mkdirSync,
 	mkdtempSync,
 	symlinkSync,
@@ -41,8 +42,6 @@ function buildSmokeFixture() {
 		"assets/prepare-home.mjs",
 		"assets/trash-roots.mjs",
 		"assets/home-extensions.mjs",
-		"assets/prepare-extension-runtime.mjs",
-		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
 		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
@@ -57,7 +56,9 @@ function buildSmokeFixture() {
 		mkdirSync(dirname(destination), { recursive: true });
 		copyFileSync(join(ROOT, relative), destination);
 	}
-	for (const relative of ["pi-permission-rules", "narumiruna-pi-extensions", "yandy-pi-packages"]) {
+	cpSync(join(ROOT, "assets/subagent"), join(fixture, "assets/subagent"), { recursive: true });
+	cpSync(join(ROOT, "assets/plan-mode"), join(fixture, "assets/plan-mode"), { recursive: true });
+	for (const relative of ["pi-permission-rules", "yandy-pi-packages"]) {
 		const destination = join(fixture, "third-party", relative);
 		mkdirSync(dirname(destination), { recursive: true });
 		symlinkSync(join(ROOT, "third-party", relative), destination, "dir");

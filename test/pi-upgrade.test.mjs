@@ -95,7 +95,7 @@ const PINNED_STUB = [
 	"const args = process.argv.slice(2);",
 	'if (process.env.PI_UPGRADE_TEST_PINNED_LOG) appendFileSync(process.env.PI_UPGRADE_TEST_PINNED_LOG, `pinned ${args.join(" ")}\\n`);',
 	'const action = args.includes("install") ? "install" : "check";',
-	'if (action === "check") { process.stdout.write("ready   pi-plan-mode\\nready   pi-sandbox\\n"); process.exit(0); }',
+	'if (action === "check") { process.stdout.write("ready   pi-sandbox\\n"); process.exit(0); }',
 	'process.exit(Number(process.env.PI_UPGRADE_TEST_DEPS_EXIT ?? "0"));',
 	"",
 ].join("\n");
@@ -108,8 +108,6 @@ function copyCore(root) {
 		"bin/pi-upgrade",
 		"assets/reviewed-baseline.mjs",
 		"assets/home-extensions.mjs",
-		"assets/prepare-extension-runtime.mjs",
-		"assets/extension-runtime-baseline.json",
 		"assets/external-tools-baseline.json",
 	]) {
 		const destination = join(root, relative);
@@ -571,7 +569,22 @@ function seedHomeSources(root) {
 	for (const [relative, content] of [
 		["assets/pi-permission.ts", "export {};\n"],
 		["assets/pi-tps.ts", "export {};\n"],
-		["third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts", "export {};\n"],
+		["assets/subagent/index.ts", "export {};\n"],
+		["assets/subagent/agents.ts", "export {};\n"],
+		["assets/subagent/LICENSE", "MIT\n"],
+		["assets/subagent/NOTICE.md", "# notice\n"],
+		...["planner", "reviewer", "scout", "worker"].map((name) => [
+			`assets/subagent/agents/${name}.md`,
+			`---\nname: ${name}\ndescription: fixture\n---\n`,
+		]),
+		...["implement", "implement-and-review", "scout-and-plan"].map((name) => [
+			`assets/subagent/prompts/${name}.md`,
+			`---\ndescription: fixture\n---\n`,
+		]),
+		["assets/plan-mode/index.ts", "export default function () {}\n"],
+		["assets/plan-mode/utils.ts", "export {};\n"],
+		["assets/plan-mode/LICENSE", "MIT\n"],
+		["assets/plan-mode/NOTICE.md", "# notice\n"],
 		["third-party/yandy-pi-packages/pi-sandbox/index.ts", "export {};\n"],
 	]) {
 		writeText(join(root, relative), content);

@@ -132,12 +132,8 @@ MODEL_REF="pi-agent/$PIA_MODEL"
 
 HOME_EXTENSIONS="$ROOT/assets/home-extensions.mjs"
 PREPARE_HOME="$ROOT/assets/prepare-home.mjs"
-RUNTIME_GUARD="$ROOT/assets/prepare-extension-runtime.mjs"
-RUNTIME_BASELINE="$ROOT/assets/extension-runtime-baseline.json"
 [ -f "$HOME_EXTENSIONS" ] || die "missing shared extension manager at $HOME_EXTENSIONS"
 [ -f "$PREPARE_HOME" ] || die "missing shared home preparation script at $PREPARE_HOME"
-[ -f "$RUNTIME_GUARD" ] || die "missing shared runtime integrity guard at $RUNTIME_GUARD"
-[ -f "$RUNTIME_BASELINE" ] || die "missing reviewed runtime integrity baseline at $RUNTIME_BASELINE"
 
 EXT_MANAGER_ARGS=(--root "$ROOT" --agent-dir "$AGENT_DIR" --home "$HOME_NAME" --backups "$ROOT/backups")
 if [ -n "${PIA_DRY_RUN:-}" ]; then

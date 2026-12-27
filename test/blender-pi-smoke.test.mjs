@@ -14,14 +14,16 @@ const cleanPath = [...new Set([dirname(process.execPath), piPath ? dirname(piPat
 function buildFixture() {
 	mkdirSync(join(ROOT, "tmp"), { recursive: true });
 	const fixture = mkdtempSync(join(ROOT, "tmp/blender-pi-smoke-"));
-	for (const relative of ["bin/pi-agent", "bin/trash", "bin/pi-blender", "assets/prepare-home.mjs", "assets/trash-roots.mjs", "assets/home-extensions.mjs", "assets/prepare-extension-runtime.mjs", "assets/extension-runtime-baseline.json", "assets/pi-permission.ts", "assets/pi-tps.ts", "assets/permission-rules.json", "assets/global-AGENTS.md", "assets/pi-blender.ts"]) {
+	for (const relative of ["bin/pi-agent", "bin/trash", "bin/pi-blender", "assets/prepare-home.mjs", "assets/trash-roots.mjs", "assets/home-extensions.mjs", "assets/pi-permission.ts", "assets/pi-tps.ts", "assets/permission-rules.json", "assets/global-AGENTS.md", "assets/pi-blender.ts"]) {
 		const destination = join(fixture, relative);
 		mkdirSync(dirname(destination), { recursive: true });
 		copyFileSync(join(ROOT, relative), destination);
 		if (relative.startsWith("bin/")) chmodSync(destination, 0o755);
 	}
 	cpSync(join(ROOT, "assets/blender"), join(fixture, "assets/blender"), { recursive: true });
-	for (const relative of ["pi-permission-rules", "narumiruna-pi-extensions", "yandy-pi-packages"]) {
+	cpSync(join(ROOT, "assets/subagent"), join(fixture, "assets/subagent"), { recursive: true });
+	cpSync(join(ROOT, "assets/plan-mode"), join(fixture, "assets/plan-mode"), { recursive: true });
+	for (const relative of ["pi-permission-rules", "yandy-pi-packages"]) {
 		const destination = join(fixture, "third-party", relative);
 		mkdirSync(dirname(destination), { recursive: true });
 		symlinkSync(join(ROOT, "third-party", relative), destination, "dir");

@@ -231,14 +231,10 @@ function ensurePrivateDirectory(path) {
 	realDirectory(path, 0o700);
 }
 
-const planDir = join(agentDir, "pi-plan-mode");
-const draftsDir = join(planDir, "drafts");
 try {
 	ensurePrivateDirectory(agentDir);
-	ensurePrivateDirectory(planDir);
-	ensurePrivateDirectory(draftsDir);
 } catch (error) {
-	console.error(`prepare-home: cannot create the home and plan drafts directory under ${agentDir}: ${error.message}`);
+	console.error(`prepare-home: cannot create the private home directory ${agentDir}: ${error.message}`);
 	process.exit(1);
 }
 
@@ -273,7 +269,7 @@ for (const warning of trash.warnings) {
 	console.error(`prepare-home: WARNING - ${warning}`);
 }
 const trashState = trashOff ? "off" : trash.roots.length > 0 ? "granted" : "unavailable";
-const extraWritableDirs = [...new Set([draftsDir, ...trash.roots])];
+const extraWritableDirs = [...new Set(trash.roots)];
 
 const inputKinds = (env.PIA_INPUT || "text,image")
 	.split(",")

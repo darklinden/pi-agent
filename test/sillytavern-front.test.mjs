@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import {
 	chmodSync,
 	copyFileSync,
+	cpSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -50,8 +51,6 @@ function buildFixture(label, options = {}) {
 		"assets/prepare-home.mjs",
 		"assets/trash-roots.mjs",
 		"assets/home-extensions.mjs",
-		"assets/prepare-extension-runtime.mjs",
-		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
 		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
@@ -72,11 +71,14 @@ function buildFixture(label, options = {}) {
 	if (!options.omitDefaultPreset && !(options.omit ?? []).includes("assets/sillytavern/preset.json")) {
 		writeFileSync(join(root, "assets/sillytavern/preset.json"), `${JSON.stringify(syntheticDocument("Benign front preset"), null, 2)}\n`);
 	}
+	if (!(options.omit ?? []).includes("assets/subagent")) {
+		cpSync(join(projectRoot, "assets/subagent"), join(root, "assets/subagent"), { recursive: true });
+	}
+	cpSync(join(projectRoot, "assets/plan-mode"), join(root, "assets/plan-mode"), { recursive: true });
 	mkdirSync(join(root, "third-party"), { recursive: true });
 	if (options.withThirdParty !== false) {
 		for (const [name, relative] of Object.entries({
 			"pi-permission-rules": "third-party/pi-permission-rules",
-			"narumiruna-pi-extensions": "third-party/narumiruna-pi-extensions",
 			"yandy-pi-packages": "third-party/yandy-pi-packages",
 		})) {
 			const target = join(root, "third-party", name);
@@ -204,6 +206,7 @@ test("pi-sillytavern dry-run plans only its own capability and bootstrap without
 		join(home, "extensions/20-pi-sandbox.ts"),
 		join(home, "extensions/25-pi-tps.ts"),
 		join(home, "extensions/30-pi-sillytavern.ts"),
+		join(home, "extensions/40-pi-subagent.ts"),
 	]);
 	assert.ok(tokens[tokens.indexOf("--agent-dir") + 1] === home);
 	assert.equal(existsSync(join(root, "pi-home")), false);
@@ -238,8 +241,9 @@ test("the real front mounts the extension, imports the default preset and hands 
 		join(home, "extensions/20-pi-sandbox.ts"),
 		join(home, "extensions/25-pi-tps.ts"),
 		join(home, "extensions/30-pi-sillytavern.ts"),
+		join(home, "extensions/40-pi-subagent.ts"),
 	]);
-	for (const name of ["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts", "30-pi-sillytavern.ts"]) {
+	for (const name of ["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts", "30-pi-sillytavern.ts", "40-pi-subagent.ts"]) {
 		assert.equal(lstatSync(join(home, "extensions", name)).isSymbolicLink(), true);
 	}
 	assert.equal(readlinkSync(join(home, "extensions/30-pi-sillytavern.ts")), join(root, "assets/pi-sillytavern.ts"));
@@ -364,8 +368,6 @@ test("missing defining files or shared plumbing fail loud before writing any hom
 		"assets/sillytavern-presets.mjs",
 		"assets/sillytavern-bootstrap.mjs",
 		"assets/home-extensions.mjs",
-		"assets/prepare-extension-runtime.mjs",
-		"assets/extension-runtime-baseline.json",
 		"assets/prepare-home.mjs",
 		"bin/pi-agent",
 		"bin/trash",
@@ -420,6 +422,7 @@ test("other homes never mount the SillyTavern extension or receive its preset st
 		join(otherHome, "extensions/10-pi-plan-mode.ts"),
 		join(otherHome, "extensions/20-pi-sandbox.ts"),
 		join(otherHome, "extensions/25-pi-tps.ts"),
+		join(otherHome, "extensions/40-pi-subagent.ts"),
 	]);
 	assert.equal(existsSync(join(otherHome, "extensions/30-pi-sillytavern.ts")), false);
 	assert.equal(existsSync(join(otherHome, "sillytavern-presets")), false);

@@ -1,5 +1,16 @@
 # Third-party plugin security review
 
+> Retirement addendum (2026-12-26): the maintainer directed Plan mode to switch
+> to the vendored official Pi example under `assets/plan-mode/`, reviewed in
+> `docs/security/plan-mode-extension.md`. The `@narumitw/pi-plan-mode` and
+> `@narumitw/pi-tui-kit` packages described below are retired from the
+> launcher: their runtime preparation is removed and `pi-plan-mode` is no
+> longer an install target in `assets/third-party-baseline.json`. The
+> `third-party/narumiruna-pi-extensions` checkout remains only as a pinned
+> reference source and is never mounted or executed. The dated review below is
+> retained as history for that pin; it does not accept the retired package for
+> runtime use.
+
 ## Review identity and status
 
 - Review date: 2026-12-24 (America/Los_Angeles).

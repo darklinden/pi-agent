@@ -127,7 +127,7 @@ test("the current repository delivers an honest audit but full migration accepta
 	for (const home of ["pi-agent", "pi-blender", "pi-jailbreak", "pi-photocraft", "pi-sillytavern", "pi-unity"]) {
 		const dryRun = checks.get(`isolation.dry-run.${home}`);
 		assert.equal(dryRun?.status, "pass", `${home}: ${dryRun?.detail}`);
-		assert.equal(dryRun.argv.filter((token) => token === "--extension").length, home === "pi-agent" || home === "pi-photocraft" || home === "pi-unity" ? 3 : 4);
+		assert.equal(dryRun.argv.filter((token) => token === "--extension").length, home === "pi-agent" || home === "pi-photocraft" || home === "pi-unity" ? 5 : 6);
 	}
 	assert.equal(checks.get("isolation.runtime-references").forbidden.length, 0);
 	assert.deepEqual(checks.get("isolation.runtime-references").reviewedCompatibility.map((entry) => `${entry.file}:${entry.line}`), ["assets/blender/gateway.mjs:446", "bin/ai-write:79", "bin/ai-write:268"]);

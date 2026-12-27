@@ -1,8 +1,9 @@
 # 0015. Third-party pi extensions are pinned submodules with locked dependencies
 
-- Status: accepted
+- Status: accepted for `yandy/pi-packages`; the `narumiruna/pi-extensions` runtime pin is superseded by [ADR-0026](0026-plan-mode-uses-vendored-official-pi-example.md)
 - Date: 2026-12-24
 - Relates to: [0011](0011-pi-upgrade-is-the-explicit-update-entry.md), [0012](0012-dsh-only-plugin-sources-are-tracked-for-adaptation.md), [0014](0014-plan-and-workspace-write-from-third-party-extensions.md), [GLOSSARY.md](../../GLOSSARY.md)
+- Amended by: [0026](0026-plan-mode-uses-vendored-official-pi-example.md)
 
 ## Context
 

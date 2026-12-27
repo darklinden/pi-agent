@@ -14,10 +14,20 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inspectRuntime, readBaseline, verifyDigest } from "./prepare-extension-runtime.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const projectRoot = dirname(dirname(scriptPath));
+
+const SUBAGENT_AGENTS = ["planner", "reviewer", "scout", "worker"];
+const SUBAGENT_PROMPTS = ["implement", "implement-and-review", "scout-and-plan"];
+const SUBAGENT_RUNTIME_FILES = [
+	"assets/subagent/agents.ts",
+	"assets/subagent/LICENSE",
+	"assets/subagent/NOTICE.md",
+	...SUBAGENT_AGENTS.map((name) => `assets/subagent/agents/${name}.md`),
+	...SUBAGENT_PROMPTS.map((name) => `assets/subagent/prompts/${name}.md`),
+];
+const RETIRED_MANAGED_SOURCE_PATHS = ["third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts"];
 
 const SHARED_EXTENSIONS = [
 	{
@@ -30,7 +40,8 @@ const SHARED_EXTENSIONS = [
 		id: "plan-mode",
 		role: "plan-mode",
 		linkName: "10-pi-plan-mode.ts",
-		source: "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts",
+		source: "assets/plan-mode/index.ts",
+		runtimeDependencies: ["assets/plan-mode/utils.ts", "assets/plan-mode/LICENSE", "assets/plan-mode/NOTICE.md"],
 	},
 	{
 		id: "sandbox",
@@ -43,6 +54,13 @@ const SHARED_EXTENSIONS = [
 		role: "capability",
 		linkName: "25-pi-tps.ts",
 		source: "assets/pi-tps.ts",
+	},
+	{
+		id: "subagent",
+		role: "capability",
+		linkName: "40-pi-subagent.ts",
+		source: "assets/subagent/index.ts",
+		runtimeDependencies: () => SUBAGENT_RUNTIME_FILES,
 	},
 ];
 
@@ -213,8 +231,6 @@ const ROLE_ORDER = {
 	capability: 3,
 };
 
-const PLAN_RUNTIME_DEPS = ["diff", "highlight.js", "grok-mermaid"];
-
 let temporaryCounter = 0;
 
 export class HomeExtensionError extends Error {
@@ -285,13 +301,21 @@ export function extensionEntries(options = {}) {
 	const capabilities = options.capabilities ?? [];
 	const entries = [];
 	for (const spec of SHARED_EXTENSIONS) {
-		entries.push({
+		const runtimeDependencies = typeof spec.runtimeDependencies === "function" ? spec.runtimeDependencies() : spec.runtimeDependencies;
+		const entry = {
 			id: spec.id,
 			role: spec.role,
 			linkName: validLinkName(spec.linkName, `${spec.id} link name`),
 			relativeSource: spec.source,
 			sourcePath: repositoryRelative(root, spec.source, `${spec.id} source`),
-		});
+		};
+		if (Array.isArray(runtimeDependencies)) {
+			entry.runtimeDependencies = runtimeDependencies.map((dependency) => ({
+				relative: dependency,
+				path: repositoryRelative(root, dependency, `${spec.id} runtime dependency`),
+			}));
+		}
+		entries.push(entry);
 	}
 	for (const spec of HOME_CAPABILITIES.get(options.homeName) ?? []) {
 		const runtimeDependencies = typeof spec.runtimeDependencies === "function" ? spec.runtimeDependencies() : spec.runtimeDependencies;
@@ -344,6 +368,26 @@ export function skillEntries(options = {}) {
 		});
 	}
 	return entries;
+}
+
+export function agentEntries(options = {}) {
+	const root = resolve(options.root ?? projectRoot);
+	return SUBAGENT_AGENTS.map((name) => ({
+		id: `agent:${name}`,
+		name: `${name}.md`,
+		relativeSource: `assets/subagent/agents/${name}.md`,
+		sourcePath: repositoryRelative(root, `assets/subagent/agents/${name}.md`, `bundled agent ${name}`),
+	})).sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+}
+
+export function promptEntries(options = {}) {
+	const root = resolve(options.root ?? projectRoot);
+	return SUBAGENT_PROMPTS.map((name) => ({
+		id: `prompt:${name}`,
+		name: `${name}.md`,
+		relativeSource: `assets/subagent/prompts/${name}.md`,
+		sourcePath: repositoryRelative(root, `assets/subagent/prompts/${name}.md`, `bundled prompt ${name}`),
+	})).sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 }
 
 function compareEntries(left, right) {
@@ -507,56 +551,8 @@ export function validateSharedPlumbing(options = {}) {
 			}
 		}
 		if (entry.role === "plan-mode") {
-			const planDir = join(root, "third-party/narumiruna-pi-extensions/packages/pi-plan-mode");
-			const kitDir = join(root, "third-party/narumiruna-pi-extensions/packages/pi-tui-kit");
-			const kitLink = join(planDir, "node_modules/@narumitw/pi-tui-kit");
-			if (requireDirectory(kitLink, "plan mode workspace dependency @narumitw/pi-tui-kit", errors)) {
-				verifySameDirectory(kitLink, kitDir, "plan mode workspace dependency @narumitw/pi-tui-kit", errors);
-			}
-			for (const dependency of PLAN_RUNTIME_DEPS) {
-				const path = join(kitDir, "node_modules", dependency);
-				if (requireDirectory(path, `plan mode runtime dependency ${dependency}`, errors)) {
-					requireManifestRuntimeTargets(
-						path,
-						join(path, "package.json"),
-						`plan mode runtime dependency ${dependency}`,
-						errors,
-						true,
-					);
-				}
-			}
-			const manifestPath = join(kitDir, "package.json");
-			if (requireRegularFile(manifestPath, "plan mode UI kit manifest", errors)) {
-				let manifest;
-				try {
-					manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-				} catch (error) {
-					errors.push(`unreadable plan mode UI kit manifest: ${error.message}`);
-				}
-				const targets = [];
-				if (manifest?.exports && typeof manifest.exports === "object") {
-					for (const target of Object.values(manifest.exports)) {
-						const importTarget = typeof target === "string" ? target : target?.import;
-						if (typeof importTarget === "string" && importTarget.startsWith("./dist/")) targets.push(importTarget);
-					}
-				}
-				if (targets.length === 0) errors.push("plan mode UI kit manifest exposes no runtime targets");
-				for (const target of targets) {
-					requireRegularFile(
-						join(kitDir, target),
-						`prepared plan mode runtime ${target} (run node assets/prepare-extension-runtime.mjs)`,
-						errors,
-					);
-				}
-				try {
-					const baseline = readBaseline(root);
-					const runtime = inspectRuntime(kitDir, baseline);
-					for (const problem of verifyDigest(runtime, baseline)) {
-						errors.push(`plan mode prepared runtime integrity: ${problem}`);
-					}
-				} catch (error) {
-					errors.push(`plan mode prepared runtime integrity could not be verified: ${error.message}`);
-				}
+			for (const dependency of entry.runtimeDependencies ?? []) {
+				requireRegularFile(dependency.path, `plan mode runtime dependency ${dependency.relative}`, errors);
 			}
 		}
 		if (entry.role === "sandbox") {
@@ -713,28 +709,30 @@ function discoveredCapability(root, linkPath, homeName) {
 	};
 }
 
-function reconcileHomeSkills({ agentDir, homeName, entries, dryRun, backupsRoot }) {
+function reconcileLinkedDirectory({ agentDir, homeName, entries, dryRun, backupsRoot, directory, linkType, prefix, unit }) {
 	if (entries.length === 0) return { actions: [], warnings: [] };
-	const skillsDir = join(agentDir, "skills");
+	const targetDir = join(agentDir, directory);
 	const actions = [];
 	const warnings = [];
-	const directoryStat = lstatOrNull(skillsDir);
-	let directoryIsReal = directoryStat !== null && directoryStat.isDirectory() && !directoryStat.isSymbolicLink();
+	const directoryStat = lstatOrNull(targetDir);
+	const directoryIsReal = directoryStat !== null && directoryStat.isDirectory() && !directoryStat.isSymbolicLink();
+	const directoryReplaced = directoryStat !== null && !directoryIsReal;
 	if (directoryStat !== null && !directoryIsReal) {
-		const backup = backupDestination(backupsRoot, homeName, "skills", undefined, "skills");
-		warnings.push(`${skillsDir} conflicts with the managed skills directory; backed up to ${backup}`);
+		const backup = backupDestination(backupsRoot, homeName, directory, undefined, directory);
+		warnings.push(`${targetDir} conflicts with the managed ${directory} directory; backed up to ${backup}`);
 		if (!dryRun) {
-			moveToBackup(skillsDir, backup);
-			mkdirSync(skillsDir, { recursive: true, mode: 0o700 });
+			moveToBackup(targetDir, backup);
+			mkdirSync(targetDir, { recursive: true, mode: 0o700 });
 		}
 		actions.push({
-			entry: "skills",
+			entry: directory,
 			state: dryRun ? "planned-conflict-backed-up" : "conflict-backed-up",
 			backup,
 		});
 	}
 	const planned = entries.map((entry) => {
-		const linkPath = join(skillsDir, entry.name);
+		const linkPath = join(targetDir, entry.name);
+		if (dryRun && directoryReplaced) return { entry, linkPath, state: "missing" };
 		const stat = lstatOrNull(linkPath);
 		if (stat === null) return { entry, linkPath, state: "missing" };
 		if (stat.isSymbolicLink() && sameLinkTarget(linkPath, entry.sourcePath)) return { entry, linkPath, state: "unchanged" };
@@ -742,37 +740,37 @@ function reconcileHomeSkills({ agentDir, homeName, entries, dryRun, backupsRoot 
 	});
 	if (!dryRun) {
 		mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-		ensureManagedDirectory(skillsDir);
+		ensureManagedDirectory(targetDir);
 	}
 	for (const { entry, linkPath, state } of planned) {
 		if (state === "unchanged") {
-			actions.push({ entry: `skill:${entry.name}`, state: "unchanged", target: entry.sourcePath });
+			actions.push({ entry: `${prefix}${entry.name}`, state: "unchanged", target: entry.sourcePath });
 			continue;
 		}
 		if (dryRun) {
 			actions.push({
-				entry: `skill:${entry.name}`,
+				entry: `${prefix}${entry.name}`,
 				state: state === "missing" ? "planned-created" : "planned-conflict-backed-up",
 				target: entry.sourcePath,
 			});
 			continue;
 		}
 		if (state === "conflict") {
-			const backup = backupDestination(backupsRoot, homeName, entry.name, undefined, "skills");
+			const backup = backupDestination(backupsRoot, homeName, entry.name, undefined, directory);
 			moveToBackup(linkPath, backup);
-			warnings.push(`${linkPath} conflicts with a managed skill link; backed up to ${backup}`);
-			linkAtomically(entry.sourcePath, linkPath, skillsDir, "dir");
+			warnings.push(`${linkPath} conflicts with a managed ${unit} link; backed up to ${backup}`);
+			linkAtomically(entry.sourcePath, linkPath, targetDir, linkType);
 			actions.push({
-				entry: `skill:${entry.name}`,
+				entry: `${prefix}${entry.name}`,
 				state: "conflict-backed-up",
 				target: entry.sourcePath,
 				backup,
 			});
 			continue;
 		}
-		linkAtomically(entry.sourcePath, linkPath, skillsDir, "dir");
+		linkAtomically(entry.sourcePath, linkPath, targetDir, linkType);
 		actions.push({
-			entry: `skill:${entry.name}`,
+			entry: `${prefix}${entry.name}`,
 			state: "created",
 			target: entry.sourcePath,
 		});
@@ -792,6 +790,8 @@ export function reconcileHomeExtensions(options = {}) {
 		homeName,
 	});
 	const skills = skillEntries({ root, homeName });
+	const agents = agentEntries({ root });
+	const prompts = promptEntries({ root });
 	if (options.skipValidation !== true) {
 		const skillErrors = [];
 		requireSkillAssets(skills, skillErrors);
@@ -811,6 +811,8 @@ export function reconcileHomeExtensions(options = {}) {
 	}
 	const extensionsDir = join(agentDir, "extensions");
 	const skillsDir = join(agentDir, "skills");
+	const agentsDir = join(agentDir, "agents");
+	const promptsDir = join(agentDir, "prompts");
 	const desired = new Map(entries.map((entry) => [entry.linkName, entry]));
 	const actions = [];
 	const warnings = [];
@@ -850,7 +852,13 @@ export function reconcileHomeExtensions(options = {}) {
 	}
 	entries.push(...discovered);
 	entries.sort(compareEntries);
-	const knownSources = new Set(entries.flatMap((entry) => [resolve(entry.sourcePath), normalizedReal(entry.sourcePath)]));
+	const knownSources = new Set([
+		...entries.flatMap((entry) => [resolve(entry.sourcePath), normalizedReal(entry.sourcePath)]),
+		...RETIRED_MANAGED_SOURCE_PATHS.flatMap((relativePath) => {
+			const sourcePath = resolve(root, relativePath);
+			return [sourcePath, normalizedReal(sourcePath)];
+		}),
+	]);
 	const planned = entries.map((entry) => {
 		const linkPath = join(extensionsDir, entry.linkName);
 		const stat = lstatOrNull(linkPath);
@@ -906,26 +914,58 @@ export function reconcileHomeExtensions(options = {}) {
 			target: entry.sourcePath,
 		});
 	}
-	const skillResult = reconcileHomeSkills({
+	const skillResult = reconcileLinkedDirectory({
 		agentDir,
 		homeName,
 		entries: skills,
 		dryRun,
 		backupsRoot,
+		directory: "skills",
+		linkType: "dir",
+		prefix: "skill:",
+		unit: "skill",
 	});
-	actions.push(...skillResult.actions);
-	warnings.push(...skillResult.warnings);
+	const agentResult = reconcileLinkedDirectory({
+		agentDir,
+		homeName,
+		entries: agents,
+		dryRun,
+		backupsRoot,
+		directory: "agents",
+		linkType: "file",
+		prefix: "agent:",
+		unit: "agent",
+	});
+	const promptResult = reconcileLinkedDirectory({
+		agentDir,
+		homeName,
+		entries: prompts,
+		dryRun,
+		backupsRoot,
+		directory: "prompts",
+		linkType: "file",
+		prefix: "prompt:",
+		unit: "prompt",
+	});
+	actions.push(...skillResult.actions, ...agentResult.actions, ...promptResult.actions);
+	warnings.push(...skillResult.warnings, ...agentResult.warnings, ...promptResult.warnings);
 	return {
 		dryRun,
 		home: homeName,
 		agentDir,
 		extensionsDir,
 		skillsDir,
+		agentsDir,
+		promptsDir,
 		extensions: entries
 			.filter((entry) => options.includePermission !== false || entry.role !== "permission")
 			.map((entry) => join(extensionsDir, entry.linkName)),
 		skills: skills.map((entry) => join(skillsDir, entry.name)),
 		skillActions: skillResult.actions,
+		agents: agents.map((entry) => join(agentsDir, entry.name)),
+		agentActions: agentResult.actions,
+		prompts: prompts.map((entry) => join(promptsDir, entry.name)),
+		promptActions: promptResult.actions,
 		actions,
 		warnings,
 	};
@@ -934,8 +974,9 @@ export function reconcileHomeExtensions(options = {}) {
 const HELP = [
 	"Usage: home-extensions.mjs --root <repo> --agent-dir <home> --home <name> [options]",
 	"",
-	"Reconcile the selected home's managed extension symlinks and home-scoped",
-	"bundled skills, and report the explicit, permission-first extension order.",
+	"Reconcile the selected home's managed extension symlinks, home-scoped",
+	"bundled skills, bundled agent definitions and prompt templates, and report",
+	"the explicit, permission-first extension order.",
 	"",
 	"Options:",
 	"  --root <dir>       repository root",

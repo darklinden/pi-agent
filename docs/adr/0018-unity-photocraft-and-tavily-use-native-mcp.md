@@ -1,6 +1,6 @@
 # 0018. Unity, Photocraft and Tavily use native per-home MCP entries
 
-- Status: accepted
+- Status: accepted; the Plan-mode `/plan tools` detail is superseded by [ADR-0026](0026-plan-mode-uses-vendored-official-pi-example.md)
 - Date: 2026-12-24
 - Relates to: [0009](0009-home-owns-capability-set.md), [0014](0014-plan-and-workspace-write-from-third-party-extensions.md), [0017](0017-home-front-ends-prepare-locally-and-fail-loud.md), [GLOSSARY.md](../../GLOSSARY.md)
 
@@ -18,4 +18,4 @@ Pi reads MCP servers natively from each home's `mcp.json`, over stdio or streama
 
 ## Consequences
 
-Unity and Photocraft get full MCP tool coverage instead of the three-tool slice. Native MCP calls are outside the OS fence pi-sandbox places around built-in `bash`, `write` and `edit`, and plan mode does not load MCP tools by default; users must select them explicitly with `/plan tools`. Both limitations are accepted tradeoffs.
+Unity and Photocraft get full MCP tool coverage instead of the three-tool slice. Native MCP calls are outside the OS fence pi-sandbox places around built-in `bash`, `write` and `edit`. Under the retired plan-mode package, MCP tools required explicit `/plan tools` selection; the vendored official example does not provide that selector and instead preserves other active tools, so plan mode does not by itself restrict MCP tools. Both limitations are accepted tradeoffs.

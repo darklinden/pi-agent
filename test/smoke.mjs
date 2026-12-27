@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -96,8 +96,7 @@ check(
 	"PIA_TRASH=off grants no trash root",
 	JSON.stringify(first.trash),
 );
-const drafts = join(home, "pi-plan-mode/drafts");
-check(existsSync(drafts) && statSync(drafts).isDirectory(), "drafts directory exists");
+check(!existsSync(join(home, "pi-plan-mode")), "prepare-home creates no plan-mode state directory");
 const second = run();
 check(
 	second.files.every((entry) => entry.state === "unchanged"),
@@ -119,9 +118,9 @@ check(settings.defaultProjectTrust === "never", "settings pins project trust");
 check(
 	isDeepStrictEqual(settings.extensionSettings?.["pi-sandbox"], {
 		mode: "workspace-write",
-		extraWritableDirs: [drafts],
+		extraWritableDirs: [],
 	}),
-	"settings default sandbox to workspace-write with only the drafts root added",
+	"settings default sandbox to workspace-write with no extra writable roots",
 );
 check(existsSync(join(home, "keybindings.json")) === false, "prepare-home writes no keybindings");
 

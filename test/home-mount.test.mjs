@@ -47,8 +47,6 @@ function buildLauncherFixture(label, options = {}) {
 		"assets/prepare-home.mjs",
 		"assets/trash-roots.mjs",
 		"assets/home-extensions.mjs",
-		"assets/prepare-extension-runtime.mjs",
-		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
 		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
@@ -59,6 +57,15 @@ function buildLauncherFixture(label, options = {}) {
 		mkdirSync(dirname(destination), { recursive: true });
 		copyFileSync(join(projectRoot, relative), destination);
 	}
+	if (!(options.omit ?? []).includes("assets/subagent")) {
+		cpSync(join(projectRoot, "assets/subagent"), join(root, "assets/subagent"), { recursive: true });
+	}
+	for (const name of ["index.ts", "utils.ts", "LICENSE", "NOTICE.md", "README.md"]) {
+		const relative = `assets/plan-mode/${name}`;
+		if ((options.omit ?? []).includes(relative)) continue;
+		mkdirSync(join(root, "assets/plan-mode"), { recursive: true });
+		copyFileSync(join(projectRoot, relative), join(root, relative));
+	}
 	if (options.withBlender) {
 		copyFileSync(join(projectRoot, "assets/pi-blender.ts"), join(root, "assets/pi-blender.ts"));
 		cpSync(join(projectRoot, "assets/blender"), join(root, "assets/blender"), { recursive: true });
@@ -66,7 +73,6 @@ function buildLauncherFixture(label, options = {}) {
 	mkdirSync(join(root, "third-party"), { recursive: true });
 	const sources = options.sources ?? {
 		"pi-permission-rules": "third-party/pi-permission-rules",
-		"narumiruna-pi-extensions": "third-party/narumiruna-pi-extensions",
 		"yandy-pi-packages": "third-party/yandy-pi-packages",
 	};
 	for (const [name, relative] of Object.entries(sources)) {
@@ -154,6 +160,7 @@ test("dry-run exposes default shared plumbing in deterministic order without wri
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
 		join(home, "extensions/25-pi-tps.ts"),
+		join(home, "extensions/40-pi-subagent.ts"),
 	]);
 	assert.ok(tokens.includes("--no-extensions"));
 	assert.ok(tokens.indexOf("--no-extensions") < tokens.indexOf("--extension"));
@@ -170,7 +177,7 @@ test("dry-run leaves an existing user home byte-for-byte untouched while plannin
 	writeFileSync(join(home, "mcp.json"), '{"mcpServers":{"personal":{"command":"mine"}}}\n');
 	writeFileSync(join(extensions, "00-pi-permission.ts"), "user-owned extension placeholder\n");
 	symlinkSync(
-		join(root, "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts"),
+		join(root, "assets/plan-mode/index.ts"),
 		join(extensions, "10-pi-plan-mode.ts"),
 	);
 	const before = snapshotTree(join(root, "pi-home"));
@@ -184,6 +191,7 @@ test("dry-run leaves an existing user home byte-for-byte untouched while plannin
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
 		join(home, "extensions/25-pi-tps.ts"),
+		join(home, "extensions/40-pi-subagent.ts"),
 	]);
 	assert.deepEqual(snapshotTree(join(root, "pi-home")), before);
 	assert.equal(existsSync(join(root, "backups")), false);
@@ -208,6 +216,7 @@ test("dry-run reports the optional Tavily row for a non-default home without wri
 		join(home, "extensions/20-pi-sandbox.ts"),
 		join(home, "extensions/25-pi-tps.ts"),
 		join(home, "extensions/30-pi-blender.ts"),
+		join(home, "extensions/40-pi-subagent.ts"),
 	]);
 	assert.equal(existsSync(join(root, "pi-home")), false);
 	assert.equal(existsSync(join(root, "backups")), false);
@@ -221,19 +230,24 @@ test("managed links materialize shared plumbing once and remain unchanged on rep
 	const extensionsDir = join(agentDir, "extensions");
 	assert.deepEqual(
 		first.extensions.map((path) => path.slice(extensionsDir.length + 1)),
-		["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts"],
+		["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts", "40-pi-subagent.ts"],
 	);
-	assert.deepEqual(first.actions.map((action) => action.state), ["created", "created", "created", "created"]);
+	assert.deepEqual(
+		first.actions.slice(0, 5).map((action) => action.state),
+		["created", "created", "created", "created", "created"],
+	);
+	assert.equal(first.actions.every((action) => action.state === "created"), true);
 	assert.deepEqual(readdirSync(extensionsDir).sort(), [
 		"00-pi-permission.ts",
 		"10-pi-plan-mode.ts",
 		"20-pi-sandbox.ts",
 		"25-pi-tps.ts",
+		"40-pi-subagent.ts",
 	]);
 	assert.equal(realpathSync(join(extensionsDir, "00-pi-permission.ts")), realpathSync(join(projectRoot, "assets/pi-permission.ts")));
 	assert.equal(
 		realpathSync(join(extensionsDir, "10-pi-plan-mode.ts")),
-		realpathSync(join(projectRoot, "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts")),
+		realpathSync(join(projectRoot, "assets/plan-mode/index.ts")),
 	);
 	assert.equal(
 		realpathSync(join(extensionsDir, "20-pi-sandbox.ts")),
@@ -243,11 +257,18 @@ test("managed links materialize shared plumbing once and remain unchanged on rep
 		realpathSync(join(extensionsDir, "25-pi-tps.ts")),
 		realpathSync(join(projectRoot, "assets/pi-tps.ts")),
 	);
+	assert.equal(
+		realpathSync(join(extensionsDir, "40-pi-subagent.ts")),
+		realpathSync(join(projectRoot, "assets/subagent/index.ts")),
+	);
+	assert.deepEqual(readdirSync(join(agentDir, "agents")).sort(), ["planner.md", "reviewer.md", "scout.md", "worker.md"]);
+	assert.deepEqual(readdirSync(join(agentDir, "prompts")).sort(), ["implement-and-review.md", "implement.md", "scout-and-plan.md"]);
 	assert.equal(existsSync(join(root, "backups")), false);
 	const targetsBefore = first.extensions.map((path) => readlinkSync(path));
 	const mtimesBefore = first.extensions.map((path) => lstatSync(path).mtimeMs);
 	const second = reconcileHomeExtensions(options);
-	assert.deepEqual(second.actions.map((action) => action.state), ["unchanged", "unchanged", "unchanged", "unchanged"]);
+	assert.equal(second.actions.length, first.actions.length);
+	assert.equal(second.actions.every((action) => action.state === "unchanged"), true);
 	assert.deepEqual(second.extensions.map((path) => readlinkSync(path)), targetsBefore);
 	assert.deepEqual(second.extensions.map((path) => lstatSync(path).mtimeMs), mtimesBefore);
 });
@@ -269,7 +290,7 @@ test("capability links follow shared plumbing in deterministic sorted order", ()
 	const extensionsDir = join(agentDir, "extensions");
 	assert.deepEqual(
 		result.extensions.map((path) => path.slice(extensionsDir.length + 1)),
-		["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts", "30-alpha.ts", "40-zeta.ts"],
+		["00-pi-permission.ts", "10-pi-plan-mode.ts", "20-pi-sandbox.ts", "25-pi-tps.ts", "30-alpha.ts", "40-pi-subagent.ts", "40-zeta.ts"],
 	);
 	assert.deepEqual(readdirSync(extensionsDir).sort(), [
 		"00-pi-permission.ts",
@@ -277,6 +298,7 @@ test("capability links follow shared plumbing in deterministic sorted order", ()
 		"20-pi-sandbox.ts",
 		"25-pi-tps.ts",
 		"30-alpha.ts",
+		"40-pi-subagent.ts",
 		"40-zeta.ts",
 	]);
 });
@@ -410,7 +432,7 @@ test("a drifted managed link to a recognized managed source is reconciled in pla
 	mkdirSync(extensionsDir, { recursive: true });
 	const permissionLink = join(extensionsDir, "00-pi-permission.ts");
 	symlinkSync(
-		join(projectRoot, "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts"),
+		join(projectRoot, "assets/plan-mode/index.ts"),
 		permissionLink,
 	);
 	const result = reconcileHomeExtensions({
@@ -421,6 +443,30 @@ test("a drifted managed link to a recognized managed source is reconciled in pla
 	});
 	assert.equal(result.actions[0].state, "updated");
 	assert.equal(realpathSync(permissionLink), realpathSync(join(projectRoot, "assets/pi-permission.ts")));
+});
+
+test("legacy third-party plan-mode links are upgraded to the vendored official example", () => {
+	const root = fixturize("retired-plan-link");
+	const agentDir = join(root, "home");
+	const extensionsDir = join(agentDir, "extensions");
+	mkdirSync(extensionsDir, { recursive: true });
+	const planLink = join(extensionsDir, "10-pi-plan-mode.ts");
+	const retiredSource = join(projectRoot, "third-party/narumiruna-pi-extensions/packages/pi-plan-mode/src/index.ts");
+	const officialSource = join(projectRoot, "assets/plan-mode/index.ts");
+	symlinkSync(retiredSource, planLink);
+	const options = {
+		root: projectRoot,
+		agentDir,
+		homeName: "pi-agent",
+		backupsRoot: join(root, "backups"),
+	};
+	const dryRun = reconcileHomeExtensions({ ...options, dryRun: true });
+	assert.equal(dryRun.actions.find((action) => action.entry === "10-pi-plan-mode.ts").state, "planned-updated");
+	assert.equal(readlinkSync(planLink), retiredSource);
+	const result = reconcileHomeExtensions(options);
+	assert.equal(result.actions.find((action) => action.entry === "10-pi-plan-mode.ts").state, "updated");
+	assert.equal(realpathSync(planLink), realpathSync(officialSource));
+	assert.equal(existsSync(join(root, "backups")), false);
 });
 
 test("launcher applies the deterministic mount, prepares the home and execs pi with exact argv", { skip: !hasZsh }, () => {
@@ -455,6 +501,7 @@ test("launcher applies the deterministic mount, prepares the home and execs pi w
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
 		join(home, "extensions/25-pi-tps.ts"),
+		join(home, "extensions/40-pi-subagent.ts"),
 	];
 	const expectedArgv = [
 		"--agent-dir",
@@ -472,6 +519,8 @@ test("launcher applies the deterministic mount, prepares the home and execs pi w
 		expectedExtensions[2],
 		"--extension",
 		expectedExtensions[3],
+		"--extension",
+		expectedExtensions[4],
 		"--model",
 		"pi-agent/synthetic-model",
 		"--tui-mode",
@@ -479,19 +528,19 @@ test("launcher applies the deterministic mount, prepares the home and execs pi w
 	];
 	assert.deepEqual(readFileSync(capture, "utf8").trimEnd().split("\n"), expectedArgv);
 	for (const link of expectedExtensions) assert.equal(lstatSync(link).isSymbolicLink(), true);
-	assert.equal(existsSync(join(home, "pi-plan-mode/drafts")), true);
+	assert.equal(existsSync(join(home, "pi-plan-mode")), false);
 	assert.equal(existsSync(join(home, "settings.json")), true);
 	assert.equal(existsSync(join(home, "mcp.json")), true);
 	assert.equal(lstatSync(join(home, "AGENTS.md")).isSymbolicLink(), true);
 	assert.match(first.stdout, /Config: models:created settings:created mcp:created/);
-	assert.match(first.stdout, /Extensions: .*:created .*:created .*:created .*:created/);
+	assert.match(first.stdout, /Extensions: .*:created .*:created .*:created .*:created .*:created/);
 
 	const snapshots = ["settings.json", "mcp.json", "models.json"].map((name) => lstatSync(join(home, name)).mtimeMs);
 	const second = launch(root, env);
 	assert.equal(second.status, 0, second.stderr || second.stdout);
 	assert.deepEqual(readFileSync(capture, "utf8").trimEnd().split("\n"), expectedArgv);
 	assert.match(second.stdout, /Config: models:unchanged settings:unchanged mcp:unchanged/);
-	assert.match(second.stdout, /Extensions: .*:unchanged .*:unchanged .*:unchanged .*:unchanged/);
+	assert.match(second.stdout, /Extensions: .*:unchanged .*:unchanged .*:unchanged .*:unchanged .*:unchanged/);
 	assert.deepEqual(
 		["settings.json", "mcp.json", "models.json"].map((name) => lstatSync(join(home, name)).mtimeMs),
 		snapshots,
@@ -519,6 +568,8 @@ test("PIA_PERMISSION=off keeps the managed hook linked but omits it from the mou
 		join(home, "extensions/20-pi-sandbox.ts"),
 		"--extension",
 		join(home, "extensions/25-pi-tps.ts"),
+		"--extension",
+		join(home, "extensions/40-pi-subagent.ts"),
 		"--model",
 		"pi-agent/synthetic-model",
 		"--tui-mode",
@@ -554,35 +605,6 @@ function runLauncherWithFailureFixture(root, extra = {}) {
 		capture,
 		home: join(root, "pi-home/pi-agent"),
 	};
-}
-
-function buildSyntheticPlanTree(target, options = {}) {
-	const realKit = join(projectRoot, "third-party/narumiruna-pi-extensions/packages/pi-tui-kit");
-	const planDir = join(target, "packages/pi-plan-mode");
-	const kitDir = join(target, "packages/pi-tui-kit");
-	mkdirSync(join(planDir, "src"), { recursive: true });
-	writeFileSync(join(planDir, "src/index.ts"), "export default function () {}\n");
-	mkdirSync(kitDir, { recursive: true });
-	copyFileSync(join(realKit, "package.json"), join(kitDir, "package.json"));
-	if (options.copyRuntime) {
-		cpSync(join(realKit, "dist"), join(kitDir, "dist"), { recursive: true });
-		if (options.tamperRuntime) {
-			const targetFile = join(kitDir, "dist/bounded-frame.js");
-			writeFileSync(targetFile, readFileSync(targetFile, "utf8") + "\n;globalThis.__syntheticTamper=1;\n");
-		}
-	}
-	mkdirSync(join(planDir, "node_modules/@narumitw"), { recursive: true });
-	symlinkSync(kitDir, join(planDir, "node_modules/@narumitw/pi-tui-kit"), "dir");
-	mkdirSync(join(kitDir, "node_modules"), { recursive: true });
-	for (const dependency of ["diff", "highlight.js", "grok-mermaid"]) {
-		const destination = join(kitDir, "node_modules", dependency);
-		if (options.omitDependencyEntry === dependency) {
-			mkdirSync(destination, { recursive: true });
-			copyFileSync(join(realKit, "node_modules", dependency, "package.json"), join(destination, "package.json"));
-		} else {
-			symlinkSync(join(realKit, "node_modules", dependency), destination, "dir");
-		}
-	}
 }
 
 function buildSyntheticSandboxTree(target, options = {}) {
@@ -648,6 +670,11 @@ test("home names with a leading hyphen are rejected before any write", { skip: !
 test("missing shared plumbing, required dependencies or runtime refuses launch before writing or exec", { skip: !hasZsh }, async (t) => {
 	const cases = [
 		{
+			label: "subagent-source",
+			build: () => buildLauncherFixture("missing-subagent", { omit: ["assets/subagent"] }),
+			expect: /missing capability extension subagent/,
+		},
+		{
 			label: "permission-hook",
 			build: () => buildLauncherFixture("missing-hook", { omit: ["assets/pi-permission.ts"] }),
 			expect: /missing permission extension/,
@@ -681,61 +708,28 @@ test("missing shared plumbing, required dependencies or runtime refuses launch b
 			expect: /missing permission rule engine module surfaces\.js/,
 		},
 		{
-			label: "plan-package",
+			label: "plan-mode-source",
 			build: () =>
-				buildLauncherFixture("missing-plan", {
-					sources: {
-						"pi-permission-rules": "third-party/pi-permission-rules",
-						"yandy-pi-packages": "third-party/yandy-pi-packages",
-					},
-				}),
+				buildLauncherFixture("missing-plan", { omit: ["assets/plan-mode/index.ts"] }),
 			expect: /missing plan-mode extension/,
 		},
 		{
-			label: "plan-dependency",
+			label: "plan-mode-utils",
 			build: () =>
-				buildLauncherFixture("missing-plan-dep", {
-					syntheticSources: {
-						"narumiruna-pi-extensions": (target) => {
-							const source = join(target, "packages/pi-plan-mode/src/index.ts");
-							mkdirSync(dirname(source), { recursive: true });
-							writeFileSync(source, "export default function () {}\n");
-						},
-					},
-				}),
-			expect: /missing plan mode workspace dependency @narumitw\/pi-tui-kit/,
+				buildLauncherFixture("missing-plan-utils", { omit: ["assets/plan-mode/utils.ts"] }),
+			expect: /missing plan mode runtime dependency assets\/plan-mode\/utils\.ts/,
 		},
 		{
-			label: "plan-runtime",
+			label: "plan-mode-license",
 			build: () =>
-				buildLauncherFixture("missing-plan-runtime", {
-					syntheticSources: {
-						"narumiruna-pi-extensions": (target) => buildSyntheticPlanTree(target),
-					},
-				}),
-			expect: /prepared plan mode runtime .*run node assets\/prepare-extension-runtime\.mjs/,
+				buildLauncherFixture("missing-plan-license", { omit: ["assets/plan-mode/LICENSE"] }),
+			expect: /missing plan mode runtime dependency assets\/plan-mode\/LICENSE/,
 		},
 		{
-			label: "plan-runtime-digest",
+			label: "plan-mode-notice",
 			build: () =>
-				buildLauncherFixture("tampered-plan-runtime", {
-					syntheticSources: {
-						"narumiruna-pi-extensions": (target) =>
-							buildSyntheticPlanTree(target, { copyRuntime: true, tamperRuntime: true }),
-					},
-				}),
-			expect: /plan mode prepared runtime integrity: prepared runtime digest mismatch/,
-		},
-		{
-			label: "plan-dependency-entry",
-			build: () =>
-				buildLauncherFixture("missing-plan-dependency-entry", {
-					syntheticSources: {
-						"narumiruna-pi-extensions": (target) =>
-							buildSyntheticPlanTree(target, { omitDependencyEntry: "grok-mermaid" }),
-					},
-				}),
-			expect: /missing plan mode runtime dependency grok-mermaid runtime \.\/dist\/index\.js/,
+				buildLauncherFixture("missing-plan-notice", { omit: ["assets/plan-mode/NOTICE.md"] }),
+			expect: /missing plan mode runtime dependency assets\/plan-mode\/NOTICE\.md/,
 		},
 		{
 			label: "sandbox-dependency",

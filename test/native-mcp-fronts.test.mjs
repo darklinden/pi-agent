@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	copyFileSync,
+	cpSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -39,8 +40,6 @@ function buildFixture(label, options = {}) {
 		"assets/prepare-home.mjs",
 		"assets/trash-roots.mjs",
 		"assets/home-extensions.mjs",
-		"assets/prepare-extension-runtime.mjs",
-		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
 		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
@@ -51,10 +50,11 @@ function buildFixture(label, options = {}) {
 		mkdirSync(dirname(destination), { recursive: true });
 		copyFileSync(join(projectRoot, relative), destination);
 	}
+	cpSync(join(projectRoot, "assets/subagent"), join(root, "assets/subagent"), { recursive: true });
+	cpSync(join(projectRoot, "assets/plan-mode"), join(root, "assets/plan-mode"), { recursive: true });
 	mkdirSync(join(root, "third-party"), { recursive: true });
 	for (const [name, relative] of Object.entries({
 		"pi-permission-rules": "third-party/pi-permission-rules",
-		"narumiruna-pi-extensions": "third-party/narumiruna-pi-extensions",
 		"yandy-pi-packages": "third-party/yandy-pi-packages",
 	})) {
 		const target = join(root, "third-party", name);
@@ -244,6 +244,7 @@ test("pi-unity dry-run fixes the pi-unity home and emits the shared-order argv w
 		join(home, "extensions/10-pi-plan-mode.ts"),
 		join(home, "extensions/20-pi-sandbox.ts"),
 		join(home, "extensions/25-pi-tps.ts"),
+		join(home, "extensions/40-pi-subagent.ts"),
 	]);
 	assert.ok(tokens.includes("--no-extensions"));
 	assert.equal(existsSync(join(root, "pi-home")), false);

@@ -81,19 +81,19 @@ function stateByFile(summary) {
 	return Object.fromEntries(summary.files.map((entry) => [entry.file, entry.state]));
 }
 
-test("fresh default home gets drafts root, trash root, workspace-write sandbox settings and its native MCP row", () => {
+test("fresh default home gets a private home, trash root, workspace-write sandbox settings and its native MCP row", () => {
 	const value = fixture("fresh");
 	const trash = expectedDefaultTrash(value);
 	const summary = prepare(value, { PIA_AUTH_TOKEN: "synthetic-route-secret", PIA_THINKING_CYCLE_KEY: "alt+t" });
-	const drafts = join(value.home, "pi-plan-mode/drafts");
 	const settings = readJson(join(value.home, "settings.json"));
 	const mcp = readJson(join(value.home, "mcp.json"));
 	const modelsText = readFileSync(join(value.home, "models.json"), "utf8");
-	assert.equal(statSync(drafts).isDirectory(), true);
+	assert.equal(statSync(value.home).mode & 0o777, 0o700);
+	assert.equal(existsSync(join(value.home, "pi-plan-mode")), false);
 	assert.deepEqual(settings.extensionSettings, {
 		"pi-sandbox": {
 			mode: "workspace-write",
-			extraWritableDirs: [drafts, ...(trash ? [trash] : [])],
+			extraWritableDirs: trash ? [trash] : [],
 		},
 	});
 	assert.deepEqual(summary.trash, trash ? { state: "granted", roots: [trash] } : { state: "unavailable", roots: [] });
@@ -118,7 +118,6 @@ test("fresh default home gets drafts root, trash root, workspace-write sandbox s
 
 test("prepare-home is idempotent, retains unrelated user state and backs up changed shared files", () => {
 	const value = fixture("preserve");
-	const drafts = join(value.home, "pi-plan-mode/drafts");
 	writeJson(join(value.home, "settings.json"), {
 		theme: "dark",
 		defaultProvider: "old-provider",
@@ -154,7 +153,7 @@ test("prepare-home is idempotent, retains unrelated user state and backs up chan
 	assert.deepEqual(settings.extensionSettings["pi-sandbox"], {
 		mode: "workspace-write",
 		probeTimeoutMs: 4321,
-		extraWritableDirs: [drafts],
+		extraWritableDirs: [],
 	});
 	assert.deepEqual(mcp.mcpServers.userServer, { command: "user-server", args: ["--flag"] });
 	assert.deepEqual(mcp.userTopLevel, { keep: true });
@@ -186,7 +185,7 @@ test("non-capability homes own only their optional Tavily row and never gain ano
 	assert.equal(statSync(mcpPath).mtimeMs, mtime);
 	assert.equal(summary.tavily, "off");
 	assert.equal(stateByFile(summary).mcp, "unchanged");
-	assert.equal(existsSync(join(value.home, "pi-plan-mode/drafts")), true);
+	assert.equal(existsSync(join(value.home, "pi-plan-mode")), false);
 	const other = fixture("other-optional-tavily");
 	const otherSummary = prepare(other, { PIA_HOME_NAME: "pi-blender" });
 	const otherMcp = readJson(join(other.home, "mcp.json"));
@@ -199,7 +198,7 @@ test("non-capability homes own only their optional Tavily row and never gain ano
 	assert.equal(stateByFile(bareSummary).mcp, "untouched");
 });
 
-test("missing or unsafe default trash roots only warn and leave extraWritableDirs as drafts", { skip: process.platform === "win32" }, () => {
+test("missing or unsafe default trash roots only warn and grant no extra writable directories", { skip: process.platform === "win32" }, () => {
 	const value = fixture("unsafe-trash");
 	const trash = process.platform === "darwin" ? join(value.root, ".Trash") : join(value.root, ".local", "share", "Trash");
 	mkdirSync(trash, { recursive: true });
@@ -207,10 +206,9 @@ test("missing or unsafe default trash roots only warn and leave extraWritableDir
 	const result = prepareAttempt(value);
 	assert.equal(result.status, 0, result.stderr || result.stdout);
 	const summary = JSON.parse(result.stdout);
-	const drafts = join(value.home, "pi-plan-mode/drafts");
 	assert.match(result.stderr, /prepare-home: WARNING - default trash path .* writable by group or others/);
 	assert.deepEqual(summary.trash, { state: "unavailable", roots: [] });
-	assert.deepEqual(readJson(join(value.home, "settings.json")).extensionSettings["pi-sandbox"].extraWritableDirs, [drafts]);
+	assert.deepEqual(readJson(join(value.home, "settings.json")).extensionSettings["pi-sandbox"].extraWritableDirs, []);
 
 	if (process.platform === "darwin") {
 		const missing = fixture("missing-trash");
@@ -221,7 +219,7 @@ test("missing or unsafe default trash roots only warn and leave extraWritableDir
 		assert.deepEqual(missingSummary.trash, { state: "unavailable", roots: [] });
 		assert.deepEqual(
 			readJson(join(missing.home, "settings.json")).extensionSettings["pi-sandbox"].extraWritableDirs,
-			[join(missing.home, "pi-plan-mode/drafts")],
+			[],
 		);
 	}
 });
@@ -229,9 +227,9 @@ test("missing or unsafe default trash roots only warn and leave extraWritableDir
 test("PIA_TRASH=off grants no trash root and creates no XDG trash directories", { skip: process.platform === "win32" }, () => {
 	const value = fixture("trash-off");
 	const summary = prepare(value, { PIA_TRASH: "OFF" });
-	const drafts = join(value.home, "pi-plan-mode/drafts");
 	assert.deepEqual(summary.trash, { state: "off", roots: [] });
-	assert.deepEqual(readJson(join(value.home, "settings.json")).extensionSettings["pi-sandbox"].extraWritableDirs, [drafts]);
+	assert.deepEqual(readJson(join(value.home, "settings.json")).extensionSettings["pi-sandbox"].extraWritableDirs, []);
+	assert.equal(existsSync(join(value.home, "pi-plan-mode")), false);
 	assert.equal(existsSync(process.platform === "darwin" ? join(value.root, ".Trash") : join(value.root, ".local", "share", "Trash")), false);
 });
 
@@ -241,12 +239,11 @@ test("explicit PIA_TRASH_ROOTS grants its physical root idempotently and invalid
 	mkdirSync(trashRoot, { recursive: true, mode: 0o700 });
 	chmodSync(trashRoot, 0o700);
 	const rooted = realpathSync(trashRoot);
-	const drafts = join(value.home, "pi-plan-mode/drafts");
 	const first = prepare(value, { PIA_TRASH_ROOTS: rooted });
 	assert.deepEqual(first.trash, { state: "granted", roots: [rooted] });
 	assert.deepEqual(readJson(join(value.home, "settings.json")).extensionSettings["pi-sandbox"], {
 		mode: "workspace-write",
-		extraWritableDirs: [drafts, rooted],
+		extraWritableDirs: [rooted],
 	});
 	const second = prepare(value, { PIA_TRASH_ROOTS: rooted });
 	assert.deepEqual(stateByFile(second), { models: "unchanged", settings: "unchanged", mcp: "unchanged" });
@@ -264,16 +261,20 @@ test("explicit PIA_TRASH_ROOTS grants its physical root idempotently and invalid
 	assert.equal(existsSync(invalid.backups), false);
 });
 
-test("existing plan directories are tightened to private mode", () => {
-	const value = fixture("private-drafts");
+test("legacy plan directories are left untouched and are not granted as writable roots", () => {
+	const value = fixture("legacy-plan");
 	const planDir = join(value.home, "pi-plan-mode");
 	const drafts = join(planDir, "drafts");
 	mkdirSync(drafts, { recursive: true });
+	writeFileSync(join(drafts, "plan.md"), "# legacy plan\n");
 	chmodSync(planDir, 0o755);
 	chmodSync(drafts, 0o755);
-	prepare(value);
-	assert.equal(statSync(planDir).mode & 0o777, 0o700);
-	assert.equal(statSync(drafts).mode & 0o777, 0o700);
+	const summary = prepare(value, { PIA_TRASH: "off" });
+	assert.equal(statSync(planDir).mode & 0o777, 0o755);
+	assert.equal(statSync(drafts).mode & 0o777, 0o755);
+	assert.equal(readFileSync(join(drafts, "plan.md"), "utf8"), "# legacy plan\n");
+	assert.deepEqual(readJson(join(value.home, "settings.json")).extensionSettings["pi-sandbox"].extraWritableDirs, []);
+	assert.deepEqual(summary.trash, { state: "off", roots: [] });
 });
 
 test("disabling Tavily removes only the home-owned tavily row", () => {
@@ -333,7 +334,7 @@ test("symlinked state targets fail closed before reading, backing up or replacin
 	}
 });
 
-test("symlinked home, plan directory and backup label are rejected without touching external directories", { skip: process.platform === "win32" }, () => {
+test("symlinked home and backup label are rejected without touching external directories", { skip: process.platform === "win32" }, () => {
 	const linkedHome = fixture("linked-home");
 	const externalHome = join(linkedHome.root, "external-home");
 	mkdirSync(externalHome, { mode: 0o755 });
@@ -344,17 +345,6 @@ test("symlinked home, plan directory and backup label are rejected without touch
 	assert.notEqual(homeResult.status, 0);
 	assert.deepEqual(readdirSync(externalHome), []);
 	assert.equal(statSync(externalHome).mode & 0o777, 0o755);
-
-	const linkedPlan = fixture("linked-plan");
-	const externalPlan = join(linkedPlan.root, "external-plan");
-	mkdirSync(externalPlan, { mode: 0o755 });
-	chmodSync(externalPlan, 0o755);
-	symlinkSync(externalPlan, join(linkedPlan.home, "pi-plan-mode"), "dir");
-	const planResult = prepareAttempt(linkedPlan);
-	assert.notEqual(planResult.status, 0);
-	assert.deepEqual(readdirSync(externalPlan), []);
-	assert.equal(statSync(externalPlan).mode & 0o777, 0o755);
-	assert.equal(existsSync(join(linkedPlan.home, "settings.json")), false);
 
 	const linkedBackup = fixture("linked-backup");
 	const externalBackup = join(linkedBackup.root, "external-backup");

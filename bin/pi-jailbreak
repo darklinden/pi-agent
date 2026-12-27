@@ -36,8 +36,6 @@ for required in \
     assets/purge/LICENSE \
     assets/purge/NOTICE.md \
     assets/home-extensions.mjs \
-    assets/prepare-extension-runtime.mjs \
-    assets/extension-runtime-baseline.json \
     assets/prepare-home.mjs \
     bin/pi-agent
 do

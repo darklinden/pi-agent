@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
+	cpSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -613,8 +614,6 @@ test("the real pi-jailbreak front preflights, mounts only the purge capability a
 		"assets/prepare-home.mjs",
 		"assets/trash-roots.mjs",
 		"assets/home-extensions.mjs",
-		"assets/prepare-extension-runtime.mjs",
-		"assets/extension-runtime-baseline.json",
 		"assets/pi-permission.ts",
 		"assets/pi-tps.ts",
 		"assets/permission-rules.json",
@@ -637,8 +636,10 @@ test("the real pi-jailbreak front preflights, mounts only the purge capability a
 		mkdirSync(dirname(target), { recursive: true });
 		writeFileSync(target, readFileSync(join(ROOT, relative)));
 	}
+	cpSync(join(ROOT, "assets/subagent"), join(fixture, "assets/subagent"), { recursive: true });
+	cpSync(join(ROOT, "assets/plan-mode"), join(fixture, "assets/plan-mode"), { recursive: true });
 	mkdirSync(join(fixture, "third-party"), { recursive: true });
-	for (const name of ["pi-permission-rules", "narumiruna-pi-extensions", "yandy-pi-packages"]) {
+	for (const name of ["pi-permission-rules", "yandy-pi-packages"]) {
 		symlinkSync(join(ROOT, "third-party", name), join(fixture, "third-party", name), "dir");
 	}
 	const fakeBin = join(fixture, "fake-bin");
@@ -697,6 +698,7 @@ test("the real pi-jailbreak front preflights, mounts only the purge capability a
 		join(home, "extensions", "20-pi-sandbox.ts"),
 		join(home, "extensions", "25-pi-tps.ts"),
 		join(home, "extensions", "30-pi-jailbreak.ts"),
+		join(home, "extensions", "40-pi-subagent.ts"),
 	]);
 	assert.equal(existsSync(join(home, "purge")), false, "the launcher leaves purge inert");
 	assert.equal(existsSync(join(fixture, "backups")), false);

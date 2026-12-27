@@ -1,8 +1,9 @@
 # 0014. Plan and workspace-write come from third-party pi extensions over the existing rule table
 
-- Status: accepted
+- Status: accepted; Plan-mode implementation superseded by [ADR-0026](0026-plan-mode-uses-vendored-official-pi-example.md), while `workspace-write` and the rule-table baseline remain in force
 - Date: 2026-12-24
 - Relates to: [0007](0007-mode-layer-on-top-of-the-table.md), [0012](0012-dsh-only-plugin-sources-are-tracked-for-adaptation.md), [0013](0013-two-mode-permission-layer.md), [GLOSSARY.md](../../GLOSSARY.md)
+- Amended by: [0026](0026-plan-mode-uses-vendored-official-pi-example.md)
 - Supersedes: [0013](0013-two-mode-permission-layer.md)
 
 ## Context
