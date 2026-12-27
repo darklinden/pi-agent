@@ -14,15 +14,15 @@ The current migration is independently and reproducibly audited against the revi
 - Preserve report schema `pi-agent.migration-audit.v1` and the legacy `complete` alias. Add `conclusions.fullMigrationAcceptance` (`accepted` / `not-accepted`) and `conclusions.auditDelivery` (`delivered` / `not-delivered`); `complete` is only an alias of full acceptance.
 - Export pure `deriveAuditConclusions({ checks, referenceSurface, platformMatrix })` as the single verdict source. `delivered` requires all 17 baseline checks once with known statuses, all 29 reviewed reference entries once with reviewed classifications and known statuses, and all 28 cells with known states. Unknown, duplicated, malformed or missing accounts are `not-delivered`; legitimate failure diagnostics cannot replace baseline checks.
 - `accepted` additionally requires a delivered report, every required check passing, every reference row passing, `evidenceAccepted: true` and every one of the 28 cells `supported and tested`. Real gaps, unverified references, rejected or stale runtime evidence, deferred cells, missing review or stale pins remain `not-accepted` even when the report was honestly delivered.
-- Keep the default and explicit `--gate full-acceptance` strict. Only explicit `--gate audit-delivery` may exit `0` when the delivered report is not accepted. Both gates return the same report; human output names both verdicts. Invalid options or unreadable/syntactically invalid evidence exit `2` with empty stdout and `migration-audit:` stderr; help exits `0`; a legal `not-delivered` report is non-zero under both gates.
+- Keep the default and explicit `--gate full-acceptance` strict. Only explicit `--gate audit-delivery` may exit `0` when the delivered report is not accepted. Both gates return the same report; human output names both verdicts. Invalid options or unreadable/syntactically invalid evidence exit `2` with empty stdout and `migration-audit:` stderr; help exits `0`; a legal `not-delivered` report is non-zero under both gates. A thrown failure that prevents constructing, rendering or writing a report is mapped at the CLI boundary to exit `2`, empty stdout and one stable trace-free `migration-audit:` line; the public API may still throw.
 - Record the accepted clarification in ADR-0025 and align the specification, active migration guidance, glossary, tests and snapshot with observed output.
 
 Non-goals: implementing tickets 29–35 or the three upstream-unimplemented ticket-15 operations; changing manifests, coverage, fixtures, pins, security reviews, accepted-risk decisions, scanner rules, platform allowlists, runtime-evidence schema/admission or existing evidence bytes; recollecting platform evidence or building/downloading real external artifacts. ADR-0025 clarifies ADR-0016 and ADR-0024 without relaxing them.
 
 ## Verification
 
-- The migration-audit suite covers the real tree, pure positive and item-by-item negative verdict inputs, stale-evidence byte preservation and whole rejection, missing/stale/untracked security review, coverage/external-artifact anti-promotion, strict/delivery gates and errors, stable JSON and both human verdicts, and structural `not-delivered`.
-- The final implementation commit was checked with the real audit, offline home-runtime smoke, the full root test set, the permission-rules submodule suite, smoke script and `git diff --check`. Exact commands and observed results are recorded below.
+- The migration-audit suite covers the real tree, pure positive and item-by-item negative verdict inputs, stale-evidence byte preservation and whole rejection, missing/stale/untracked security review, coverage/external-artifact anti-promotion, strict/delivery gates and errors, stable JSON and both human verdicts, structural `not-delivered`, and missing-root thrown failures across the default and both explicit gates.
+- The feature implementation and follow-up CLI error-boundary fix were checked with the real audit, offline home-runtime smoke, the full root test set, the permission-rules submodule suite, smoke script and `git diff --check`. Exact commands and observed results are recorded below.
 
 ## Answer
 
@@ -32,7 +32,8 @@ Non-goals: implementing tickets 29–35 or the three upstream-unimplemented tick
 
 - Date: 2026-12-26.
 - Base before implementation: `7e57924cb38d67fa87fc407e1bbc6c1591901db4`.
-- Implementation commit: `d560d0d3b00033c95ee854400bea478a873fa91d` (`feat(audit): separate delivery from full migration acceptance`), tree `0e2b78f8dc840659d3860d250df8b418b90a28ce`. This completion record and the queue/glossary status updates are the immediately following documentation commit.
+- Feature implementation commit: `d560d0d3b00033c95ee854400bea478a873fa91d` (`feat(audit): separate delivery from full migration acceptance`), tree `0e2b78f8dc840659d3860d250df8b418b90a28ce`. Its scoped completion record and queue/glossary updates were committed as `8c270233e59ad0babc000d877fffd051350d5579`; those are historical identities, not the final code after review.
+- Follow-up fix commit: `822a11e61ebfe67ae9ef48bdc738a15f6e2f2e2d` (`fix(audit): report CLI failures without stack traces`), tree `29d1f821f1d54bfbd5fe91419c5715caed63a9eb`. It adds the CLI top-level thrown-error boundary and T8 regression without changing report contents, verdict predicates, evidence admission or security logic. This updated completion record and the contract-doc notes are committed immediately afterward; the final code tree is the fix commit's tree, not `0e2b78f…`.
 - Environment: macOS arm64 (`darwin`), Node `v26.15.0`; read-only reviewed reference checkout `../dsh-agent` at `981f45bfeea037580a66aedcadcc2b8ec6646a6e`.
 - ADR-0025 is accepted by the maintainer for this clarification. No shipped asset or byte, existing runtime-evidence JSON byte, security review, pin, manifest, scanner rule or platform allowlist was changed by the implementation. Synthetic verdict fixtures exist only in memory; disposable clones/fixtures live under ignored `tmp/` and are moved to the OS trash.
 
@@ -40,13 +41,13 @@ Non-goals: implementing tickets 29–35 or the three upstream-unimplemented tick
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 node --test test/migration-audit.test.mjs
-# exit 0; 12 tests, 12 passed, 0 failed, 0 cancelled, 0 skipped
+# exit 0; 13 tests, 13 passed, 0 failed, 0 cancelled, 0 skipped
 
 PYTHONDONTWRITEBYTECODE=1 node --test test/home-runtime-smoke.test.mjs
 # exit 0; 6 tests, 6 passed, 0 failed, 0 skipped; real offline pi through six real homes
 
 PYTHONDONTWRITEBYTECODE=1 node --test test/*.test.mjs
-# exit 0; all 52 root test files: 513 tests, 508 passed, 5 skipped, 0 failed
+# clean whole-suite rerun exit 0; 514 tests, 509 passed, 5 skipped, 0 failed
 # the five skips are PowerShell cases because pwsh is unavailable, not platform passes
 
 PYTHONDONTWRITEBYTECODE=1 node test/smoke.mjs
@@ -56,8 +57,20 @@ cd third-party/pi-permission-rules && PYTHONDONTWRITEBYTECODE=1 node --test
 # exit 0; 41 tests, 41 passed, 0 failed, 0 skipped
 
 git diff --check
-# exit 0; no output
+# exit 0; no output; final repository status clean after the documentation record
 ```
+
+The T8 regression was observed RED before the fix: a guaranteed-absent root under ignored
+`tmp/` made the CLI exit `1` with a Node ENOENT stack instead of `2`, under the default,
+`full-acceptance` and `audit-delivery` gates. After the boundary-only fix, T8 passed:
+all three gates exited `2`, stdout was empty, each stderr was the same single
+`migration-audit: ENOENT: …` line retaining the absent root path, with no `at …` frames or
+internal module paths. T7 separately kept a returned structural `not-delivered` report at
+exit `1`. Whole-suite retries were honest: the first full attempt hit the pre-existing
+unmodified Blender stale-lock concurrency test (one `home_lock_invalid` racer), and the
+second hit the pre-existing unmodified Blender GUI render-cancellation test (`completed`
+instead of `failed`); each isolated rerun passed, and the third whole-suite run was the
+clean 514-test result above. Neither Blender implementation nor test was changed here.
 
 The real audit was run with the stored evidence path (relative to the repository root):
 

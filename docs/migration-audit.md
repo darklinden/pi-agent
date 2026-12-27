@@ -53,7 +53,7 @@ node scripts/migration-audit.mjs --gate audit-delivery --json \
 | `fullMigrationAcceptance: accepted` (which requires `delivered`) | exit `0` | exit `0` |
 | Report `delivered` but `not-accepted`, including real gaps or stale/unverified items | exit `1` | exit `0` only for this explicit gate |
 | Legal report with `auditDelivery: not-delivered` | exit `1` | exit `1` |
-| Invalid arguments, unknown/missing gate value, unreadable or syntactically unparseable evidence, or no report | exit `2`, empty stdout, stderr begins `migration-audit:` | same |
+| Invalid arguments, unknown/missing gate value, unreadable or syntactically unparseable evidence, or a failure preventing report construction or rendering | exit `2`, empty stdout, one `migration-audit:` diagnostic line | same |
 | `--help` / `-h` | exit `0` | exit `0` |
 
 The default is strict. `--gate` accepts only `full-acceptance` or `audit-delivery`;
@@ -68,6 +68,12 @@ A readable JSON evidence file with a wrong schema, platform, subject or row shap
 not a usage error: it is rejected as a whole inside the normal report with
 `evidenceAccepted: false`, promotes no cell, and is still eligible for honest
 `delivered` under the explicit delivery gate.
+An exception while producing or rendering a report is not a `not-delivered` report.
+The CLI maps it to exit `2`, empty stdout and one stable `migration-audit:` stderr line
+without stack frames; the original error message is kept on that line, including any
+readable path. The exported `auditMigration` API may still throw. Normal reports with
+`auditDelivery: not-delivered` or `fullMigrationAcceptance: not-accepted` are returned,
+rendered and classified by the table instead of entering this error boundary.
 
 The audit is read-only toward the inspected checkout and reference. Dry runs copy the
 launchers, shipped assets and third-party dependencies into an isolated unique directory
@@ -78,7 +84,9 @@ temporary directory names do not change the report.
 
 ## Current snapshot: 2026-12-26 on macOS arm64
 
-This is the observed result of the final implementation run against the current tree and
+This is the observed result of the final implementation run against the code at the
+original feature commit and the follow-up CLI error-boundary fix, with the same report
+bytes, against the current tree and
 the read-only reviewed reference checkout at
 `981f45bfeea037580a66aedcadcc2b8ec6646a6e`. Node is `v26.15.0`. It is an honest
 not-accepted report, not a completion claim or a new runtime-evidence collection.
@@ -87,6 +95,9 @@ Implementation commit `d560d0d3b00033c95ee854400bea478a873fa91d`, tree
 verification and its resolution only for audit-delivery scope; full migration acceptance
 remains `not-accepted`. The final shipped-surface fingerprint is independent of these
 documentation updates.
+Follow-up fix commit `822a11e61ebfe67ae9ef48bdc738a15f6e2f2e2d`, tree
+`29d1f821f1d54bfbd5fe91419c5715caed63a9eb`, adds the CLI error boundary without changing
+the report, verdict derivation, evidence admission, or security logic.
 
 ```sh
 node scripts/migration-audit.mjs --json \
@@ -216,7 +227,9 @@ the Blender manifest digests cover its files.
 across positive and item-by-item negative inputs, old-evidence byte identity and whole
 rejection, CLI gates/errors/human labels, security-review missing/stale/untracked
 fixtures in disposable clones, coverage/external-artifact anti-promotion and structural
-`not-delivered` behavior. Existing hostile scanner cases, matrix admission/rejection,
+`not-delivered` behavior. The missing-root regression verifies that thrown audit failures
+map to one stable prefixed diagnostic line and empty stdout under both gates and the strict
+default, without turning normal reports into errors. Existing hostile scanner cases, matrix admission/rejection,
 pinned Git-blob comparison and default CLI protections remain in place. Synthetic API
 inputs exist only in memory or ignored `tmp/` fixtures and are never written to
 `docs/audits/` as platform observations. The offline home-runtime smoke suite is separate
