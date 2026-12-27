@@ -102,8 +102,8 @@ is no longer installed.
 - Retired from the launcher: `assets/prepare-extension-runtime.mjs`,
   `assets/extension-runtime-baseline.json`, `test/extension-runtime.test.mjs`
   and the `pi-plan-mode` install closure in `assets/third-party-baseline.json`.
-  The old `third-party/narumiruna-pi-extensions` checkout remains as unused
-  reference material; it is no longer a runtime source and its dependencies
-  are not installed by the reviewed baseline. Old package-local dependency
-  trees from earlier installs are not deleted automatically and are not read
-  or mounted by the launcher.
+  The retired `third-party/narumiruna-pi-extensions` checkout, including its
+  package-local dependency trees, and its module metadata were moved to the OS
+  trash. It is no longer tracked, pinned by the reviewed baseline, read, or
+  mounted. The launcher retains only the path string needed to recognize and
+  replace legacy managed links in existing homes.

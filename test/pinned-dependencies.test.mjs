@@ -809,7 +809,6 @@ test("source commit drift is reported and blocks installation", async () => {
 test("the production baseline matches tracked submodules, lockfiles, and the recorded review", () => {
 	const baseline = loadPinnedBaseline(projectRoot);
 	const expectedSources = new Map([
-		["third-party/narumiruna-pi-extensions", "3c2f0cbb8a3f53fe6e40c572883b503f93a199d4"],
 		["third-party/yandy-pi-packages", "01176b6e412c6a75b4b344bed4a923f8eeed6ad3"],
 		["third-party/ai-bridge", "2873a11a714b7be5b136085ab683758cead29d85"],
 		["third-party/micro-agent", "342c524fca7bfaf9fa2ade3d666f70b377359ccf"],

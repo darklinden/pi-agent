@@ -2,18 +2,8 @@
   "schemaVersion": 1,
   "reviewedAt": "2026-12-24",
   "review": "docs/security/third-party-plugins.md",
-  "reviewSha256": "7d851eccc2a3aaddc9539d8e51bd81c977628b92e4108c68a7292914de61b82e",
+  "reviewSha256": "3f50b4e355225505aa1c38bcac59da09bf7202e9b8e051c3ec4d001fc7b720fa",
   "sources": [
-    {
-      "path": "third-party/narumiruna-pi-extensions",
-      "url": "https://github.com/narumiruna/pi-extensions.git",
-      "commit": "3c2f0cbb8a3f53fe6e40c572883b503f93a199d4",
-      "version": "@narumitw/pi-plan-mode@0.68.0",
-      "role": "retired-pi-extension-reference",
-      "license": "MIT",
-      "licensePath": "LICENSE",
-      "notice": "Retired from runtime and dependency installation by ADR-0026; retained only as pinned reference history, never mounted or executed."
-    },
     {
       "path": "third-party/yandy-pi-packages",
       "url": "https://github.com/yandy/pi-packages.git",

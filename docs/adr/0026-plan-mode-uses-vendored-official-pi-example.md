@@ -59,3 +59,14 @@ where wired, but users must not treat Plan mode as a sandbox or rely on it with
 untrusted tools or models. The review is recorded in
 `docs/security/plan-mode-extension.md`; the pinned historical
 `docs/security/adapted-plugins.md` digest is not rewritten.
+
+## Amendment (2026-12-26)
+
+The maintainer directed removal of the retired `narumiruna/pi-extensions`
+reference checkout. Its working tree, package-local dependency trees and
+module metadata were moved to the OS trash. Its gitlink, submodule definition
+and retired baseline entry were removed, so no reference pin remains in
+`assets/third-party-baseline.json`. The compatibility check for the retired
+managed link path remains so existing homes are still relinked to the vendored
+example; it reads no file from the removed checkout. This amends the retention
+bullet and consequence above without changing the Plan-mode runtime choice.

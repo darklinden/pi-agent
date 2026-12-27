@@ -852,23 +852,21 @@ export function reconcileHomeExtensions(options = {}) {
 	}
 	entries.push(...discovered);
 	entries.sort(compareEntries);
+	const retiredSources = new Set(RETIRED_MANAGED_SOURCE_PATHS.map((relativePath) => resolve(root, relativePath)));
 	const knownSources = new Set([
 		...entries.flatMap((entry) => [resolve(entry.sourcePath), normalizedReal(entry.sourcePath)]),
-		...RETIRED_MANAGED_SOURCE_PATHS.flatMap((relativePath) => {
-			const sourcePath = resolve(root, relativePath);
-			return [sourcePath, normalizedReal(sourcePath)];
-		}),
+		...[...retiredSources].flatMap((sourcePath) => [sourcePath, normalizedReal(sourcePath)]),
 	]);
 	const planned = entries.map((entry) => {
 		const linkPath = join(extensionsDir, entry.linkName);
 		const stat = lstatOrNull(linkPath);
 		if (stat === null) return { entry, linkPath, state: "missing" };
 		if (stat.isSymbolicLink()) {
-			if (!resolves(linkPath)) {
+			const destination = linkDestination(linkPath);
+			if (!resolves(linkPath) && !retiredSources.has(destination)) {
 				fail("broken_link", `broken extension link ${linkPath} -> ${readlinkSync(linkPath)}`);
 			}
 			if (sameLinkTarget(linkPath, entry.sourcePath)) return { entry, linkPath, state: "unchanged" };
-			const destination = linkDestination(linkPath);
 			if (!knownSources.has(destination) && !knownSources.has(normalizedReal(linkPath))) {
 				fail("unknown_link", `unknown extension link ${linkPath} -> ${readlinkSync(linkPath)}`);
 			}

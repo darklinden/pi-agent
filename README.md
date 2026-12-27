@@ -113,7 +113,6 @@ assets/subagent/   vendored upstream pi subagent extension (MIT, assets/subagent
 assets/reviewed-baseline.mjs   report-only drift check against the tracked security-reviewed baseline
 assets/external-tools-baseline.json  pinned checksums for photocraft-cli and magpie
 third-party/pi-permission-rules/  rule engine submodule (MIT; PROVENANCE.md inside)
-third-party/narumiruna-pi-extensions/  retired upstream reference checkout; never mounted, and its old dependency trees are no longer installed (existing copies remain unused)
 third-party/yandy-pi-packages/  pinned sandbox extension and native runtime dependencies
 third-party/ai-bridge and third-party/micro-agent  pinned sources for later explicit preparation
 test/smoke.mjs        rule-table + prepare-home checks, no network needed

@@ -1,15 +1,16 @@
 # Third-party plugin security review
 
-> Retirement addendum (2026-12-26): the maintainer directed Plan mode to switch
-> to the vendored official Pi example under `assets/plan-mode/`, reviewed in
-> `docs/security/plan-mode-extension.md`. The `@narumitw/pi-plan-mode` and
-> `@narumitw/pi-tui-kit` packages described below are retired from the
+> Retirement and removal addendum (2026-12-26): the maintainer directed Plan
+> mode to switch to the vendored official Pi example under `assets/plan-mode/`,
+> reviewed in `docs/security/plan-mode-extension.md`. The `@narumitw/pi-plan-mode`
+> and `@narumitw/pi-tui-kit` packages described below are retired from the
 > launcher: their runtime preparation is removed and `pi-plan-mode` is no
-> longer an install target in `assets/third-party-baseline.json`. The
-> `third-party/narumiruna-pi-extensions` checkout remains only as a pinned
-> reference source and is never mounted or executed. The dated review below is
-> retained as history for that pin; it does not accept the retired package for
-> runtime use.
+> longer an install target in `assets/third-party-baseline.json`. The retired
+> `third-party/narumiruna-pi-extensions` checkout and its module metadata were
+> moved to the OS trash, and its reference pin was removed from the baseline.
+> The dated review below is retained as history for the former pin; it does not
+> accept the retired package for runtime use or describe a current tracked
+> source.
 
 ## Review identity and status
 
@@ -24,11 +25,11 @@ This review covers the actual pinned source and the exact production artifacts s
 
 ## Accepted source pins and notices
 
-All paths are relative to the repository root. Every commit below is the checked-out submodule HEAD and the staged gitlink. Lockfile hashes are SHA-256 of the exact tracked file.
+All paths are relative to the repository root. At the time of the original review, every commit below was the checked-out submodule HEAD and the staged gitlink. The retired `narumiruna` row is retained only as history and is no longer pinned by the baseline. Lockfile hashes are SHA-256 of the exact tracked file at that review.
 
 | Source path | Role and pinned version | URL | Commit | License and notices | Lockfile SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| `third-party/narumiruna-pi-extensions` | Pinned pi extension source; `@narumitw/pi-plan-mode@0.68.0`, local `@narumitw/pi-tui-kit@0.80.0` | https://github.com/narumiruna/pi-extensions.git | `3c2f0cbb8a3f53fe6e40c572883b503f93a199d4` | MIT, Copyright 2026 なるみ. Root and both accepted package LICENSE files are identical, SHA-256 `d4b7cd04813140cfce12dc0a15d3bd0dbbfb3144ec71ff001b5218fc0c2b6708`. No separate NOTICE applies to these two packages. Other monorepo packages are not accepted or installed. | `package-lock.json`: `fc0d2b86e2ecb143dcc883b8b9aef8479f8b551e2aed3ef85c8486c7f81d102d` |
+| `third-party/narumiruna-pi-extensions` (retired and removed) | Formerly pinned pi extension source; `@narumitw/pi-plan-mode@0.68.0`, local `@narumitw/pi-tui-kit@0.80.0` | https://github.com/narumiruna/pi-extensions.git | `3c2f0cbb8a3f53fe6e40c572883b503f93a199d4` | MIT, Copyright 2026 なるみ. Root and both accepted package LICENSE files are identical, SHA-256 `d4b7cd04813140cfce12dc0a15d3bd0dbbfb3144ec71ff001b5218fc0c2b6708`. No separate NOTICE applies to these two packages. Other monorepo packages are not accepted or installed. | `package-lock.json`: `fc0d2b86e2ecb143dcc883b8b9aef8479f8b551e2aed3ef85c8486c7f81d102d` |
 | `third-party/yandy-pi-packages` | Pinned pi extension source; `@yandy0725/pi-sandbox@2.2.0` and its bundled workspace runtime `@yandy0725/pi-shared@0.0.0` | https://github.com/yandy/pi-packages.git | `01176b6e412c6a75b4b344bed4a923f8eeed6ad3` | MIT, Copyright 2026 Michael Ding. Root LICENSE SHA-256 `8bdebc9c73d5a61328d50615ec67eae4af5438e2290f03ec0bd73e102b937cd9`. Both accepted packages declare MIT; `pi-shared` has no separate LICENSE file and is covered by the root license. The repository's `pi-coding-tools/NOTICE` belongs to another package and is not part of the accepted closure. | `pnpm-lock.yaml`: `fc953e0e412876311e8617ef8103a2a87c846e8556090ff6d699ef19a6267960` |
 | `third-party/ai-bridge` | Built-from-source CLI input; Cargo package `ai-bridge@0.1.0` | https://github.com/darklinden/ai-bridge.git | `2873a11a714b7be5b136085ab683758cead29d85` | **NOASSERTION.** No LICENSE file and no package license metadata exist at the pin. No redistribution permission is documented by this review. | `Cargo.lock`: `ba8bfbb61b42ad025591b0b20a8838cbbeb55000b878844b7d4eda3e3cfe22e0` |
 | `third-party/micro-agent` | Built-from-source CLI input; Cargo package `ma@0.1.0` | https://github.com/darklinden/micro-agent.git | `342c524fca7bfaf9fa2ade3d666f70b377359ccf` | **NOASSERTION.** No LICENSE file and no package license metadata exist at the pin. No redistribution permission is documented by this review. | `Cargo.lock`: `435530968412a1416478a42197b4b8a2510a213eedafca97533b15d780d89f35` |
