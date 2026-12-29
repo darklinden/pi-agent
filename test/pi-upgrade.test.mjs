@@ -71,7 +71,7 @@ function basePath(root) {
 	return [join(root, "fakebin"), dirname(process.execPath), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":");
 }
 
-function upgrade(root, args, env = {}) {
+function upgrade(root, args, env = {}, options = {}) {
 	mkdirSync(join(root, "tmpdir"), { recursive: true });
 	mkdirSync(join(root, "operator-home"), { recursive: true });
 	return spawnSync("zsh", [join(root, "bin/pi-upgrade"), ...args], {
@@ -87,6 +87,7 @@ function upgrade(root, args, env = {}) {
 			GIT_ALLOW_PROTOCOL: "file",
 			...env,
 		},
+		...options,
 	});
 }
 
@@ -107,6 +108,7 @@ function copyCore(root) {
 	for (const relative of [
 		"bin/pi-upgrade",
 		"assets/reviewed-baseline.mjs",
+		"assets/update-baseline.mjs",
 		"assets/home-extensions.mjs",
 		"assets/external-tools-baseline.json",
 	]) {
@@ -370,6 +372,84 @@ test("baseline drift is reported in --check and summary without changing fast-fo
 	assert.equal(updated.stdout.includes("security-accepted"), false);
 });
 
+test("baseline drift runs ma security review and updates the baseline only after confirmation", { skip: !hasZsh }, () => {
+	const root = coreFixture("ma-baseline-update");
+	const { origin, c1 } = makeSubmoduleSuper(root);
+	writeText(join(origin, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+	git(["add", "-A"], origin);
+	git(["commit", "-q", "-m", "lock"], origin);
+	const c2 = git(["rev-parse", "HEAD"], origin);
+	seedRustCurrent(root, "ai-bridge");
+	seedRustCurrent(root, "ma");
+	writeText(join(root, "docs/security/third-party-plugins.md"), "Reviewed baseline at 2026-12-24.\n");
+	writeBaseline(root, [{ path: "third-party/demo", commit: c1, url: "https://example.invalid/demo.git", license: "MIT" }], {
+		installs: [{ id: "demo", lockfile: { path: "third-party/demo/pnpm-lock.yaml", format: "pnpm-lockfile-v9", sha256: "0".repeat(64) } }],
+	});
+	const maLog = join(root, "ma.log");
+	writeExecutable(join(root, "bin/ma"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$PI_UPGRADE_TEST_LOG"\nprintf "APPROVE: reviewed diff\\n"\n');
+	const result = upgrade(root, ["--no-pi", "--no-photocraft", "--no-magpie", "--no-home-links"], { PI_UPGRADE_TEST_LOG: maLog }, { input: "y\n" });
+	assert.equal(result.status, 0, result.stderr || result.stdout);
+	assert.match(result.stdout, /reviewed baseline drift: ma security review/);
+	assert.match(result.stdout, /APPROVE: reviewed diff/);
+	assert.match(result.stdout, /Update the reviewed baseline with this drift after ma review\? \[y\/N\]/);
+	assert.match(result.stdout, /baseline-updated/);
+	const baseline = JSON.parse(readFileSync(join(root, "assets/third-party-baseline.json"), "utf8"));
+	assert.equal(baseline.sources[0].commit, c2);
+	assert.equal(baseline.installs[0].lockfile.sha256, sha256(readFileSync(join(root, "third-party/demo/pnpm-lock.yaml"))));
+	const review = readFileSync(join(root, "docs/security/third-party-plugins.md"), "utf8");
+	assert.match(review, /Baseline update addendum/);
+	assert.ok(review.includes(c2));
+	assert.ok(review.includes(baseline.installs[0].lockfile.sha256));
+	assert.equal(baseline.reviewSha256, sha256(Buffer.from(review)));
+	assert.match(git(["diff", "--cached", "--raw", "--no-abbrev"], root), new RegExp(c2));
+	const maArgs = readFileSync(maLog, "utf8");
+	assert.ok(maArgs.includes(c1));
+	assert.ok(maArgs.includes(c2));
+	assert.match(maArgs, /Drifting sources:\n/);
+	assert.equal(maArgs.includes("\\n"), false);
+	const checked = spawnSync("node", [join(root, "assets/reviewed-baseline.mjs"), "--root", root, "--summary"], { encoding: "utf8" });
+	assert.equal(checked.status, 0, checked.stderr);
+	assert.match(checked.stdout, /reviewed baseline: match \(1\/1 sources/);
+});
+
+test("declining the ma baseline update prompt keeps the reviewed baseline unchanged", { skip: !hasZsh }, () => {
+	const root = coreFixture("ma-baseline-decline");
+	const { c1 } = makeSubmoduleSuper(root);
+	seedRustCurrent(root, "ai-bridge");
+	seedRustCurrent(root, "ma");
+	writeText(join(root, "docs/security/third-party-plugins.md"), "Reviewed baseline at 2026-12-24.\n");
+	writeBaseline(root, [{ path: "third-party/demo", commit: c1 }]);
+	const before = readFileSync(join(root, "assets/third-party-baseline.json"), "utf8");
+	const reviewBefore = readFileSync(join(root, "docs/security/third-party-plugins.md"), "utf8");
+	writeExecutable(join(root, "bin/ma"), '#!/bin/sh\nprintf "APPROVE: reviewed diff\\n"\n');
+	const result = upgrade(root, ["--no-pi", "--no-photocraft", "--no-magpie", "--no-home-links"], {}, { input: "n\n" });
+	assert.equal(result.status, 0, result.stderr || result.stdout);
+	assert.match(result.stdout, /baseline not updated; keeping the existing reviewed baseline/);
+	assert.equal(readFileSync(join(root, "assets/third-party-baseline.json"), "utf8"), before);
+	assert.equal(readFileSync(join(root, "docs/security/third-party-plugins.md"), "utf8"), reviewBefore);
+	assert.equal(git(["diff", "--cached", "--raw", "--no-abbrev"], root), "");
+});
+
+test("ma baseline update refuses dirty source worktrees instead of reporting a false update", { skip: !hasZsh }, () => {
+	const root = coreFixture("ma-baseline-dirty");
+	const sub = join(root, "third-party/demo");
+	mkdirSync(sub, { recursive: true });
+	writeText(join(sub, "file.txt"), "clean\n");
+	const repo = gitRepo(sub);
+	const commit = repo.commit("seed");
+	writeText(join(sub, "file.txt"), "dirty\n");
+	seedRustCurrent(root, "ai-bridge");
+	seedRustCurrent(root, "ma");
+	writeText(join(root, "docs/security/third-party-plugins.md"), "Reviewed baseline at 2026-12-24.\n");
+	writeBaseline(root, [{ path: "third-party/demo", commit }]);
+	const before = readFileSync(join(root, "assets/third-party-baseline.json"), "utf8");
+	writeExecutable(join(root, "bin/ma"), '#!/bin/sh\nprintf "APPROVE: reviewed diff\\n"\n');
+	const result = upgrade(root, ["--no-pi", "--no-submodules", "--no-photocraft", "--no-magpie", "--no-home-links"], {}, { input: "y\n" });
+	assert.equal(result.status, 1, result.stderr || result.stdout);
+	assert.match(result.stderr, /source worktree is dirty: third-party\/demo/);
+	assert.equal(readFileSync(join(root, "assets/third-party-baseline.json"), "utf8"), before);
+});
+
 test("pinned dependency install runs in the build phase and a failure is followed by independent steps", { skip: !hasZsh }, () => {
 	const root = coreFixture("deps");
 	seedRustCurrent(root, "ai-bridge");
@@ -407,57 +487,32 @@ test("a failed cargo build keeps the previous binary and invalidates the stamp",
 	assert.match(result.stderr, /previous binary is kept/);
 });
 
-test("build gate refuses drifting or missing reviewed baselines before cargo or binary replacement", { skip: !hasZsh }, () => {
+test("self-maintained Rust tools build without reviewed-baseline gating", { skip: !hasZsh }, () => {
 	const args = ["--no-pi", "--no-submodules", "--no-photocraft", "--no-magpie", "--no-home-links"];
-	const root = coreFixture("build-baseline-drift");
+	const root = coreFixture("build-self-maintained");
 	const sub = join(root, "third-party/ai-bridge");
 	mkdirSync(sub, { recursive: true });
 	writeText(join(sub, "Cargo.toml"), '[package]\nname = "ai-bridge"\n');
-	const repo = gitRepo(sub);
-	const reviewed = repo.commit("reviewed");
-	writeText(join(sub, "src.txt"), "unreviewed\n");
-	const current = repo.commit("unreviewed");
-	assert.notEqual(current, reviewed);
-	writeBaseline(root, [{ path: "third-party/ai-bridge", commit: reviewed }]);
+	writeText(join(sub, ".gitignore"), "target/\n");
+	const commit = gitRepo(sub).commit("seed");
+	seedRustCurrent(root, "ma");
+	writeBaseline(root, [{ path: "third-party/demo", commit: "f".repeat(40) }]);
 	writeText(join(root, "bin/ai-bridge"), "OLD-BINARY\n");
 	chmodSync(join(root, "bin/ai-bridge"), 0o755);
 	writeText(join(root, "var/build/ai-bridge.commit"), "OLD-STAMP\n");
-	fakeCargo(root, 0);
+	const release = join(sub, "target/release");
 	const log = join(root, "invocation.log");
-	const drifted = upgrade(root, args, { PI_UPGRADE_TEST_LOG: log });
-	assert.equal(drifted.status, 1, drifted.stderr || drifted.stdout);
-	assert.match(drifted.stdout, /rust-blocked-unreviewed ai-bridge/);
-	assert.match(drifted.stderr, /refusing to build ai-bridge.*DRIFT/);
-	assert.equal(existsSync(log), false);
-	assert.equal(readFileSync(join(root, "bin/ai-bridge"), "utf8"), "OLD-BINARY\n");
-	assert.equal(readFileSync(join(root, "var/build/ai-bridge.commit"), "utf8"), "OLD-STAMP\n");
-
-	const missingRoot = coreFixture("build-baseline-missing");
-	const missingSub = join(missingRoot, "third-party/ai-bridge");
-	mkdirSync(missingSub, { recursive: true });
-	writeText(join(missingSub, "Cargo.toml"), '[package]\nname = "ai-bridge"\n');
-	gitRepo(missingSub).commit("unreviewed-without-baseline");
-	writeText(join(missingRoot, "bin/ai-bridge"), "OLD-BINARY\n");
-	chmodSync(join(missingRoot, "bin/ai-bridge"), 0o755);
-	writeText(join(missingRoot, "var/build/ai-bridge.commit"), "OLD-STAMP\n");
-	writeText(join(missingRoot, "assets/third-party-baseline.json"), JSON.stringify({ schemaVersion: 1, reviewedAt: "2026-12-24", sources: [], installs: [] }));
-	fakeCargo(missingRoot, 0);
-	const missingLog = join(missingRoot, "invocation.log");
-	const missing = upgrade(missingRoot, args, { PI_UPGRADE_TEST_LOG: missingLog });
-	assert.equal(missing.status, 1, missing.stderr || missing.stdout);
-	assert.match(missing.stdout, /rust-blocked-unreviewed ai-bridge/);
-	assert.match(missing.stderr, /refusing to build ai-bridge[\s\S]*no reviewed sources/);
-	assert.equal(existsSync(missingLog), false);
-	assert.equal(readFileSync(join(missingRoot, "bin/ai-bridge"), "utf8"), "OLD-BINARY\n");
-	assert.equal(readFileSync(join(missingRoot, "var/build/ai-bridge.commit"), "utf8"), "OLD-STAMP\n");
-	renameSync(join(missingRoot, "assets/third-party-baseline.json"), join(missingRoot, "assets/baseline-not-provided.json"));
-	const absent = upgrade(missingRoot, args, { PI_UPGRADE_TEST_LOG: missingLog });
-	assert.equal(absent.status, 1, absent.stderr || absent.stdout);
-	assert.match(absent.stdout, /rust-blocked-unreviewed ai-bridge/);
-	assert.match(absent.stderr, /refusing to build ai-bridge.*baseline unreadable/);
-	assert.equal(existsSync(missingLog), false);
-	assert.equal(readFileSync(join(missingRoot, "bin/ai-bridge"), "utf8"), "OLD-BINARY\n");
-	assert.equal(readFileSync(join(missingRoot, "var/build/ai-bridge.commit"), "utf8"), "OLD-STAMP\n");
+	writeExecutable(
+		join(root, "fakebin/cargo"),
+		["#!/bin/sh", 'if [ -n "$PI_UPGRADE_TEST_LOG" ]; then printf "cargo %s\\n" "$*" >> "$PI_UPGRADE_TEST_LOG"; fi', `if [ "$1" = "build" ]; then mkdir -p ${JSON.stringify(release)}; printf "NEW-BINARY\\n" > ${JSON.stringify(join(release, "ai-bridge"))}; fi`, "exit 0", ""].join("\n"),
+	);
+	const result = upgrade(root, args, { PI_UPGRADE_TEST_LOG: log });
+	assert.equal(result.status, 0, result.stderr || result.stdout);
+	assert.match(result.stdout, /reviewed baseline: DRIFT/);
+	assert.match(result.stdout, /rust-built ai-bridge/);
+	assert.match(readFileSync(log, "utf8"), /cargo build --release --locked --manifest-path/);
+	assert.equal(readFileSync(join(root, "bin/ai-bridge"), "utf8"), "NEW-BINARY\n");
+	assert.equal(readFileSync(join(root, "var/build/ai-bridge.commit"), "utf8"), `${commit}\n`);
 });
 
 function makePhotocraftZip(root, version) {
@@ -524,6 +579,17 @@ test("photocraft checksum mismatch keeps the old binary, and a matching checksum
 	assert.match(installed.stdout, /photocraft-installed/);
 });
 
+test("photocraft installs without a pinned baseline checksum", { skip: !hasZsh }, () => {
+	const root = coreFixture("photocraft-unpinned");
+	const zipPath = makePhotocraftZip(root, "0.2.0");
+	fakeCurlCopier(root, zipPath);
+	const result = upgrade(root, ["--no-pi", "--no-submodules", "--no-build", "--no-magpie", "--no-home-links"], { PHOTOCRAFT_CLI_VERSION: "0.2.0" });
+	assert.equal(result.status, 0, result.stderr || result.stdout);
+	assert.match(result.stderr, /no pinned checksum.*without checksum verification/);
+	assert.match(result.stdout, /photocraft-installed/);
+	assert.equal(readFileSync(join(root, "bin/photocraft-cli"), "utf8"), readFileSync(join(root, "pack/photocraft-cli"), "utf8"));
+});
+
 function fakeMagpieCurl(root, binaryContent, version) {
 	const script = [
 		"#!/usr/bin/env node",
@@ -554,6 +620,17 @@ test("magpie checksum verification installs the binary and maintains bin/data ->
 	assert.equal(lstatSync(join(root, "bin/data")).isSymbolicLink(), true);
 	assert.equal(readlinkSync(join(root, "bin/data")), "../pi-home/magpie");
 	assert.equal(statSync(join(root, "pi-home/magpie")).isDirectory(), true);
+});
+
+test("magpie installs without a pinned baseline checksum", { skip: !hasZsh }, () => {
+	const root = coreFixture("magpie-unpinned");
+	const content = '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "magpie 0.1.9999"; exit 0; fi\nexit 0\n';
+	fakeMagpieCurl(root, content, "0.1.9999");
+	const result = upgrade(root, ["--no-pi", "--no-submodules", "--no-build", "--no-photocraft", "--no-home-links"], { MAGPIE_CLI_VERSION: "0.1.9999" });
+	assert.equal(result.status, 0, result.stderr || result.stdout);
+	assert.match(result.stderr, /no pinned checksum.*without checksum verification/);
+	assert.match(result.stdout, /magpie-installed 0\.1\.9999/);
+	assert.equal(readFileSync(join(root, "bin/magpie"), "utf8"), content);
 });
 
 test("a conflicting real bin/data path is left untouched and reported by --check", { skip: !hasZsh }, () => {
@@ -637,10 +714,12 @@ test("--no-build skips both the pinned dependency install and the Rust builds", 
 
 test("global pi upgrade invokes npm install -g @earendil-works/pi-coding-agent@latest and reports versions", { skip: !hasZsh }, () => {
 	const root = coreFixture("global-pi");
-	writeExecutable(join(root, "fakebin/npm"), '#!/bin/sh\nif [ "$1" = "install" ]; then echo "installed"; exit 0; fi\nexit 1\n');
+	const log = join(root, "npm-args.log");
+	writeExecutable(join(root, "fakebin/npm"), '#!/bin/sh\nprintf "%s\\n" "$@" >> "$PI_UPGRADE_TEST_LOG"\nif [ "$1" = "install" ]; then echo "installed"; exit 0; fi\nexit 1\n');
 	writeExecutable(join(root, "fakebin/pi"), '#!/bin/sh\necho "0.1.0"\n');
-	const result = upgrade(root, ["--no-submodules", "--no-build", "--no-photocraft", "--no-magpie", "--no-home-links"]);
+	const result = upgrade(root, ["--no-submodules", "--no-build", "--no-photocraft", "--no-magpie", "--no-home-links"], { PI_UPGRADE_TEST_LOG: log });
 	assert.equal(result.status, 0, result.stderr || result.stdout);
-	assert.match(result.stdout, /npm install -g @earendil-works\/pi-coding-agent@latest/);
+	assert.match(result.stdout, /npm install -g @earendil-works\/pi-coding-agent@latest --allow-scripts=protobufjs/);
+	assert.equal(readFileSync(log, "utf8"), "install\n-g\n@earendil-works/pi-coding-agent@latest\n--allow-scripts=protobufjs\n");
 	assert.match(result.stdout, /pi: 0\.1\.0 -> 0\.1\.0/);
 });

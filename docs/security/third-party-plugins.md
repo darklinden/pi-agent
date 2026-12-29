@@ -226,3 +226,15 @@ The following risks are inherent to the reviewed designs or their trust boundari
 - The production baseline check asserts the eight tracked submodule paths and commits, clean worktrees and matching parent gitlinks, absence of `picc-permission-modes`, exact lockfile hashes, presence of license files or explicit `NOASSERTION`, artifact integrity/license/installed-tree records, the current review SHA-256, and that this review and the Cargo inventory contain the current pins and hashes. A production resolution check confirms the sandbox's five shared runtime imports resolve through its package-local workspace link.
 - The real offline install was verified to produce only the seven expected package entries on this darwin-arm64 host (three plan registry packages, the plan tui-kit workspace link, addon base, darwin-arm64 variant, and the sandbox pi-shared workspace link), with clean pinned submodules and Node resolution through the package-local layout. This is dependency readiness only. It is not evidence that the extensions boot, that generated plan/tui-kit output exists, or that any sandbox backend enforces policy at runtime.
 - Ticket 02 must mount only a reviewed, current baseline and review generated artifacts before doing so. Ticket 26 owns cross-cutting runtime security evidence. Any changed commit, dirty source, lockfile, integrity, installed tree, license text, review record, or generated output makes the affected review stale and unverified.
+
+
+## Baseline update addendum 2026-12-29
+
+The maintainer confirmed this baseline update after drift review. The `ma` security review output SHA-256 was `b4b06e83ff4bf01d05c8cbb07a2613ac67a6dd780e11f5f9ca29472a7d999169`.
+
+Updated pins confirmed by the maintainer:
+
+- source `third-party/yandy-pi-packages`: `01176b6e412c6a75b4b344bed4a923f8eeed6ad3` -> `b064ce71092ba244161d4bf42697de3928a14168` (https://github.com/yandy/pi-packages.git, MIT)
+- source `third-party/dsh-blender-plugin`: `b56b892bdcc28e8e8798a30e985b9ecf8329ba6d` -> `7eebec7321620d72d9a197c329c0009b6b9bd05a` (https://github.com/sixtysevenlf/dsh-blender-plugin.git, BSD-3-Clause)
+- source `third-party/dsh-purge-community`: `1ef536a6df80e09db1d488bc5b5dd37a0c36548c` -> `6500f2b48e4136f9e0b2bb8d76faea38c1e89da0` (https://github.com/darklinden/dsh-purge-community.git, MIT)
+- lockfile `third-party/yandy-pi-packages/pnpm-lock.yaml`: `fc953e0e412876311e8617ef8103a2a87c846e8556090ff6d699ef19a6267960` -> `f1f459471da40fc39ed5c5a5cc8ccfe425f7eb6489636f4044b227f55bbe23d7`

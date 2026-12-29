@@ -22,7 +22,7 @@ if [ -f "$ROOT/.env" ]; then
 fi
 
 command -v pi >/dev/null 2>&1 || die "pi is not on PATH. Install it first:
-  npm install -g @earendil-works/pi-coding-agent"
+  npm install -g @earendil-works/pi-coding-agent --allow-scripts=protobufjs"
 
 PIA_HOME_ROOT="${PIA_HOME_ROOT:-$ROOT/pi-home}"
 if [ -n "${PIA_FRONT_HOME:-}" ]; then

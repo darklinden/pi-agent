@@ -142,7 +142,7 @@ tmp/                  gitignored scratch
 
 ## Requirements
 
-- `pi` ≥ 1.7.0 on `PATH` (`npm install -g @earendil-works/pi-coding-agent`).
+- `pi` ≥ 1.7.0 on `PATH` (`npm install -g @earendil-works/pi-coding-agent --allow-scripts=protobufjs`).
   The launcher does not check the version: it moves in install/upgrade, not at boot.
 - `zsh`, and `node` (the mount and home writers are Node scripts). The hook tests use
   Node's built-in TypeScript stripping (Node 22.18 or newer).
@@ -1464,7 +1464,7 @@ reinstalls the pinned pi extensions' locked production dependencies through
 already matches the submodule commit with a clean worktree and an executable binary;
 obtains checksum-verified `photocraft-cli` (macOS only) and `magpie` (macOS/Linux only)
 plus `bin/data -> ../pi-home/magpie` for magpie's portable config; runs
-`npm install -g @earendil-works/pi-coding-agent@latest`; reconciles each home's
+`npm install -g @earendil-works/pi-coding-agent@latest --allow-scripts=protobufjs`; reconciles each home's
 `extensions/` symlink set, backing up non-symlink conflicts under `backups/` and
 reporting them; and prints the summary. A conflicting real `bin/data` path is left
 untouched and reported.
@@ -1487,10 +1487,19 @@ checked-out submodule commits and lockfiles and the tracked security-reviewed ba
 (`assets/third-party-baseline.json`, via `assets/reviewed-baseline.mjs`). Matching
 revisions say match; any stale commit or lockfile is reported as DRIFT/unreviewed and
 never labeled security-accepted. The report does not change the fast-forward contract.
-External tool downloads are verified against `assets/external-tools-baseline.json` before
-atomic installation; its per-asset hashes come from upstream release SHA256SUMS metadata
-(fetched 2026-12-25). A missing checksum or mismatch refuses the download and keeps the
-previous artifact.
+`third-party/ai-bridge` and `third-party/micro-agent` are maintainer-owned tools and are
+built without the reviewed-baseline gate; the baseline covers the third-party plugin
+sources and pinned dependency closure. During a normal update, if those reviewed pins
+drift, `bin/ma` is invoked for a security review (the prompt asks it to stay read-only),
+its response is printed, and the script asks the operator whether to update
+`assets/third-party-baseline.json`; only an explicit confirmation updates the
+commit/lockfile pins, stages the refreshed submodule gitlinks (never commits), and appends
+the addendum plus new review digest to `docs/security/third-party-plugins.md`.
+External tool downloads verify against `assets/external-tools-baseline.json` when the
+selected version and asset have a pinned entry there; a matching entry must match before
+atomic installation and a mismatch keeps the previous artifact. When no pinned entry
+exists for a version/asset, the download proceeds with a warning instead of being
+blocked by the baseline.
 
 ## Current launch-contract differences from dsh-agent
 

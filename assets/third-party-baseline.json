@@ -1,50 +1,22 @@
 {
   "schemaVersion": 1,
-  "reviewedAt": "2026-12-24",
+  "reviewedAt": "2026-12-29",
   "review": "docs/security/third-party-plugins.md",
-  "reviewSha256": "3f50b4e355225505aa1c38bcac59da09bf7202e9b8e051c3ec4d001fc7b720fa",
+  "reviewSha256": "4b0488f158863ae603ee5254c2edc2b4609c56168a000591881b2ae417c38342",
   "sources": [
     {
       "path": "third-party/yandy-pi-packages",
       "url": "https://github.com/yandy/pi-packages.git",
-      "commit": "01176b6e412c6a75b4b344bed4a923f8eeed6ad3",
+      "commit": "b064ce71092ba244161d4bf42697de3928a14168",
       "version": "@yandy0725/pi-sandbox@2.2.0",
       "role": "pinned-pi-extension-source",
       "license": "MIT",
       "licensePath": "LICENSE"
     },
     {
-      "path": "third-party/ai-bridge",
-      "url": "https://github.com/darklinden/ai-bridge.git",
-      "commit": "2873a11a714b7be5b136085ab683758cead29d85",
-      "version": "ai-bridge@0.1.0",
-      "role": "built-cli-source",
-      "license": "NOASSERTION",
-      "licensePath": null,
-      "lockfile": {
-        "path": "third-party/ai-bridge/Cargo.lock",
-        "sha256": "ba8bfbb61b42ad025591b0b20a8838cbbeb55000b878844b7d4eda3e3cfe22e0"
-      },
-      "notice": "No LICENSE file or package license field is present at the pinned commit; redistribution permission has not been documented by the source owner."
-    },
-    {
-      "path": "third-party/micro-agent",
-      "url": "https://github.com/darklinden/micro-agent.git",
-      "commit": "342c524fca7bfaf9fa2ade3d666f70b377359ccf",
-      "version": "ma@0.1.0",
-      "role": "built-cli-source",
-      "license": "NOASSERTION",
-      "licensePath": null,
-      "lockfile": {
-        "path": "third-party/micro-agent/Cargo.lock",
-        "sha256": "435530968412a1416478a42197b4b8a2510a213eedafca97533b15d780d89f35"
-      },
-      "notice": "No LICENSE file or package license field is present at the pinned commit; redistribution permission has not been documented by the source owner."
-    },
-    {
       "path": "third-party/dsh-blender-plugin",
       "url": "https://github.com/sixtysevenlf/dsh-blender-plugin.git",
-      "commit": "b56b892bdcc28e8e8798a30e985b9ecf8329ba6d",
+      "commit": "7eebec7321620d72d9a197c329c0009b6b9bd05a",
       "version": "dsh-blender-plugin@3.1.0-alpha.2",
       "role": "dsh-reference-source",
       "license": "BSD-3-Clause",
@@ -63,7 +35,7 @@
     {
       "path": "third-party/dsh-purge-community",
       "url": "https://github.com/darklinden/dsh-purge-community.git",
-      "commit": "1ef536a6df80e09db1d488bc5b5dd37a0c36548c",
+      "commit": "6500f2b48e4136f9e0b2bb8d76faea38c1e89da0",
       "version": "dsh-purge-community@1.8.22",
       "role": "dsh-reference-source",
       "license": "MIT",
@@ -98,7 +70,7 @@
       "lockfile": {
         "path": "third-party/yandy-pi-packages/pnpm-lock.yaml",
         "format": "pnpm-lockfile-v9",
-        "sha256": "fc953e0e412876311e8617ef8103a2a87c846e8556090ff6d699ef19a6267960"
+        "sha256": "f1f459471da40fc39ed5c5a5cc8ccfe425f7eb6489636f4044b227f55bbe23d7"
       },
       "roots": [
         "third-party/yandy-pi-packages/pi-sandbox/node_modules"

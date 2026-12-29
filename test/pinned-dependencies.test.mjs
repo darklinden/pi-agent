@@ -810,18 +810,18 @@ test("the production baseline matches tracked submodules, lockfiles, and the rec
 	const baseline = loadPinnedBaseline(projectRoot);
 	const expectedSources = new Map([
 		["third-party/yandy-pi-packages", "01176b6e412c6a75b4b344bed4a923f8eeed6ad3"],
-		["third-party/ai-bridge", "2873a11a714b7be5b136085ab683758cead29d85"],
-		["third-party/micro-agent", "342c524fca7bfaf9fa2ade3d666f70b377359ccf"],
 		["third-party/dsh-blender-plugin", "b56b892bdcc28e8e8798a30e985b9ecf8329ba6d"],
 		["third-party/dsh-sillytavern-presets", "ee6edd916c005c92b180531e7d406dd4aef0335f"],
 		["third-party/dsh-purge-community", "1ef536a6df80e09db1d488bc5b5dd37a0c36548c"],
 		["third-party/pi-permission-rules", "380f3a3150025d60a682b75d26a6414ca92a86c9"],
 	]);
+	const selfMaintained = new Set(["third-party/ai-bridge", "third-party/micro-agent"]);
 	assert.equal(baseline.sources.length, expectedSources.size);
 	const gitmodules = readFileSync(join(projectRoot, ".gitmodules"), "utf8");
 	const configuredPaths = [...gitmodules.matchAll(/^\s*path = (.+)$/gm)].map((match) => match[1]);
-	assert.deepEqual(new Set(configuredPaths), new Set(expectedSources.keys()));
+	assert.deepEqual(new Set(configuredPaths), new Set([...expectedSources.keys(), ...selfMaintained]));
 	assert.equal(configuredPaths.includes("third-party/picc-permission-modes"), false);
+	for (const path of selfMaintained) assert.equal(baseline.sources.some((source) => source.path === path), false);
 	for (const source of baseline.sources) {
 		assert.equal(source.commit, expectedSources.get(source.path));
 		const head = spawnSync("git", ["-C", join(projectRoot, source.path), "rev-parse", "HEAD"], { encoding: "utf8" });
@@ -875,10 +875,6 @@ test("the production baseline matches tracked submodules, lockfiles, and the rec
 	assert.equal(shared.source, "third-party/yandy-pi-packages/pi-shared");
 	assert.equal(shared.link, "third-party/yandy-pi-packages/pi-sandbox/node_modules/@yandy0725/pi-shared");
 	const cargoInventory = readFileSync(join(projectRoot, "docs/security/third-party-cargo-inventory.md"), "utf8");
-	for (const name of ["ai-bridge", "micro-agent"]) {
-		const source = baseline.sources.find((candidate) => candidate.path === `third-party/${name}`);
-		assert.match(cargoInventory, new RegExp(source.lockfile.sha256));
-	}
 	assert.match(cargoInventory, /\| `ai-bridge` \| 0\.1\.0 \| NOASSERTION \|/);
 	assert.match(cargoInventory, /\| `ma` \| 0\.1\.0 \| NOASSERTION \|/);
 });

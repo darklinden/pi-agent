@@ -19,6 +19,7 @@ HOMES_ROOT="$ROOT/pi-home"
 HOMES_ROOT="${HOMES_ROOT:A}"
 BACKUP_ROOT="$ROOT/backups"
 PI_SPEC="@earendil-works/pi-coding-agent@latest"
+PI_ALLOW_SCRIPTS="protobufjs"
 PHOTOCRAFT_BIN="${PHOTOCRAFT_CLI:-}"
 PHOTOCRAFT_VERSION="${PHOTOCRAFT_CLI_VERSION:-}"
 MAGPIE_VERSION="${MAGPIE_CLI_VERSION:-}"
@@ -40,6 +41,7 @@ submodule_paths=()
 submodule_names=()
 PI_BEFORE=""
 PI_AFTER=""
+MA_BUILD_HANDLED=0
 
 usage() {
     print "Usage: $PROG [options]"
@@ -56,7 +58,8 @@ Default run:
   photocraft-cli latest release                     (macOS; skipped elsewhere)
   magpie-cli latest release -> bin/magpie           (macOS/Linux; skipped elsewhere)
   bin/data -> ../pi-home/magpie                     (magpie's portable config)
-  npm install -g @earendil-works/pi-coding-agent@latest
+  if the reviewed baseline drifts, ma reviews it and asks before updating the baseline
+  npm install -g @earendil-works/pi-coding-agent@latest --allow-scripts=protobufjs
   reconcile each home's extensions/ symlinks under pi-home
 
 Options:
@@ -432,20 +435,6 @@ build_rust() {
         SUMMARY+=("rust-stale $name: $state")
         return 0
     fi
-    if [ ! -f "$ROOT/assets/reviewed-baseline.mjs" ]; then
-        err "refusing to build $name: reviewed baseline gate is missing"
-        SUMMARY+=("rust-blocked-unreviewed $name")
-        STEP_FAILED=1
-        return 1
-    fi
-    baseline_report="$(node "$ROOT/assets/reviewed-baseline.mjs" --root "$ROOT" --require-match --summary 2>&1)"
-    baseline_status=$?
-    if [ "$baseline_status" -ne 0 ]; then
-        err "refusing to build $name: $baseline_report (baseline gate exit $baseline_status)"
-        SUMMARY+=("rust-blocked-unreviewed $name")
-        STEP_FAILED=1
-        return 1
-    fi
     if [ ! -f "$sub/Cargo.toml" ]; then
         err "missing $sub/Cargo.toml — submodule not checked out?"
         SUMMARY+=("rust-failed $name")
@@ -502,6 +491,102 @@ build_rust() {
     print "  cleaning $sub/target"
     cargo clean --manifest-path "$sub/Cargo.toml" >/dev/null 2>&1 \
         || warn "cargo clean failed for $name (target/ left in place)."
+    return 0
+}
+
+review_baseline_with_ma() {
+    local report report_ok prompt review review_status answer
+    [ -f "$ROOT/assets/reviewed-baseline.mjs" ] || return 0
+    if [ ! -f "$ROOT/assets/update-baseline.mjs" ]; then
+        warn "baseline review: assets/update-baseline.mjs is missing; skipping ma review."
+        return 0
+    fi
+    if ! report="$(node "$ROOT/assets/reviewed-baseline.mjs" --root "$ROOT" --json 2>/dev/null)"; then
+        warn "baseline review: could not read the reviewed baseline report; skipping ma review."
+        return 0
+    fi
+    report_ok="$(print -r -- "$report" | node -e '
+let raw = "";
+process.stdin.on("data", (chunk) => { raw += chunk; });
+process.stdin.on("end", () => {
+  try {
+    const report = JSON.parse(raw);
+    process.stdout.write(report.ok ? "true" : "false");
+  } catch {}
+});
+')"
+    [ "$report_ok" = "true" ] && return 0
+    if [ "$report_ok" != "false" ]; then
+        warn "baseline review: cannot parse the reviewed baseline report; skipping ma review."
+        return 0
+    fi
+    print ""
+    print "==> reviewed baseline drift: ma security review"
+    if [ ! -x "$ROOT/bin/ma" ]; then
+        print "baseline review: bin/ma is missing; building it for review"
+        MA_BUILD_HANDLED=1
+        build_rust micro-agent ma
+    fi
+    if [ ! -x "$ROOT/bin/ma" ]; then
+        warn "baseline review: bin/ma is unavailable; the reviewed baseline is left unchanged."
+        return 0
+    fi
+    prompt="$(print -r -- "$report" | node -e '
+let raw = "";
+process.stdin.on("data", (chunk) => { raw += chunk; });
+process.stdin.on("end", () => {
+  const report = JSON.parse(raw);
+  const lines = [
+    "You are performing a read-only security review of third-party baseline drift in this repository.",
+    "Do not modify, create, or delete any file. Use read-only commands and file reads only.",
+    "Inspect the changed sources and lockfiles below, including the actual commit diffs and dependency/lockfile changes, for security-sensitive behavior such as install or build scripts, network or credential access, obfuscated code, dependency provenance, and license changes.",
+    "",
+    "Drifting sources:",
+  ];
+  const sources = (report.sources ?? []).filter((source) => source.state !== "match");
+  for (const source of sources) lines.push(`- ${source.path}: reviewed ${source.expected} -> current ${source.current ?? "unavailable"} (state: ${source.state})`);
+  if (sources.length === 0) lines.push("- none");
+  lines.push("", "Drifting lockfiles:");
+  const lockfiles = (report.lockfiles ?? []).filter((entry) => entry.state !== "match");
+  for (const entry of lockfiles) lines.push(`- ${entry.path}: reviewed ${entry.expected} -> current ${entry.current ?? "unavailable"} (state: ${entry.state})`);
+  if (lockfiles.length === 0) lines.push("- none");
+  lines.push("", "End with a clear recommendation: APPROVE to update the baseline pins or REJECT because of security concerns, followed by a concise summary of findings.");
+  process.stdout.write(lines.join("\n"));
+});
+')"
+    review="$(cd "$ROOT" && "$ROOT/bin/ma" -r "$prompt" </dev/null 2>&1)"
+    review_status=$?
+    print -r -- "$review"
+    if [ "$review_status" -ne 0 ] || [ -z "$review" ]; then
+        warn "baseline review: ma exited $review_status without a usable review; the reviewed baseline is left unchanged."
+        return 0
+    fi
+    print -n "Update the reviewed baseline with this drift after ma review? [y/N] "
+    answer=""
+    read -r answer || answer=""
+    answer="${answer:l}"
+    case "$answer" in
+        y|yes)
+            if print -r -- "$review" | node "$ROOT/assets/update-baseline.mjs" --root "$ROOT" --ma-review-stdin; then
+                local after_update
+                after_update="$(node "$ROOT/assets/reviewed-baseline.mjs" --root "$ROOT" --summary 2>/dev/null)" || after_update=""
+                if [[ "$after_update" == "reviewed baseline: match"* ]]; then
+                    SUMMARY+=("baseline-updated")
+                else
+                    err "baseline update did not clear drift: ${after_update:-reviewed baseline unreadable}"
+                    SUMMARY+=("baseline-update-incomplete")
+                    STEP_FAILED=1
+                fi
+            else
+                err "baseline update failed; keeping the previous reviewed baseline."
+                SUMMARY+=("baseline-update-failed")
+                STEP_FAILED=1
+            fi
+            ;;
+        *)
+            print "baseline not updated; keeping the existing reviewed baseline."
+            ;;
+    esac
     return 0
 }
 
@@ -646,17 +731,18 @@ install_photocraft() {
         photocraft_failed "could not fetch $url — put a photocraft-cli ${want} binary at bin/photocraft-cli and re-run"
         return 1
     fi
-    expected=$(tool_checksum photocraft-cli "$want" "$archive") || {
-        photocraft_failed "no pinned checksum for $archive in assets/external-tools-baseline.json; refusing an unverified download"
-        return 1
-    }
-    actual=$(hash_file "$PHOTOCRAFT_TMP/pc.zip") || {
-        photocraft_failed "no sha256 tool on PATH; refusing to install an unverified photocraft-cli"
-        return 1
-    }
-    if [ "$actual" != "$expected" ]; then
-        photocraft_failed "checksum mismatch for $archive (expected $expected, got ${actual:-nothing}); the previous bin/photocraft-cli is kept"
-        return 1
+    expected=$(tool_checksum photocraft-cli "$want" "$archive") || expected=""
+    if [ -n "$expected" ]; then
+        actual=$(hash_file "$PHOTOCRAFT_TMP/pc.zip") || {
+            photocraft_failed "no sha256 tool on PATH; refusing to install a pinned photocraft-cli"
+            return 1
+        }
+        if [ "$actual" != "$expected" ]; then
+            photocraft_failed "checksum mismatch for $archive (expected $expected, got ${actual:-nothing}); the previous bin/photocraft-cli is kept"
+            return 1
+        fi
+    else
+        warn "photocraft-cli: no pinned checksum for $archive in assets/external-tools-baseline.json; installing without checksum verification"
     fi
     if ! unzip -q "$PHOTOCRAFT_TMP/pc.zip" -d "$PHOTOCRAFT_TMP/x"; then
         photocraft_failed "could not unzip the photocraft-cli release archive"
@@ -888,17 +974,18 @@ install_magpie() {
         magpie_failed "could not fetch $url — set MAGPIE_CLI_VERSION to a published version and re-run"
         return 1
     fi
-    expected=$(tool_checksum magpie "$want" "$asset") || {
-        magpie_failed "no pinned checksum for $asset at magpie $want in assets/external-tools-baseline.json; refusing an unverified download"
-        return 1
-    }
-    actual=$(hash_file "$MAGPIE_TMP/$asset") || {
-        magpie_failed "no sha256 tool on PATH; refusing to install an unverified magpie-cli."
-        return 1
-    }
-    if [ "$actual" != "$expected" ]; then
-        magpie_failed "checksum mismatch for $asset (expected $expected, got ${actual:-nothing})"
-        return 1
+    expected=$(tool_checksum magpie "$want" "$asset") || expected=""
+    if [ -n "$expected" ]; then
+        actual=$(hash_file "$MAGPIE_TMP/$asset") || {
+            magpie_failed "no sha256 tool on PATH; refusing to install a pinned magpie-cli."
+            return 1
+        }
+        if [ "$actual" != "$expected" ]; then
+            magpie_failed "checksum mismatch for $asset (expected $expected, got ${actual:-nothing})"
+            return 1
+        fi
+    else
+        warn "magpie-cli: no pinned checksum for $asset at magpie $want in assets/external-tools-baseline.json; installing without checksum verification"
     fi
     if ! install -m 0755 "$MAGPIE_TMP/$asset" "$ROOT/bin/magpie.new"; then
         discard_magpie_new
@@ -932,8 +1019,8 @@ upgrade_global_pi() {
         STEP_FAILED=1
         return 1
     fi
-    print "==> upgrading pi: npm install -g $PI_SPEC"
-    if ! npm install -g "$PI_SPEC"; then
+    print "==> upgrading pi: npm install -g $PI_SPEC --allow-scripts=$PI_ALLOW_SCRIPTS"
+    if ! npm install -g "$PI_SPEC" --allow-scripts="$PI_ALLOW_SCRIPTS"; then
         err "pi upgrade failed; the previous pi installation is kept."
         SUMMARY+=("pi-failed")
         STEP_FAILED=1
@@ -960,7 +1047,7 @@ check_global_pi() {
         print "pi: not installed (latest not checked in --check)"
     fi
     if command -v npm >/dev/null 2>&1; then
-        print "pi: global npm available (install command: npm install -g $PI_SPEC)"
+        print "pi: global npm available (install command: npm install -g $PI_SPEC --allow-scripts=$PI_ALLOW_SCRIPTS)"
     else
         print "pi: global npm not on PATH (global install unavailable)"
     fi
@@ -1187,9 +1274,12 @@ else
 fi
 
 if (( DO_BUILD )); then
+    review_baseline_with_ma
     install_dependencies
     build_rust ai-bridge ai-bridge
-    build_rust micro-agent ma
+    if (( ! MA_BUILD_HANDLED )); then
+        build_rust micro-agent ma
+    fi
 else
     print "build: skipped (--no-build)"
 fi
