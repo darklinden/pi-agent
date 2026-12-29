@@ -83,7 +83,91 @@ require_var PIA_BASE_URL
 require_var PIA_AUTH_TOKEN
 require_var PIA_MODEL
 
-CONTEXT_WINDOW="${PIA_CONTEXT_WINDOW:-1048576}"
+PROTOCOL="${PIA_PROTOCOL:-anthropic-messages}"
+case "$PROTOCOL" in
+    anthropic-messages|openai-completions|openai-responses) ;;
+    *)
+        die "PIA_PROTOCOL must be anthropic-messages, openai-completions or openai-responses (got: $PROTOCOL)."
+        ;;
+esac
+
+BASE_URL="${PIA_BASE_URL%/}"
+if [ "$PROTOCOL" = "anthropic-messages" ]; then
+    BASE_URL="${BASE_URL%/v1}"
+    MODELS_URL="$BASE_URL/v1/models"
+else
+    case "$BASE_URL" in
+        */v1) ;;
+        *) BASE_URL="$BASE_URL/v1" ;;
+    esac
+    MODELS_URL="$BASE_URL/models"
+fi
+
+# ── context window: discover it from the endpoint's model list ─────────────
+# Mirrors dsh-agent: the launcher knows the endpoint (PIA_BASE_URL) and the
+# model label (PIA_MODEL); both protocols expose a model list next to the
+# completions path:
+#   anthropic-messages  <root>/v1/models
+#   openai-*            <base>/models
+# Anthropic documents the window as max_input_tokens; OpenAI's list has none,
+# so ai-bridge adds the same field. Common gateway spellings are accepted too
+# (context_window, context_length, top_provider.context_length, max_model_len).
+# A gateway that forces its own model may list an id different from PIA_MODEL
+# (a client-side label), so a single-entry list is accepted as well; multiple
+# entries with no match are not guessed.
+#
+# Precedence: model metadata -> PIA_CONTEXT_WINDOW -> 1048576 (pi-ai's default).
+# The request is one bounded GET at launch (skipped under PIA_DRY_RUN); a 4xx,
+# a timeout, an unfamiliar body or a missing curl/jq falls through and never
+# fails the boot (a black-holed endpoint can delay it by up to the 3 s cap).
+model_context_window() {
+    local url=$1 body
+    command -v curl >/dev/null 2>&1 || return 1
+    command -v jq   >/dev/null 2>&1 || return 1
+    # limit=1000 spans Anthropic's default page of 20; other gateways ignore it.
+    if [ "$PROTOCOL" = "anthropic-messages" ]; then
+        body="$(curl -fsS --connect-timeout 1 --max-time 3 --get \
+            --data-urlencode 'limit=1000' \
+            -H "x-api-key: $PIA_AUTH_TOKEN" \
+            -H 'anthropic-version: 2023-06-01' \
+            "$url" 2>/dev/null)" || return 1
+    else
+        body="$(curl -fsS --connect-timeout 1 --max-time 3 \
+            -H "Authorization: Bearer $PIA_AUTH_TOKEN" \
+            "$url" 2>/dev/null)" || return 1
+    fi
+    [ -n "$body" ] || return 1
+    print -r -- "$body" | jq -er --arg id "$PIA_MODEL" '
+        (.data // []) as $models
+        | ([$models[] | select(.id == $id)][0]
+           // (if ($models | length) == 1 then $models[0] else empty end)) as $model
+        | ([$model.max_input_tokens,
+            $model.context_window,
+            $model.context_length,
+            $model.top_provider.context_length,
+            $model.max_model_len]
+           | map(select((type == "number") and (. > 0) and (. == floor)))
+           | .[0]) // empty
+    ' 2>/dev/null
+}
+
+CONTEXT_SOURCE=""
+CONTEXT_ENV="${PIA_CONTEXT_WINDOW:-}"
+CONTEXT_WINDOW=""
+if [ -z "${PIA_DRY_RUN:-}" ] && CONTEXT_WINDOW="$(model_context_window "$MODELS_URL")"; then
+    CONTEXT_SOURCE="GET /v1/models"
+    if [ -n "$CONTEXT_ENV" ] && [ "$CONTEXT_ENV" != "$CONTEXT_WINDOW" ]; then
+        print -u2 "Context: $MODELS_URL reports $CONTEXT_WINDOW; ignoring PIA_CONTEXT_WINDOW=$CONTEXT_ENV."
+    fi
+elif [ -n "$CONTEXT_ENV" ]; then
+    CONTEXT_WINDOW="$CONTEXT_ENV"
+    CONTEXT_SOURCE="PIA_CONTEXT_WINDOW"
+else
+    CONTEXT_WINDOW=1048576
+    CONTEXT_SOURCE="default"
+    [ -n "${PIA_DRY_RUN:-}" ] || print -u2 "Context: WARNING — no context window from $MODELS_URL for model '$PIA_MODEL'; using the $CONTEXT_WINDOW default (set PIA_CONTEXT_WINDOW to override)."
+fi
+
 case "$CONTEXT_WINDOW" in
     ''|*[!0-9]*) die "PIA_CONTEXT_WINDOW must be a positive integer of tokens (got: $CONTEXT_WINDOW)." ;;
 esac
@@ -96,24 +180,6 @@ if [ -n "$MAX_TOKENS" ]; then
         ''|*[!0-9]*) die "PIA_MAX_TOKENS must be a positive integer of tokens (got: $MAX_TOKENS)." ;;
     esac
     [ "$MAX_TOKENS" -gt 0 ] || die "PIA_MAX_TOKENS must be greater than 0 (got: $MAX_TOKENS)."
-fi
-
-PROTOCOL="${PIA_PROTOCOL:-anthropic-messages}"
-case "$PROTOCOL" in
-    anthropic-messages|openai-completions|openai-responses) ;;
-    *)
-        die "PIA_PROTOCOL must be anthropic-messages, openai-completions or openai-responses (got: $PROTOCOL)."
-        ;;
-esac
-
-BASE_URL="${PIA_BASE_URL%/}"
-if [ "$PROTOCOL" = "anthropic-messages" ]; then
-    BASE_URL="${BASE_URL%/v1}"
-else
-    case "$BASE_URL" in
-        */v1) ;;
-        *) BASE_URL="$BASE_URL/v1" ;;
-    esac
 fi
 
 TUI_MODE="${PIA_TUI_MODE:-regular}"
@@ -295,7 +361,7 @@ fi
 print "Home: $AGENT_DIR"
 print "Config: $FILES_STATE"
 print "Extensions: $EXT_STATE"
-print "Route: $MODEL_REF via $PROTOCOL @ $BASE_URL (context $CONTEXT_WINDOW)"
+print "Route: $MODEL_REF via $PROTOCOL @ $BASE_URL (context $CONTEXT_WINDOW via $CONTEXT_SOURCE)"
 print "Project trust: $PROJECT_TRUST (saved /trust decisions still win)"
 if [ "$PERMISSION_STATE" = "on" ]; then
     print "Permission: on"
